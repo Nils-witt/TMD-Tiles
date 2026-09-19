@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Box,
   Button,
+  MenuItem,
   Paper,
   Stack,
   Table,
@@ -10,18 +11,86 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TableSortLabel,
+  TextField,
   Typography,
 } from '@mui/material';
+import type { MapSummary } from '../api/types.ts';
 import { useMaps } from '../features/maps/useMaps.ts';
 import { useCurrentPermissions } from '../auth/useCurrentPermissions.ts';
 import MapFormModal from '../features/maps/MapFormModal.tsx';
 import MapRow from './maps-list-page/MapRow.tsx';
 import './MapsListPage.scss';
 
+type SortKey = 'name' | 'currentVersion' | 'owner' | 'createdAt' | 'updatedAt';
+type SortDirection = 'asc' | 'desc';
+type VersionFilter = 'all' | 'uploaded' | 'none';
+
+const COLUMNS: { key: SortKey; label: string }[] = [
+  { key: 'name', label: 'Name' },
+  { key: 'currentVersion', label: 'Version' },
+  { key: 'owner', label: 'Owner' },
+  { key: 'createdAt', label: 'Created' },
+  { key: 'updatedAt', label: 'Updated' },
+];
+
+function compareMaps(a: MapSummary, b: MapSummary, key: SortKey): number {
+  if (key === 'createdAt' || key === 'updatedAt') {
+    return Date.parse(a[key]) - Date.parse(b[key]);
+  }
+  return a[key].localeCompare(b[key], undefined, { numeric: true, sensitivity: 'base' });
+}
+
 export default function MapsListPage() {
   const { maps, reloadMaps } = useMaps();
   const { isAdmin } = useCurrentPermissions();
   const [createOpen, setCreateOpen] = useState(false);
+
+  const [searchTerm, setSearchTerm] = useState('');
+  const [ownerFilter, setOwnerFilter] = useState('');
+  const [versionFilter, setVersionFilter] = useState<VersionFilter>('all');
+  const [sortKey, setSortKey] = useState<SortKey>('name');
+  const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
+
+  const owners = useMemo(
+    () => [...new Set(maps.map((m) => m.owner).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [maps],
+  );
+  // The selected owner may disappear after a reload (e.g. ownership transfer).
+  const activeOwner = owners.includes(ownerFilter) ? ownerFilter : '';
+  const hasActiveFilters = searchTerm !== '' || activeOwner !== '' || versionFilter !== 'all';
+
+  const visibleMaps = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+    const filtered = maps.filter((m) => {
+      if (activeOwner && m.owner !== activeOwner) return false;
+      if (versionFilter === 'uploaded' && !m.currentVersion) return false;
+      if (versionFilter === 'none' && m.currentVersion) return false;
+      if (!term) return true;
+      return [m.name, m.uuid, m.owner, m.currentVersion, m.createdBy, m.updatedBy].some((v) =>
+        v?.toLowerCase().includes(term),
+      );
+    });
+    const sign = sortDirection === 'asc' ? 1 : -1;
+    return [...filtered].sort(
+      (a, b) => sign * compareMaps(a, b, sortKey) || a.name.localeCompare(b.name),
+    );
+  }, [maps, searchTerm, activeOwner, versionFilter, sortKey, sortDirection]);
+
+  const clearFilters = () => {
+    setSearchTerm('');
+    setOwnerFilter('');
+    setVersionFilter('all');
+  };
+
+  const handleSort = (key: SortKey) => {
+    if (key === sortKey) {
+      setSortDirection((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDirection('asc');
+    }
+  };
 
   return (
     <Box>
@@ -34,28 +103,73 @@ export default function MapsListPage() {
             Create map
           </Button>
         </Stack>
+        <Stack direction="row" spacing={2} useFlexGap className="maps-list-page__filters">
+          <TextField
+            size="small"
+            label="Search"
+            placeholder="Name, UUID, owner, version…"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="maps-list-page__search"
+          />
+          <TextField
+            select
+            size="small"
+            label="Owner"
+            value={activeOwner}
+            onChange={(e) => setOwnerFilter(e.target.value)}
+            className="maps-list-page__filter"
+            slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
+          >
+            <MenuItem value="">All owners</MenuItem>
+            {owners.map((o) => (
+              <MenuItem key={o} value={o}>
+                {o}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField
+            select
+            size="small"
+            label="Version"
+            value={versionFilter}
+            onChange={(e) => setVersionFilter(e.target.value as VersionFilter)}
+            className="maps-list-page__filter"
+          >
+            <MenuItem value="all">All maps</MenuItem>
+            <MenuItem value="uploaded">Has uploaded version</MenuItem>
+            <MenuItem value="none">No uploaded version</MenuItem>
+          </TextField>
+          {hasActiveFilters && <Button onClick={clearFilters}>Clear</Button>}
+        </Stack>
         <TableContainer>
           <Table size="small">
             <TableHead>
               <TableRow>
-                <TableCell>Name</TableCell>
-                <TableCell>Version</TableCell>
-                <TableCell>Owner</TableCell>
-                <TableCell>Created</TableCell>
-                <TableCell>Updated</TableCell>
+                {COLUMNS.map(({ key, label }) => (
+                  <TableCell key={key} sortDirection={sortKey === key ? sortDirection : false}>
+                    <TableSortLabel
+                      active={sortKey === key}
+                      direction={sortKey === key ? sortDirection : 'asc'}
+                      onClick={() => handleSort(key)}
+                    >
+                      {label}
+                    </TableSortLabel>
+                  </TableCell>
+                ))}
                 <TableCell>Actions</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
-              {maps.map((m) => (
+              {visibleMaps.map((m) => (
                 <MapRow key={m.uuid} m={m} isAdmin={isAdmin} onReload={reloadMaps} />
               ))}
             </TableBody>
           </Table>
         </TableContainer>
-        {maps.length === 0 && (
+        {visibleMaps.length === 0 && (
           <Typography variant="body2" color="text.secondary" className="maps-list-page__empty">
-            No maps yet.
+            {maps.length === 0 ? 'No maps yet.' : 'No maps match your filters.'}
           </Typography>
         )}
       </Paper>

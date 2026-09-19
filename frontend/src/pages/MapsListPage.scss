@@ -8,6 +8,20 @@
   margin-bottom: 16px;
 }
 
+.maps-list-page__filters {
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.maps-list-page__search {
+  flex: 1 1 240px;
+}
+
+.maps-list-page__filter {
+  min-width: 180px;
+}
+
 .maps-list-page__empty {
   margin-top: 16px;
 }

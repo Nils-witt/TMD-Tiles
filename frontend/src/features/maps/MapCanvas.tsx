@@ -9,6 +9,10 @@ export interface MapFocus {
   longitude: number;
 }
 
+export interface MapView extends MapFocus {
+  zoom: number;
+}
+
 /** Shows (or, when `focus` is null, hides) the focus marker and centers the map on it. */
 function applyFocus(
   instance: MapLibreMap | undefined,
@@ -37,7 +41,10 @@ function applyFocus(
  * `focus` centers the map on a position and shows a marker there; pass a new
  * object to re-center on the same position. While `onFocusMove` is set, that
  * marker becomes draggable and clicking the map moves it, reporting the new
- * position without re-centering the map. */
+ * position without re-centering the map.
+ *
+ * `initialView` overrides the default view (the map's bounds) when the map is
+ * created; `onViewChange` reports the view whenever the user stops moving it. */
 export default function MapCanvas({
   mapUuid,
   version,
@@ -47,6 +54,8 @@ export default function MapCanvas({
   focus,
   onFocusMove,
   onClick,
+  initialView,
+  onViewChange,
 }: {
   mapUuid: string;
   version: string;
@@ -56,6 +65,8 @@ export default function MapCanvas({
   focus?: MapFocus | null;
   onFocusMove?: (latitude: number, longitude: number) => void;
   onClick?: (latitude: number, longitude: number) => void;
+  initialView?: MapView;
+  onViewChange?: (view: MapView) => void;
 }) {
   const api = useApi();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -67,12 +78,16 @@ export default function MapCanvas({
   const mapRef = useRef<MapLibreMap | undefined>(undefined);
   const focusMarkerRef = useRef<Marker | undefined>(undefined);
   const onClickRef = useRef(onClick);
+  const initialViewRef = useRef(initialView);
+  const onViewChangeRef = useRef(onViewChange);
   useEffect(() => {
     onPickRef.current = onPick;
     initialRef.current = { initialLatitude, initialLongitude };
     focusRef.current = focus;
     onFocusMoveRef.current = onFocusMove;
     onClickRef.current = onClick;
+    initialViewRef.current = initialView;
+    onViewChangeRef.current = onViewChange;
   });
 
   useEffect(() => {
@@ -104,6 +119,11 @@ export default function MapCanvas({
       const { initialLatitude: lat, initialLongitude: lng } = initialRef.current;
       const hasInitial = lat != null && lng != null;
       if (hasInitial) center = [lng, lat];
+      const view = initialViewRef.current;
+      if (view) {
+        center = [view.longitude, view.latitude];
+        zoom = view.zoom;
+      }
 
       instance = new maplibregl.Map({
         container: node,
@@ -132,6 +152,15 @@ export default function MapCanvas({
       });
       instance.on('click', (e) => {
         if (onClickRef.current) onClickRef.current(e.lngLat.lat, e.lngLat.lng);
+      });
+      instance.on('moveend', () => {
+        const c = instance?.getCenter();
+        if (!c || !instance) return;
+        onViewChangeRef.current?.({
+          latitude: c.lat,
+          longitude: c.lng,
+          zoom: instance.getZoom(),
+        });
       });
 
       if (onPickRef.current) {

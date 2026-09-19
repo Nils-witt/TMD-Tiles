@@ -4,6 +4,7 @@ import type { GeoObject, MapSummary } from '../../../api/types';
 import { GeoObjectsProvider } from '../GeoObjectsContext';
 import { useGeoObjects } from '../useGeoObjects';
 import MapCanvas, { type MapFocus } from '../MapCanvas';
+import { loadMapView, saveMapView } from '../mapViewStorage';
 import GeoObjectDialog from '../GeoObjectDialog';
 import GeoObjectsSidebar from './GeoObjectsSidebar';
 import MapPreviewHeader from './MapPreviewHeader';
@@ -80,6 +81,8 @@ function MapPreviewContent({ map }: { map: MapSummary }) {
           mapUuid={map.uuid}
           version={version}
           focus={focus}
+          initialView={loadMapView(map.uuid)}
+          onViewChange={(view) => saveMapView(map.uuid, view)}
           onClick={(latitude, longitude) => onMapClick(latitude, longitude)}
         />
       </Paper>

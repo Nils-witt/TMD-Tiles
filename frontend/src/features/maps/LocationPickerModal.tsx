@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import { Button, Stack, Typography } from '@mui/material';
 import type { MapSummary } from '../../api/types';
 import Modal from '../../components/Modal';
@@ -42,6 +42,14 @@ export default function LocationPickerModal({
     onClose();
   };
 
+  const provisionalFocus = useMemo(() => {
+    return position
+      ? { latitude: position.lat, longitude: position.lng }
+      : initialLatitude != null && initialLongitude != null
+        ? { latitude: initialLatitude, longitude: initialLongitude }
+        : null;
+  }, [position, initialLatitude, initialLongitude]);
+
   return (
     <Modal
       open={!!map}
@@ -68,6 +76,7 @@ export default function LocationPickerModal({
           version={version ?? map.currentVersion}
           initialLatitude={initialLatitude}
           initialLongitude={initialLongitude}
+          focus={provisionalFocus}
           onClick={(lat, lng) => setPosition({ lat, lng })}
         />
       )}

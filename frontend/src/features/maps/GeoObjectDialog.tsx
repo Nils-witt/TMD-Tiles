@@ -3,7 +3,7 @@ import { Button, Stack, TextField } from '@mui/material';
 import type { GeoObject, MapSummary } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
-import PreviewModal from './PreviewModal';
+import LocationPickerModal from './LocationPickerModal';
 
 const emptyForm = {
   name: '',
@@ -156,10 +156,9 @@ export default function GeoObjectDialog({
           </Button>
         </Stack>
       </Stack>
-      <PreviewModal
+      <LocationPickerModal
         map={pickerOpen ? map : null}
         version={version}
-        pickable
         initialLatitude={
           Number.isFinite(parseFloat(form.latitude)) ? parseFloat(form.latitude) : undefined
         }

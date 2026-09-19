@@ -19,6 +19,7 @@ import { ApiProvider } from './api/ApiContext.tsx';
 // they actually visit (admin-only tabs, the geo-objects editor) instead of
 // bundling everything into the main chunk.
 const MapsListPage = lazy(() => import('./pages/MapsListPage.tsx'));
+const MapPreviewPage = lazy(() => import('./features/maps/MapPreviewPage.tsx'));
 const GeoObjectsPage = lazy(() => import('./features/maps/GeoObjectsPage.tsx'));
 const UsersTab = lazy(() => import('./features/users/UsersTab.tsx'));
 const GroupsTab = lazy(() => import('./features/groups/GroupsTab.tsx'));
@@ -71,6 +72,7 @@ export default function App() {
                           <Route index element={<Navigate to={'/ui/maps'} replace />} />
                           <Route path="maps">
                             <Route index element={<MapsListPage />} />
+                            <Route path=":uuid/preview" element={<MapPreviewPage />} />
                             <Route path=":uuid/geo-objects" element={<GeoObjectsPage />} />
                           </Route>
                           <Route

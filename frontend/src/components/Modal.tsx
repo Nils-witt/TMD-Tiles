@@ -8,7 +8,7 @@ interface ModalProps {
   onClose: () => void;
   headerExtra?: ReactNode;
   /** "auto" (default) sizes the modal to its content, up to 88vh — used by
-   * every modal except the map Preview, which needs a fixed, tall canvas
+   * every modal except the location picker, which needs a fixed, tall canvas
    * for MapLibre. */
   variant?: 'auto' | 'full';
   noPadding?: boolean;

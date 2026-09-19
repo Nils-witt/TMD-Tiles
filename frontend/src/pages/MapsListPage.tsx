@@ -19,7 +19,6 @@ import { useMaps } from '../features/maps/MapsContext.tsx';
 import { useCurrentPermissions } from '../auth/CurrentPermissionsContext.tsx';
 import ErrorBanner from '../components/ErrorBanner.tsx';
 import { fmtDate } from '../lib/format.ts';
-import PreviewModal from '../features/maps/PreviewModal.tsx';
 import MapFormModal from '../features/maps/MapFormModal.tsx';
 import VersionsModal from '../features/maps/VersionsModal.tsx';
 import VisibilityIcon from '@mui/icons-material/Visibility';
@@ -37,7 +36,6 @@ function MapRow({
   const api = useApi();
   const [error, setError] = useState<string | null>(null);
   const [versionsOpen, setVersionsOpen] = useState(false);
-  const [previewOpen, setPreviewOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
 
   const deleteMap = async () => {
@@ -92,7 +90,8 @@ function MapRow({
               size="small"
               disabled={!m.currentVersion}
               title={!m.currentVersion ? 'No uploaded version yet' : undefined}
-              onClick={() => setPreviewOpen(true)}
+              component={Link}
+              to={`/ui/maps/${m.uuid}/preview`}
             >
               Preview
             </Button>
@@ -118,7 +117,6 @@ function MapRow({
         onClose={() => setVersionsOpen(false)}
         onUploaded={onReload}
       />
-      <PreviewModal map={previewOpen ? m : null} onClose={() => setPreviewOpen(false)} />
       <MapFormModal open={editOpen} map={m} onClose={() => setEditOpen(false)} onSaved={onReload} />
     </>
   );

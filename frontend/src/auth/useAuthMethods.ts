@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useApi } from '../api/ApiContext';
+import { useApi } from '../api/useApi';
 import type { AuthMethods } from '../api/types';
 
 /** useAuthMethods drives the "Sign in with SSO" button on the login page,

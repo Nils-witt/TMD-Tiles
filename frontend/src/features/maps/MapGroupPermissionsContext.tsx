@@ -1,22 +1,7 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react';
-import { useApi } from '../../api/ApiContext';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useApi } from '../../api/useApi';
 import type { MapGroupPermission, MapSummary } from '../../api/types';
-
-interface MapGroupPermissionsData {
-  groupGrants: MapGroupPermission[];
-  error: string | null;
-  reloadGroupPermissions: () => Promise<void>;
-}
-
-const MapGroupPermissionsContext = createContext<MapGroupPermissionsData | null>(null);
+import { MapGroupPermissionsContext, type MapGroupPermissionsData } from './useMapGroupPermissions';
 
 export function MapGroupPermissionsProvider({
   map,
@@ -39,8 +24,21 @@ export function MapGroupPermissionsProvider({
   }, [api, map]);
 
   useEffect(() => {
-    reloadGroupPermissions();
-  }, [reloadGroupPermissions]);
+    let cancelled = false;
+    api
+      .listMapGroupPermissions(map.uuid)
+      .then((data) => {
+        if (cancelled) return;
+        setGroupGrants(data);
+        setError(null);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, map]);
 
   const value = useMemo<MapGroupPermissionsData>(
     () => ({ groupGrants, error, reloadGroupPermissions }),
@@ -52,11 +50,4 @@ export function MapGroupPermissionsProvider({
       {children}
     </MapGroupPermissionsContext.Provider>
   );
-}
-
-export function useMapGroupPermissions(): MapGroupPermissionsData {
-  const ctx = useContext(MapGroupPermissionsContext);
-  if (!ctx)
-    throw new Error('useMapGroupPermissions must be used within MapGroupPermissionsProvider');
-  return ctx;
 }

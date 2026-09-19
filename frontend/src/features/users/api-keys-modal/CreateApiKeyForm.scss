@@ -1,0 +1,15 @@
+.create-api-key-form {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  margin-top: 16px;
+}
+
+.create-api-key-form__public-key {
+  flex-basis: 100%;
+  font-family: monospace;
+}
+
+.create-api-key-form__public-key-input {
+  font-family: monospace;
+  font-size: 0.8em;
+}

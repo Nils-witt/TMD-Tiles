@@ -12,10 +12,11 @@ import {
   Typography,
 } from '@mui/material';
 import Footer from './Footer.tsx';
-import { useAuth } from '../auth/AuthContext.tsx';
-import { useCurrentPermissions } from '../auth/CurrentPermissionsContext.tsx';
-import { type MouseEvent, useState } from 'react';
+import { useAuth } from '../auth/useAuth.ts';
+import { useCurrentPermissions } from '../auth/useCurrentPermissions.ts';
+import './BaseLayout.scss';
 import MenuIcon from '@mui/icons-material/Menu';
+import { useState, type MouseEvent } from 'react';
 
 type ActionDef = {
   label: string;
@@ -31,7 +32,7 @@ export default function BaseLayout() {
 
   const settingsActions: ActionDef[] = [{ label: 'Logout', onClick: () => logout() }];
 
-  const tabs: any[] = [
+  const tabs: { to: string; label: string }[] = [
     { to: '/ui/maps', label: 'Maps' },
     ...(isAdmin
       ? [
@@ -45,10 +46,7 @@ export default function BaseLayout() {
 
   const navMenuItems: ActionDef[] = tabs.map((tab) => ({
     label: tab.label,
-    onClick: () => {
-      navigate(tab.to);
-      handleCloseNavMenu();
-    },
+    onClick: () => navigate(tab.to),
   }));
 
   const handleOpenNavMenu = (event: MouseEvent<HTMLElement>) => {
@@ -67,8 +65,8 @@ export default function BaseLayout() {
   };
 
   return (
-    <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
-      <AppBar position="static">
+    <Box className="base-layout">
+      <AppBar position="static" className="base-layout__app-bar">
         <Container maxWidth="xl">
           <Toolbar disableGutters>
             <Typography
@@ -86,7 +84,7 @@ export default function BaseLayout() {
                 textDecoration: 'none',
               }}
             >
-              LOGO
+              TileServe
             </Typography>
 
             <Box sx={{ flexGrow: 1, display: { xs: 'flex', md: 'none' } }}>
@@ -185,11 +183,10 @@ export default function BaseLayout() {
         </Container>
       </AppBar>
 
-      <Container maxWidth="xl" sx={{ py: 3 }}>
+      <Container maxWidth={false} className="base-layout__content">
         <Outlet />
-
-        <Footer />
       </Container>
+      <Footer />
     </Box>
   );
 }

@@ -1,12 +1,13 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Button, Checkbox, FormControlLabel, Stack, Tab, Tabs, TextField } from '@mui/material';
-import { useApi } from '../../api/ApiContext';
+import { useApi } from '../../api/useApi';
 import type { MapSummary } from '../../api/types';
 import Modal from '../../components/Modal';
 import ErrorBanner from '../../components/ErrorBanner';
 import PermissionsPanel from './PermissionsPanel';
 import AliasesPanel from './AliasesPanel';
 import TransferOwnerPanel from './TransferOwnerPanel';
+import './MapFormModal.scss';
 
 type TabKey = 'details' | 'permissions' | 'aliases' | 'transfer';
 
@@ -24,22 +25,28 @@ export default function MapFormModal({
 }) {
   const api = useApi();
   const [tab, setTab] = useState<TabKey>('details');
-  const [name, setName] = useState('');
-  const [currentVersion, setCurrentVersion] = useState('');
-  const [visibleToAll, setVisibleToAll] = useState(false);
-  const [anonymousAllowed, setAnonymousAllowed] = useState(false);
+  const [name, setName] = useState(map?.name ?? '');
+  const [currentVersion, setCurrentVersion] = useState(map?.currentVersion ?? '');
+  const [visibleToAll, setVisibleToAll] = useState(map?.visibleToAll ?? false);
+  const [anonymousAllowed, setAnonymousAllowed] = useState(map?.anonymousAllowed ?? false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    if (!open) return;
-    setTab('details');
-    setError(null);
-    setName(map?.name ?? '');
-    setCurrentVersion(map?.currentVersion ?? '');
-    setVisibleToAll(map?.visibleToAll ?? false);
-    setAnonymousAllowed(map?.anonymousAllowed ?? false);
-  }, [open, map]);
+  // Reset the form whenever the modal is (re)opened or pointed at another map.
+  const [prevOpen, setPrevOpen] = useState(open);
+  const [prevMap, setPrevMap] = useState(map);
+  if (open !== prevOpen || map !== prevMap) {
+    setPrevOpen(open);
+    setPrevMap(map);
+    if (open) {
+      setTab('details');
+      setError(null);
+      setName(map?.name ?? '');
+      setCurrentVersion(map?.currentVersion ?? '');
+      setVisibleToAll(map?.visibleToAll ?? false);
+      setAnonymousAllowed(map?.anonymousAllowed ?? false);
+    }
+  }
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
@@ -61,11 +68,7 @@ export default function MapFormModal({
   return (
     <Modal open={open} title={map ? `Edit map — ${map.name}` : 'Create map'} onClose={onClose}>
       {map && (
-        <Tabs
-          value={tab}
-          onChange={(_, v: TabKey) => setTab(v)}
-          sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}
-        >
+        <Tabs value={tab} onChange={(_, v: TabKey) => setTab(v)} className="map-form-modal__tabs">
           <Tab value="details" label="Details" />
           <Tab value="permissions" label="Permissions" />
           <Tab value="aliases" label="Aliases" />
@@ -73,7 +76,7 @@ export default function MapFormModal({
         </Tabs>
       )}
       {tab === 'details' && (
-        <Stack component="form" spacing={2} onSubmit={save} sx={{ minWidth: 320 }}>
+        <Stack component="form" spacing={2} onSubmit={save} className="map-form-modal__form">
           <ErrorBanner message={error} />
           <TextField
             label="Name"
@@ -107,7 +110,7 @@ export default function MapFormModal({
             }
             label="Anonymous tile access"
           />
-          <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+          <Stack direction="row" spacing={1} className="map-form-modal__actions">
             <Button onClick={onClose}>Cancel</Button>
             <Button type="submit" variant="contained" disabled={saving}>
               {map ? 'Save' : 'Create'}

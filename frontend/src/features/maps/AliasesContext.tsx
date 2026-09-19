@@ -1,22 +1,7 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react';
-import { useApi } from '../../api/ApiContext';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useApi } from '../../api/useApi';
 import type { MapAlias, MapSummary } from '../../api/types';
-
-interface AliasesData {
-  aliases: MapAlias[];
-  error: string | null;
-  reloadAliases: () => Promise<void>;
-}
-
-const AliasesContext = createContext<AliasesData | null>(null);
+import { AliasesContext, type AliasesData } from './useAliases';
 
 export function AliasesProvider({ map, children }: { map: MapSummary; children: ReactNode }) {
   const api = useApi();
@@ -33,8 +18,21 @@ export function AliasesProvider({ map, children }: { map: MapSummary; children: 
   }, [api, map]);
 
   useEffect(() => {
-    reloadAliases();
-  }, [reloadAliases]);
+    let cancelled = false;
+    api
+      .listMapAliases(map.uuid)
+      .then((data) => {
+        if (cancelled) return;
+        setAliases(data);
+        setError(null);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, map]);
 
   const value = useMemo<AliasesData>(
     () => ({ aliases, error, reloadAliases }),
@@ -42,10 +40,4 @@ export function AliasesProvider({ map, children }: { map: MapSummary; children: 
   );
 
   return <AliasesContext.Provider value={value}>{children}</AliasesContext.Provider>;
-}
-
-export function useAliases(): AliasesData {
-  const ctx = useContext(AliasesContext);
-  if (!ctx) throw new Error('useAliases must be used within AliasesProvider');
-  return ctx;
 }

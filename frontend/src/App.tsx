@@ -1,12 +1,12 @@
-import { lazy, type ReactNode, Suspense, useMemo } from 'react';
+import { lazy, Suspense, useMemo } from 'react';
 import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
-import { Box, CircularProgress, CssBaseline, ThemeProvider, useMediaQuery } from '@mui/material';
-import { AuthProvider, useAuth } from './auth/AuthContext';
-import {
-  CurrentPermissionsProvider,
-  useCurrentPermissions,
-} from './auth/CurrentPermissionsContext';
+import { CssBaseline, StyledEngineProvider, ThemeProvider, useMediaQuery } from '@mui/material';
+import { AuthProvider } from './auth/AuthContext';
+import { CurrentPermissionsProvider } from './auth/CurrentPermissionsContext';
 import ProtectedRoute from './auth/ProtectedRoute';
+import IndexRedirect from './auth/IndexRedirect';
+import AdminOnlyRoute from './auth/AdminOnlyRoute';
+import RouteFallback from './components/RouteFallback';
 import LoginPage from './pages/LoginPage';
 import { createAppTheme } from './theme';
 import { MapsProvider } from './features/maps/MapsContext.tsx';
@@ -19,33 +19,12 @@ import { ApiProvider } from './api/ApiContext.tsx';
 // they actually visit (admin-only tabs, the geo-objects editor) instead of
 // bundling everything into the main chunk.
 const MapsListPage = lazy(() => import('./pages/MapsListPage.tsx'));
-const MapPreviewPage = lazy(() => import('./features/maps/MapPreviewPage.tsx'));
+const MapPreviewPage = lazy(() => import('./features/maps/map-preview-page/MapPreviewContent.tsx'));
 const GeoObjectsPage = lazy(() => import('./features/maps/GeoObjectsPage.tsx'));
 const UsersTab = lazy(() => import('./features/users/UsersTab.tsx'));
 const GroupsTab = lazy(() => import('./features/groups/GroupsTab.tsx'));
 const SyncTab = lazy(() => import('./features/sync/SyncTab.tsx'));
 const AuditTab = lazy(() => import('./features/audit/AuditTab.tsx'));
-
-function RouteFallback() {
-  return (
-    <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
-      <CircularProgress />
-    </Box>
-  );
-}
-
-function IndexRedirect() {
-  const { isAuthenticated } = useAuth();
-  return <Navigate to={isAuthenticated ? '/ui' : '/ui/login'} replace />;
-}
-
-/** Guards the admin-only routes against being opened directly by URL —
- * their tab is already hidden from non-admins, but the route itself must
- * also refuse them. */
-function AdminOnlyRoute({ children }: { children: ReactNode }) {
-  const { isAdmin } = useCurrentPermissions();
-  return isAdmin ? <>{children}</> : <> Not authorized</>;
-}
 
 export default function App() {
   const prefersDarkMode = useMediaQuery('(prefers-color-scheme: dark)');
@@ -54,55 +33,54 @@ export default function App() {
     [prefersDarkMode],
   );
 
+  // injectFirst puts MUI's styles before the component .scss files in the
+  // cascade, so a plain single-class selector there wins over MUI's defaults.
   return (
-    <ThemeProvider theme={theme}>
-      <CssBaseline />
-      <AuthProvider>
-        <ApiProvider>
-          <CurrentPermissionsProvider>
-            <MapsProvider>
-              <UsersProvider>
-                <GroupsProvider>
-                  <Suspense fallback={<RouteFallback />}>
-                    <Routes>
-                      <Route index element={<IndexRedirect />} />
-                      <Route path="/ui/login" element={<LoginPage />} />
-                      <Route element={<BaseLayout />}>
-                        <Route path="ui" element={<ProtectedRoute />}>
-                          <Route index element={<Navigate to={'/ui/maps'} replace />} />
-                          <Route path="maps">
-                            <Route index element={<MapsListPage />} />
-                            <Route path=":uuid/preview" element={<MapPreviewPage />} />
-                            <Route path=":uuid/geo-objects" element={<GeoObjectsPage />} />
-                          </Route>
-                          <Route
-                            element={
-                              <AdminOnlyRoute>
-                                <Outlet />
-                              </AdminOnlyRoute>
-                            }
-                          >
-                            <Route path="users" element={<UsersTab />} />
-                            <Route path="groups" element={<GroupsTab />} />
-                            <Route path="sync" element={<SyncTab />} />
-                            <Route path="audit" element={<AuditTab />} />
+    <StyledEngineProvider injectFirst>
+      <ThemeProvider theme={theme}>
+        <CssBaseline />
+        <AuthProvider>
+          <ApiProvider>
+            <CurrentPermissionsProvider>
+              <MapsProvider>
+                <UsersProvider>
+                  <GroupsProvider>
+                    <Suspense fallback={<RouteFallback />}>
+                      <Routes>
+                        <Route index element={<IndexRedirect />} />
+                        <Route path="/ui/login" element={<LoginPage />} />
+                        <Route element={<BaseLayout />}>
+                          <Route path="ui" element={<ProtectedRoute />}>
+                            <Route index element={<Navigate to={'/ui/maps'} replace />} />
+                            <Route path="maps">
+                              <Route index element={<MapsListPage />} />
+                              <Route path=":uuid/preview" element={<MapPreviewPage />} />
+                              <Route path=":uuid/geo-objects" element={<GeoObjectsPage />} />
+                            </Route>
+                            <Route
+                              element={
+                                <AdminOnlyRoute>
+                                  <Outlet />
+                                </AdminOnlyRoute>
+                              }
+                            >
+                              <Route path="users" element={<UsersTab />} />
+                              <Route path="groups" element={<GroupsTab />} />
+                              <Route path="sync" element={<SyncTab />} />
+                              <Route path="audit" element={<AuditTab />} />
+                            </Route>
                           </Route>
                         </Route>
-                      </Route>
-                      <Route path="*" element={<IndexRedirect />} />
-                    </Routes>
-                  </Suspense>
-                </GroupsProvider>
-              </UsersProvider>
-            </MapsProvider>
-          </CurrentPermissionsProvider>
-        </ApiProvider>
-      </AuthProvider>
-    </ThemeProvider>
+                        <Route path="*" element={<IndexRedirect />} />
+                      </Routes>
+                    </Suspense>
+                  </GroupsProvider>
+                </UsersProvider>
+              </MapsProvider>
+            </CurrentPermissionsProvider>
+          </ApiProvider>
+        </AuthProvider>
+      </ThemeProvider>
+    </StyledEngineProvider>
   );
 }
-/*
-
-
-
- */

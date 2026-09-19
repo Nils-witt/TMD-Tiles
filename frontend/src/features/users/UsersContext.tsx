@@ -1,21 +1,7 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react';
-import { useApi } from '../../api/ApiContext';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useApi } from '../../api/useApi';
 import type { User } from '../../api/types';
-
-interface UsersData {
-  users: User[];
-  reloadUsers: () => Promise<void>;
-}
-
-const UsersContext = createContext<UsersData | null>(null);
+import { UsersContext, type UsersData } from './useUsers';
 
 // GET /users is open to every authenticated user (so a map owner can pick a
 // username when granting a per-map permission), not just admins.
@@ -28,16 +14,19 @@ export function UsersProvider({ children }: { children: ReactNode }) {
   }, [api]);
 
   useEffect(() => {
-    reloadUsers().catch(() => {});
-  }, [reloadUsers]);
+    let cancelled = false;
+    api
+      .listUsers()
+      .then((data) => {
+        if (!cancelled) setUsers(data);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
 
   const value = useMemo<UsersData>(() => ({ users, reloadUsers }), [users, reloadUsers]);
 
   return <UsersContext.Provider value={value}>{children}</UsersContext.Provider>;
-}
-
-export function useUsers(): UsersData {
-  const ctx = useContext(UsersContext);
-  if (!ctx) throw new Error('useUsers must be used within UsersProvider');
-  return ctx;
 }

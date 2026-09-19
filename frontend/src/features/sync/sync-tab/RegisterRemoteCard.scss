@@ -1,0 +1,21 @@
+.register-remote-card {
+  padding: 24px;
+  margin-bottom: 24px;
+}
+
+.register-remote-card__note {
+  margin-bottom: 16px;
+}
+
+.register-remote-card__form {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.register-remote-card__base-url-field {
+  min-width: 240px;
+}
+
+.register-remote-card__api-key-id-field {
+  min-width: 220px;
+}

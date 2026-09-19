@@ -1,0 +1,14 @@
+.sync-log-modal-content__line {
+  display: block;
+}
+
+.sync-log-modal-content__line--error {
+  color: var(--mui-palette-error-main);
+}
+
+.sync-log-modal-content__lines {
+  white-space: pre-wrap;
+  font-family: monospace;
+  font-size: 0.8em;
+  margin: 0;
+}

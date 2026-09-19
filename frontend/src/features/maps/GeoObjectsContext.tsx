@@ -1,32 +1,8 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react';
-import { useApi } from '../../api/ApiContext';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useApi } from '../../api/useApi';
 import type { GeoObject, MapSummary } from '../../api/types';
-import { useMapVersions } from './MapVersionsContext';
-
-interface GeoObjectsData {
-  versions: string[];
-  version: string;
-  setVersion: (v: string) => void;
-  objects: GeoObject[];
-  selected: Set<string>;
-  error: string | null;
-  toggleSelect: (id: string) => void;
-  toggleSelectAll: (checked: boolean) => void;
-  saveObject: (id: string, payload: Partial<GeoObject>) => Promise<void>;
-  createObject: (payload: Partial<GeoObject>) => Promise<void>;
-  deleteObject: (id: string) => Promise<void>;
-  deleteSelected: () => Promise<void>;
-}
-
-const GeoObjectsContext = createContext<GeoObjectsData | null>(null);
+import { useMapVersions } from './useMapVersions';
+import { GeoObjectsContext, type GeoObjectsData } from './useGeoObjects';
 
 /** Must be mounted inside a MapVersionsProvider for the same map — it reuses
  * that context's /maps/{uuid}/versions fetch instead of re-fetching it. */
@@ -139,10 +115,4 @@ export function GeoObjectsProvider({ map, children }: { map: MapSummary; childre
   };
 
   return <GeoObjectsContext.Provider value={value}>{children}</GeoObjectsContext.Provider>;
-}
-
-export function useGeoObjects(): GeoObjectsData {
-  const ctx = useContext(GeoObjectsContext);
-  if (!ctx) throw new Error('useGeoObjects must be used within GeoObjectsProvider');
-  return ctx;
 }

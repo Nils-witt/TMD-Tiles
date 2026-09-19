@@ -1,22 +1,7 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react';
-import { useApi } from '../../api/ApiContext';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useApi } from '../../api/useApi';
 import type { ApiKey } from '../../api/types';
-
-interface ApiKeysData {
-  keys: ApiKey[];
-  error: string | null;
-  reloadKeys: () => Promise<void>;
-}
-
-const ApiKeysContext = createContext<ApiKeysData | null>(null);
+import { ApiKeysContext, type ApiKeysData } from './useApiKeys';
 
 export function ApiKeysProvider({
   username,
@@ -40,8 +25,22 @@ export function ApiKeysProvider({
   }, [api, username]);
 
   useEffect(() => {
-    reloadKeys();
-  }, [reloadKeys]);
+    if (!username) return;
+    let cancelled = false;
+    api
+      .listApiKeys(username)
+      .then((data) => {
+        if (cancelled) return;
+        setKeys(data);
+        setError(null);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, username]);
 
   const value = useMemo<ApiKeysData>(
     () => ({ keys, error, reloadKeys }),
@@ -49,10 +48,4 @@ export function ApiKeysProvider({
   );
 
   return <ApiKeysContext.Provider value={value}>{children}</ApiKeysContext.Provider>;
-}
-
-export function useApiKeys(): ApiKeysData {
-  const ctx = useContext(ApiKeysContext);
-  if (!ctx) throw new Error('useApiKeys must be used within ApiKeysProvider');
-  return ctx;
 }

@@ -1,5 +1,6 @@
 import { Button, Checkbox, Stack, TableCell, TableRow } from '@mui/material';
 import type { GeoObject } from '../../api/types';
+import './GeoObjectRow.scss';
 
 export default function GeoObjectRow({
   obj,
@@ -28,7 +29,7 @@ export default function GeoObjectRow({
       <TableCell>{obj.postcode}</TableCell>
       <TableCell>{obj.city}</TableCell>
       <TableCell>{obj.cityDistrict}</TableCell>
-      <TableCell sx={{ minWidth: 140 }}>
+      <TableCell className="geo-object-row__actions">
         <Stack direction="row" spacing={1}>
           <Button size="small" onClick={onEdit}>
             Edit

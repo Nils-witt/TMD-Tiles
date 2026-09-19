@@ -1,22 +1,7 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react';
-import { useApi } from '../../api/ApiContext';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useApi } from '../../api/useApi';
 import type { MapPermission, MapSummary } from '../../api/types';
-
-interface MapPermissionsData {
-  grants: MapPermission[];
-  error: string | null;
-  reloadPermissions: () => Promise<void>;
-}
-
-const MapPermissionsContext = createContext<MapPermissionsData | null>(null);
+import { MapPermissionsContext, type MapPermissionsData } from './useMapPermissions';
 
 export function MapPermissionsProvider({
   map,
@@ -39,8 +24,21 @@ export function MapPermissionsProvider({
   }, [api, map]);
 
   useEffect(() => {
-    reloadPermissions();
-  }, [reloadPermissions]);
+    let cancelled = false;
+    api
+      .listMapPermissions(map.uuid)
+      .then((data) => {
+        if (cancelled) return;
+        setGrants(data);
+        setError(null);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, map]);
 
   const value = useMemo<MapPermissionsData>(
     () => ({ grants, error, reloadPermissions }),
@@ -48,10 +46,4 @@ export function MapPermissionsProvider({
   );
 
   return <MapPermissionsContext.Provider value={value}>{children}</MapPermissionsContext.Provider>;
-}
-
-export function useMapPermissions(): MapPermissionsData {
-  const ctx = useContext(MapPermissionsContext);
-  if (!ctx) throw new Error('useMapPermissions must be used within MapPermissionsProvider');
-  return ctx;
 }

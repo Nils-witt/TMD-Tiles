@@ -1,11 +1,6 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useApi } from '../api/ApiContext';
-
-interface CurrentPermissionsData {
-  isAdmin: boolean;
-}
-
-const CurrentPermissionsContext = createContext<CurrentPermissionsData | null>(null);
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useApi } from '../api/useApi';
+import { CurrentPermissionsContext, type CurrentPermissionsData } from './useCurrentPermissions';
 
 export function CurrentPermissionsProvider({ children }: { children: ReactNode }) {
   const api = useApi();
@@ -30,10 +25,4 @@ export function CurrentPermissionsProvider({ children }: { children: ReactNode }
       {children}
     </CurrentPermissionsContext.Provider>
   );
-}
-
-export function useCurrentPermissions(): CurrentPermissionsData {
-  const ctx = useContext(CurrentPermissionsContext);
-  if (!ctx) throw new Error('useCurrentPermissions must be used within CurrentPermissionsProvider');
-  return ctx;
 }

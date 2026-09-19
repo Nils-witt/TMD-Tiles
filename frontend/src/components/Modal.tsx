@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Dialog, DialogContent, DialogTitle, IconButton, Stack } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
+import './Modal.scss';
 
 interface ModalProps {
   open: boolean;
@@ -26,25 +27,16 @@ export default function Modal({
 }: ModalProps) {
   return (
     <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth fullScreen={variant === 'full'}>
-      <DialogTitle
-        sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}
-      >
+      <DialogTitle className="modal__title">
         {title}
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+        <Stack direction="row" spacing={1} className="modal__header-extra">
           {headerExtra}
           <IconButton aria-label="Close" onClick={onClose} size="small">
             <CloseIcon fontSize="small" />
           </IconButton>
         </Stack>
       </DialogTitle>
-      <DialogContent
-        dividers
-        sx={
-          noPadding
-            ? { p: 0, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }
-            : undefined
-        }
-      >
+      <DialogContent dividers className={noPadding ? 'modal__content--flush' : undefined}>
         {children}
       </DialogContent>
     </Dialog>

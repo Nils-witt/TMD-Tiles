@@ -1,22 +1,7 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react';
-import { useApi } from '../../api/ApiContext';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useApi } from '../../api/useApi';
 import type { SyncLogEntry, SyncRemote } from '../../api/types';
-
-interface SyncLogData {
-  entries: SyncLogEntry[];
-  error: string | null;
-  reloadLog: () => Promise<void>;
-}
-
-const SyncLogContext = createContext<SyncLogData | null>(null);
+import { SyncLogContext, type SyncLogData } from './useSyncLog';
 
 export function SyncLogProvider({
   remote,
@@ -40,8 +25,22 @@ export function SyncLogProvider({
   }, [api, remote]);
 
   useEffect(() => {
-    reloadLog();
-  }, [reloadLog]);
+    if (!remote) return;
+    let cancelled = false;
+    api
+      .listSyncRemoteLogs(remote.id)
+      .then((data) => {
+        if (cancelled) return;
+        setEntries(data);
+        setError(null);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, remote]);
 
   const value = useMemo<SyncLogData>(
     () => ({ entries, error, reloadLog }),
@@ -49,10 +48,4 @@ export function SyncLogProvider({
   );
 
   return <SyncLogContext.Provider value={value}>{children}</SyncLogContext.Provider>;
-}
-
-export function useSyncLog(): SyncLogData {
-  const ctx = useContext(SyncLogContext);
-  if (!ctx) throw new Error('useSyncLog must be used within SyncLogProvider');
-  return ctx;
 }

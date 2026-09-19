@@ -1,22 +1,7 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react';
-import { useApi } from '../../api/ApiContext';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useApi } from '../../api/useApi';
 import type { MapSummary } from '../../api/types';
-
-interface MapsData {
-  maps: MapSummary[];
-  reloadMaps: () => Promise<void>;
-  mapName: (uuid: string) => string;
-}
-
-const MapsContext = createContext<MapsData | null>(null);
+import { MapsContext, type MapsData } from './useMaps';
 
 export function MapsProvider({ children }: { children: ReactNode }) {
   const api = useApi();
@@ -27,8 +12,17 @@ export function MapsProvider({ children }: { children: ReactNode }) {
   }, [api]);
 
   useEffect(() => {
-    reloadMaps().catch(() => {});
-  }, [reloadMaps]);
+    let cancelled = false;
+    api
+      .listMaps()
+      .then((list) => {
+        if (!cancelled) setMaps(list);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
 
   const mapsByUuid = useMemo(() => new Map(maps.map((m) => [m.uuid, m])), [maps]);
   const mapName = useCallback((uuid: string) => mapsByUuid.get(uuid)?.name ?? uuid, [mapsByUuid]);
@@ -39,10 +33,4 @@ export function MapsProvider({ children }: { children: ReactNode }) {
   );
 
   return <MapsContext.Provider value={value}>{children}</MapsContext.Provider>;
-}
-
-export function useMaps(): MapsData {
-  const ctx = useContext(MapsContext);
-  if (!ctx) throw new Error('useMaps must be used within MapsProvider');
-  return ctx;
 }

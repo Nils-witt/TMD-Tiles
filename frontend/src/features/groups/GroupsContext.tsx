@@ -1,22 +1,7 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react';
-import { useApi } from '../../api/ApiContext';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useApi } from '../../api/useApi';
 import type { Group } from '../../api/types';
-
-interface GroupsData {
-  groups: Group[];
-  reloadGroups: () => Promise<void>;
-  groupName: (id: string) => string;
-}
-
-const GroupsContext = createContext<GroupsData | null>(null);
+import { GroupsContext, type GroupsData } from './useGroups';
 
 // GET /groups is open to every authenticated user (so a map owner can pick a
 // group when granting a per-map permission), not just admins.
@@ -29,8 +14,17 @@ export function GroupsProvider({ children }: { children: ReactNode }) {
   }, [api]);
 
   useEffect(() => {
-    reloadGroups().catch(() => {});
-  }, [reloadGroups]);
+    let cancelled = false;
+    api
+      .listGroups()
+      .then((data) => {
+        if (!cancelled) setGroups(data);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
 
   const groupsById = useMemo(() => new Map(groups.map((g) => [g.id, g])), [groups]);
   const groupName = useCallback((id: string) => groupsById.get(id)?.name ?? id, [groupsById]);
@@ -41,10 +35,4 @@ export function GroupsProvider({ children }: { children: ReactNode }) {
   );
 
   return <GroupsContext.Provider value={value}>{children}</GroupsContext.Provider>;
-}
-
-export function useGroups(): GroupsData {
-  const ctx = useContext(GroupsContext);
-  if (!ctx) throw new Error('useGroups must be used within GroupsProvider');
-  return ctx;
 }

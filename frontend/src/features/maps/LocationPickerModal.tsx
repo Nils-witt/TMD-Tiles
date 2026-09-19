@@ -3,6 +3,7 @@ import { Button, Stack, Typography } from '@mui/material';
 import type { MapSummary } from '../../api/types';
 import Modal from '../../components/Modal';
 import MapCanvas from './MapCanvas';
+import './LocationPickerModal.scss';
 
 /** Full-screen map on which clicking or dragging drops a marker, with a
  * "Use this location" action. Stays a modal (rather than a page) so the form
@@ -49,7 +50,7 @@ export default function LocationPickerModal({
       variant="full"
       noPadding
       headerExtra={
-        <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
+        <Stack direction="row" spacing={2} className="location-picker-modal__header-extra">
           <Typography variant="body2" color="text.secondary">
             {position
               ? `${position.lat.toFixed(6)}, ${position.lng.toFixed(6)}`

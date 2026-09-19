@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Box, Link, Typography } from '@mui/material';
-import { useApi } from '../api/ApiContext';
+import { useApi } from '../api/useApi';
 import { fetchBuildInfo } from '../lib/version';
+import './Footer.scss';
 
 export default function Footer() {
   const api = useApi();
@@ -14,9 +15,9 @@ export default function Footer() {
   }, [api]);
 
   return (
-    <Box component="footer" sx={{ textAlign: 'center', py: 3 }}>
+    <Box component="footer" className="footer">
       <Typography variant="caption" color="text.secondary">
-        &copy; 2026 Nils Witt &middot; Tileserve &middot;{' '}
+        &copy; 2026 Nils Witt &middot; TileServe &middot;{' '}
         <Link
           href="https://github.com/Nils-witt/Tileserve-GO"
           target="_blank"

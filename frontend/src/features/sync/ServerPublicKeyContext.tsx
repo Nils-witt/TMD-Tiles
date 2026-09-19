@@ -1,12 +1,6 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useApi } from '../../api/ApiContext';
-
-interface ServerPublicKeyData {
-  publicKeyPem: string;
-  error: string | null;
-}
-
-const ServerPublicKeyContext = createContext<ServerPublicKeyData | null>(null);
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useApi } from '../../api/useApi';
+import { ServerPublicKeyContext, type ServerPublicKeyData } from './useServerPublicKey';
 
 export function ServerPublicKeyProvider({ children }: { children: ReactNode }) {
   const api = useApi();
@@ -28,10 +22,4 @@ export function ServerPublicKeyProvider({ children }: { children: ReactNode }) {
   return (
     <ServerPublicKeyContext.Provider value={value}>{children}</ServerPublicKeyContext.Provider>
   );
-}
-
-export function useServerPublicKey(): ServerPublicKeyData {
-  const ctx = useContext(ServerPublicKeyContext);
-  if (!ctx) throw new Error('useServerPublicKey must be used within ServerPublicKeyProvider');
-  return ctx;
 }

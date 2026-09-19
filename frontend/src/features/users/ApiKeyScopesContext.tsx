@@ -1,22 +1,7 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react';
-import { useApi } from '../../api/ApiContext';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useApi } from '../../api/useApi';
 import type { ApiKey, ApiKeyScope } from '../../api/types';
-
-interface ApiKeyScopesData {
-  scopes: ApiKeyScope[];
-  error: string | null;
-  reloadScopes: () => Promise<void>;
-}
-
-const ApiKeyScopesContext = createContext<ApiKeyScopesData | null>(null);
+import { ApiKeyScopesContext, type ApiKeyScopesData } from './useApiKeyScopes';
 
 export function ApiKeyScopesProvider({
   username,
@@ -42,8 +27,22 @@ export function ApiKeyScopesProvider({
   }, [api, username, apiKey]);
 
   useEffect(() => {
-    reloadScopes();
-  }, [reloadScopes]);
+    if (!username || !apiKey) return;
+    let cancelled = false;
+    api
+      .listApiKeyScopes(username, apiKey.id)
+      .then((data) => {
+        if (cancelled) return;
+        setScopes(data);
+        setError(null);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, username, apiKey]);
 
   const value = useMemo<ApiKeyScopesData>(
     () => ({ scopes, error, reloadScopes }),
@@ -51,10 +50,4 @@ export function ApiKeyScopesProvider({
   );
 
   return <ApiKeyScopesContext.Provider value={value}>{children}</ApiKeyScopesContext.Provider>;
-}
-
-export function useApiKeyScopes(): ApiKeyScopesData {
-  const ctx = useContext(ApiKeyScopesContext);
-  if (!ctx) throw new Error('useApiKeyScopes must be used within ApiKeyScopesProvider');
-  return ctx;
 }

@@ -1,64 +1,33 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { SessionManager } from '../api/SessionManager.ts';
 import { ApiClient } from '../api/ApiClient.ts';
+import { AuthContext, type AuthState } from './useAuth';
 
-interface AuthState {
-  username: string | null;
-  isAuthenticated: boolean;
-  sessionMessage: string | null;
-  /** login performs POST /login and, on success, stores the session and
-   * returns the issued token (e.g. so the login page can also display it,
-   * matching the previous login.html's "show me a token" behavior). */
-  login: (
-    username: string,
-    password: string,
-    ttlSeconds?: number,
-  ) => Promise<{ token: string; username: string }>;
-  logout: () => void;
-  /** consumeOIDCRedirect mirrors both previous pages' identical
-   * hash-fragment handling: the OIDC callback hands the token (and, for the
-   * admin app, the username) back via location.hash rather than a query
-   * parameter, so it never reaches a server log or Referer header. */
-  clearSessionMessage: () => void;
-  token: string | null;
-}
-
-const AuthContext = createContext<AuthState | null>(null);
-
-function consumeOIDCFragment(): { token: string; username: string } | null {
+/** Reads the OIDC callback's hash fragment without touching it, so it is safe
+ * to call from a state initializer (which StrictMode runs twice). */
+function readOIDCFragment(): { token: string; username: string } | null {
   if (!location.hash) return null;
   const params = new URLSearchParams(location.hash.slice(1));
   const token = params.get('token');
   const username = params.get('username');
   if (!token || !username) return null;
-  history.replaceState(null, '', location.pathname + location.search);
   return { token, username };
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [username, setUsername] = useState<string | null>(() => SessionManager.getStoredUsername());
   const [sessionMessage, setSessionMessage] = useState<string | null>(null);
-  const [ssoComplete, setSsoComplete] = useState<boolean>(false);
+  const [pendingOIDC] = useState(readOIDCFragment);
   const [token, setToken] = useState<string | null>(() => SessionManager.getToken());
 
   useEffect(() => {
-    const consumed = consumeOIDCFragment();
-    if (consumed) {
-      SessionManager.setSession(consumed.token, consumed.username);
-      setUsername(consumed.username);
-      setToken(consumed.token);
-      window.location.href = '/ui';
-    }
-    setSsoComplete(true);
-  }, []);
+    if (!pendingOIDC) return;
+    // Drop the fragment so the token never lingers in the URL/history, then
+    // store the session; the full-page navigation re-reads it from storage.
+    history.replaceState(null, '', location.pathname + location.search);
+    SessionManager.setSession(pendingOIDC.token, pendingOIDC.username);
+    window.location.href = '/ui';
+  }, [pendingOIDC]);
 
   const login = useCallback(
     async (loginUsername: string, password: string, ttlSeconds?: number) => {
@@ -95,15 +64,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [username, sessionMessage, login, logout, clearSessionMessage, token],
   );
 
-  if (!ssoComplete) {
+  if (pendingOIDC) {
     return <div>Loading Auth...</div>;
   }
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
-}
-
-export function useAuth(): AuthState {
-  const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error('useAuth must be used within AuthProvider');
-  return ctx;
 }

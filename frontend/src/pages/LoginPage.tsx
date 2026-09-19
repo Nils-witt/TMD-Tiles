@@ -12,7 +12,7 @@ import {
   Typography,
 } from '@mui/material';
 import LoginIcon from '@mui/icons-material/Login';
-import { useAuth } from '../auth/AuthContext';
+import { useAuth } from '../auth/useAuth';
 import { useAuthMethods } from '../auth/useAuthMethods';
 import Footer from '../components/Footer';
 import './LoginPage.scss';
@@ -58,7 +58,7 @@ export default function LoginPage() {
   };
 
   return (
-    <Box className="login-page" sx={{ bgcolor: 'background.default', color: 'text.primary' }}>
+    <Box className="login-page">
       <Container maxWidth="xs" disableGutters>
         <Paper elevation={3}>
           <Typography variant="h5" component="h1" gutterBottom>

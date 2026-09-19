@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 import {
   Box,
   Button,
@@ -13,114 +12,11 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
-import { useApi } from '../api/ApiContext.tsx';
-import type { MapSummary } from '../api/types.ts';
-import { useMaps } from '../features/maps/MapsContext.tsx';
-import { useCurrentPermissions } from '../auth/CurrentPermissionsContext.tsx';
-import ErrorBanner from '../components/ErrorBanner.tsx';
-import { fmtDate } from '../lib/format.ts';
+import { useMaps } from '../features/maps/useMaps.ts';
+import { useCurrentPermissions } from '../auth/useCurrentPermissions.ts';
 import MapFormModal from '../features/maps/MapFormModal.tsx';
-import VersionsModal from '../features/maps/VersionsModal.tsx';
-import VisibilityIcon from '@mui/icons-material/Visibility';
-import VpnKeyOffIcon from '@mui/icons-material/VpnKeyOff';
-
-function MapRow({
-  m,
-  isAdmin,
-  onReload,
-}: {
-  m: MapSummary;
-  isAdmin: boolean;
-  onReload: () => void;
-}) {
-  const api = useApi();
-  const [error, setError] = useState<string | null>(null);
-  const [versionsOpen, setVersionsOpen] = useState(false);
-  const [editOpen, setEditOpen] = useState(false);
-
-  const deleteMap = async () => {
-    if (!confirm('Delete this map and all its versions?')) return;
-    setError(null);
-    try {
-      await api.deleteMap(m.uuid);
-      onReload();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  return (
-    <>
-      <TableRow>
-        <TableCell>
-          {m.name}
-          <br />
-          {m.visibleToAll && <VisibilityIcon fontSize="small" />}
-          {m.anonymousAllowed && <VpnKeyOffIcon fontSize="small" />}
-          <br />
-          <Typography variant="caption" color="text.secondary">
-            {m.uuid}
-          </Typography>
-        </TableCell>
-        <TableCell>{m.currentVersion || '-'}</TableCell>
-        <TableCell>{m.owner}</TableCell>
-        <TableCell>
-          {fmtDate(m.createdAt)}
-          <br />
-          <Typography variant="caption" color="text.secondary">
-            by {m.createdBy}
-          </Typography>
-        </TableCell>
-        <TableCell>
-          {fmtDate(m.updatedAt)}
-          <br />
-          <Typography variant="caption" color="text.secondary">
-            by {m.updatedBy}
-          </Typography>
-        </TableCell>
-        <TableCell sx={{ minWidth: 260 }}>
-          <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-            <Button size="small" onClick={() => setEditOpen(true)}>
-              Edit
-            </Button>
-            <Button size="small" onClick={() => setVersionsOpen(true)}>
-              Versions
-            </Button>
-            <Button
-              size="small"
-              disabled={!m.currentVersion}
-              title={!m.currentVersion ? 'No uploaded version yet' : undefined}
-              component={Link}
-              to={`/ui/maps/${m.uuid}/preview`}
-            >
-              Preview
-            </Button>
-            <Button
-              size="small"
-              disabled={!m.currentVersion}
-              title={!m.currentVersion ? 'No uploaded version yet' : undefined}
-              component={Link}
-              to={`/ui/maps/${m.uuid}/geo-objects`}
-            >
-              Geo objects
-            </Button>
-            <Button size="small" color="error" onClick={deleteMap}>
-              Delete
-            </Button>
-          </Stack>
-          <ErrorBanner message={error} />
-        </TableCell>
-      </TableRow>
-      <VersionsModal
-        map={versionsOpen ? m : null}
-        isAdmin={isAdmin}
-        onClose={() => setVersionsOpen(false)}
-        onUploaded={onReload}
-      />
-      <MapFormModal open={editOpen} map={m} onClose={() => setEditOpen(false)} onSaved={onReload} />
-    </>
-  );
-}
+import MapRow from './maps-list-page/MapRow.tsx';
+import './MapsListPage.scss';
 
 export default function MapsListPage() {
   const { maps, reloadMaps } = useMaps();
@@ -129,11 +25,8 @@ export default function MapsListPage() {
 
   return (
     <Box>
-      <Paper sx={{ p: 3 }}>
-        <Stack
-          direction="row"
-          sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 2 }}
-        >
+      <Paper className="maps-list-page">
+        <Stack direction="row" className="maps-list-page__header">
           <Typography variant="h6" component="h2">
             Maps
           </Typography>
@@ -161,11 +54,11 @@ export default function MapsListPage() {
           </Table>
         </TableContainer>
         {maps.length === 0 && (
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+          <Typography variant="body2" color="text.secondary" className="maps-list-page__empty">
             No maps yet.
           </Typography>
         )}
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+        <Typography variant="body2" color="text.secondary" className="maps-list-page__note">
           Maps are private by default — only admins, the owner, and users granted access under
           "Permissions" can see them, unless "Public" is checked. "Anonymous" separately controls
           whether tile files (<code>/maps/&lt;uuid&gt;/version/&lt;version&gt;/...</code>) can be

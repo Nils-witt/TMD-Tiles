@@ -1,22 +1,7 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react';
-import { useApi } from '../../api/ApiContext';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useApi } from '../../api/useApi';
 import type { MapSummary, MapVersion } from '../../api/types';
-
-interface MapVersionsData {
-  versions: MapVersion[];
-  error: string | null;
-  reloadVersions: () => Promise<void>;
-}
-
-const MapVersionsContext = createContext<MapVersionsData | null>(null);
+import { MapVersionsContext, type MapVersionsData } from './useMapVersions';
 
 export function MapVersionsProvider({
   map,
@@ -40,8 +25,22 @@ export function MapVersionsProvider({
   }, [api, map]);
 
   useEffect(() => {
-    reloadVersions();
-  }, [reloadVersions]);
+    if (!map) return;
+    let cancelled = false;
+    api
+      .listMapVersions(map.uuid)
+      .then((data) => {
+        if (cancelled) return;
+        setVersions(data);
+        setError(null);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, map]);
 
   const value = useMemo<MapVersionsData>(
     () => ({ versions, error, reloadVersions }),
@@ -49,10 +48,4 @@ export function MapVersionsProvider({
   );
 
   return <MapVersionsContext.Provider value={value}>{children}</MapVersionsContext.Provider>;
-}
-
-export function useMapVersions(): MapVersionsData {
-  const ctx = useContext(MapVersionsContext);
-  if (!ctx) throw new Error('useMapVersions must be used within MapVersionsProvider');
-  return ctx;
 }

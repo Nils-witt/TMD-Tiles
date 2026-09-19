@@ -1,14 +1,7 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useApi } from '../../api/ApiContext';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useApi } from '../../api/useApi';
 import type { RemoteMap, SyncRemote } from '../../api/types';
-
-interface SyncRemoteMapsData {
-  remoteMaps: RemoteMap[];
-  selectedMapUuids: string[];
-  error: string | null;
-}
-
-const SyncRemoteMapsContext = createContext<SyncRemoteMapsData | null>(null);
+import { SyncRemoteMapsContext, type SyncRemoteMapsData } from './useSyncRemoteMaps';
 
 export function SyncRemoteMapsProvider({
   remote,
@@ -24,19 +17,20 @@ export function SyncRemoteMapsProvider({
 
   useEffect(() => {
     if (!remote) return;
-    setError(null);
-    (async () => {
-      try {
-        const [maps, selectedIds] = await Promise.all([
-          api.listRemoteMaps(remote.id),
-          api.listSelectedRemoteMaps(remote.id),
-        ]);
+    let cancelled = false;
+    Promise.all([api.listRemoteMaps(remote.id), api.listSelectedRemoteMaps(remote.id)])
+      .then(([maps, selectedIds]) => {
+        if (cancelled) return;
         setRemoteMaps(maps);
         setSelectedMapUuids(selectedIds);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
-      }
-    })();
+        setError(null);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [api, remote]);
 
   const value = useMemo<SyncRemoteMapsData>(
@@ -45,10 +39,4 @@ export function SyncRemoteMapsProvider({
   );
 
   return <SyncRemoteMapsContext.Provider value={value}>{children}</SyncRemoteMapsContext.Provider>;
-}
-
-export function useSyncRemoteMaps(): SyncRemoteMapsData {
-  const ctx = useContext(SyncRemoteMapsContext);
-  if (!ctx) throw new Error('useSyncRemoteMaps must be used within SyncRemoteMapsProvider');
-  return ctx;
 }

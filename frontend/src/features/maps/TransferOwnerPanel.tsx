@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button, Stack, TextField } from '@mui/material';
-import { useApi } from '../../api/ApiContext';
+import { useApi } from '../../api/useApi';
 import type { MapSummary } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
+import './TransferOwnerPanel.scss';
 
 export default function TransferOwnerPanel({
   map,
@@ -12,14 +13,17 @@ export default function TransferOwnerPanel({
   onSaved: () => void;
 }) {
   const api = useApi();
-  const [owner, setOwner] = useState('');
+  const [owner, setOwner] = useState(map.owner);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
+  // Reset the form when a different map is shown.
+  const [prevMap, setPrevMap] = useState(map);
+  if (map !== prevMap) {
+    setPrevMap(map);
     setOwner(map.owner);
     setError(null);
-  }, [map]);
+  }
 
   const save = async () => {
     if (!owner.trim() || owner.trim() === map.owner) return;
@@ -38,12 +42,7 @@ export default function TransferOwnerPanel({
   return (
     <>
       <ErrorBanner message={error} />
-      <Stack
-        direction="row"
-        spacing={2}
-        useFlexGap
-        sx={{ flexWrap: 'wrap', alignItems: 'flex-end' }}
-      >
+      <Stack direction="row" spacing={2} useFlexGap className="transfer-owner-panel__form">
         <TextField
           label="New owner username"
           size="small"

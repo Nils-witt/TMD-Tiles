@@ -1,38 +1,12 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Button, Stack, TextField } from '@mui/material';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Button, Stack } from '@mui/material';
 import type { GeoObject, MapSummary } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
 import LocationPickerModal from './LocationPickerModal';
-
-const emptyForm = {
-  name: '',
-  externalId: '',
-  latitude: '',
-  longitude: '',
-  street: '',
-  housenumber: '',
-  postcode: '',
-  city: '',
-  cityDistrict: '',
-};
-
-type GeoObjectForm = typeof emptyForm;
-
-function formFromObject(geoObject?: GeoObject): GeoObjectForm {
-  if (!geoObject) return emptyForm;
-  return {
-    name: geoObject.name,
-    externalId: geoObject.externalId ?? '',
-    latitude: String(geoObject.latitude),
-    longitude: String(geoObject.longitude),
-    street: geoObject.street ?? '',
-    housenumber: geoObject.housenumber ?? '',
-    postcode: geoObject.postcode ?? '',
-    city: geoObject.city ?? '',
-    cityDistrict: geoObject.cityDistrict ?? '',
-  };
-}
+import GeoObjectFormFields from './geo-object-dialog/GeoObjectFormFields';
+import { formFromObject, type GeoObjectForm } from './geo-object-dialog/geoObjectForm';
+import './GeoObjectDialog.scss';
 
 export default function GeoObjectDialog({
   open,
@@ -65,8 +39,8 @@ export default function GeoObjectDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const set = (key: keyof GeoObjectForm) => (e: ChangeEvent<HTMLInputElement>) =>
-    setForm((f) => ({ ...f, [key]: e.target.value }));
+  const setField = (key: keyof GeoObjectForm, value: string) =>
+    setForm((f) => ({ ...f, [key]: value }));
 
   const handlePick = (latitude: number, longitude: number) => {
     setForm((f) => ({ ...f, latitude: String(latitude), longitude: String(longitude) }));
@@ -98,56 +72,19 @@ export default function GeoObjectDialog({
 
   return (
     <Modal open={open} title={geoObject ? 'Edit geo object' : 'Add geo object'} onClose={onClose}>
-      <Stack component="form" spacing={2} sx={{ pt: 1 }} onSubmit={handleSubmit}>
+      <Stack
+        component="form"
+        spacing={2}
+        className="geo-object-dialog__form"
+        onSubmit={handleSubmit}
+      >
         <ErrorBanner message={error} />
-        <TextField label="Name" size="small" required value={form.name} onChange={set('name')} />
-        <TextField
-          label="External ID"
-          size="small"
-          value={form.externalId}
-          onChange={set('externalId')}
+        <GeoObjectFormFields
+          form={form}
+          onChange={setField}
+          onPickOnMap={() => setPickerOpen(true)}
         />
-        <Stack direction="row" spacing={2}>
-          <TextField
-            label="Latitude"
-            size="small"
-            type="number"
-            required
-            fullWidth
-            slotProps={{ htmlInput: { step: 'any' } }}
-            value={form.latitude}
-            onChange={set('latitude')}
-          />
-          <TextField
-            label="Longitude"
-            size="small"
-            type="number"
-            required
-            fullWidth
-            slotProps={{ htmlInput: { step: 'any' } }}
-            value={form.longitude}
-            onChange={set('longitude')}
-          />
-        </Stack>
-        <Button size="small" onClick={() => setPickerOpen(true)} sx={{ alignSelf: 'flex-start' }}>
-          Pick on map
-        </Button>
-        <TextField label="Street" size="small" value={form.street} onChange={set('street')} />
-        <TextField
-          label="House no."
-          size="small"
-          value={form.housenumber}
-          onChange={set('housenumber')}
-        />
-        <TextField label="Postcode" size="small" value={form.postcode} onChange={set('postcode')} />
-        <TextField label="City" size="small" value={form.city} onChange={set('city')} />
-        <TextField
-          label="City district"
-          size="small"
-          value={form.cityDistrict}
-          onChange={set('cityDistrict')}
-        />
-        <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+        <Stack direction="row" spacing={1} className="geo-object-dialog__actions">
           <Button onClick={onClose} disabled={submitting}>
             Cancel
           </Button>

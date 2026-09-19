@@ -1,16 +1,9 @@
-@use '../../../styles/breakpoints' as *;
-
 .geo-objects-sidebar {
   width: 100%;
   flex-shrink: 0;
   height: 240px;
   display: flex;
   flex-direction: column;
-
-  @include md-up {
-    width: 320px;
-    height: auto;
-  }
 }
 
 .geo-objects-sidebar__title {

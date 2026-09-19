@@ -58,12 +58,6 @@ export default function MapsListPage() {
             No maps yet.
           </Typography>
         )}
-        <Typography variant="body2" color="text.secondary" className="maps-list-page__note">
-          Maps are private by default — only admins, the owner, and users granted access under
-          "Permissions" can see them, unless "Public" is checked. "Anonymous" separately controls
-          whether tile files (<code>/maps/&lt;uuid&gt;/version/&lt;version&gt;/...</code>) can be
-          fetched without signing in at all, regardless of "Public".
-        </Typography>
       </Paper>
       <MapFormModal
         open={createOpen}

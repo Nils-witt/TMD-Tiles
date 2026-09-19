@@ -23,7 +23,7 @@ function applyFocus(
   }
   const center: [number, number] = [focus.longitude, focus.latitude];
   marker.setLngLat(center).addTo(instance);
-  if (animate) instance.flyTo({ center, zoom: 14 });
+  if (animate) instance.flyTo({ center });
   else instance.jumpTo({ center });
 }
 

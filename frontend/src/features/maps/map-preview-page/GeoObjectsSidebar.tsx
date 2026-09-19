@@ -1,13 +1,11 @@
 import type { ReactNode } from 'react';
 import {
-  Divider,
   IconButton,
   List,
   ListItem,
   ListItemButton,
   ListItemText,
   Paper,
-  Typography,
 } from '@mui/material';
 import type { GeoObject } from '../../../api/types';
 import './GeoObjectsSidebar.scss';
@@ -24,7 +22,6 @@ export default function GeoObjectsSidebar({
   selectedUuid,
   onSelect,
   disabled,
-  actions,
   onMoveObject,
 }: {
   objects: GeoObject[];
@@ -38,11 +35,6 @@ export default function GeoObjectsSidebar({
 }) {
   return (
     <Paper variant="outlined" className="geo-objects-sidebar">
-      <Typography variant="subtitle2" className="geo-objects-sidebar__title">
-        Geo objects ({objects.length})
-      </Typography>
-      <Divider />
-      {actions}
       <List dense disablePadding className="geo-objects-sidebar__list">
         {objects.map((o) => (
           <ListItem

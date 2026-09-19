@@ -4,6 +4,7 @@ import type { GeoObject, MapSummary } from '../../../api/types';
 import { GeoObjectsProvider } from '../GeoObjectsContext';
 import { useGeoObjects } from '../useGeoObjects';
 import MapCanvas, { type MapFocus } from '../MapCanvas';
+import GeoObjectDialog from '../GeoObjectDialog';
 import GeoObjectsSidebar from './GeoObjectsSidebar';
 import MapPreviewHeader from './MapPreviewHeader';
 import './MapPreviewContent.scss';
@@ -38,9 +39,10 @@ export default function MapPreviewPage() {
 }
 
 function MapPreviewContent({ map }: { map: MapSummary }) {
-  const { versions, version, setVersion, objects, saveObject } = useGeoObjects();
+  const { versions, version, setVersion, objects, saveObject, createObject } = useGeoObjects();
 
   const [focus, setFocus] = useState<(MapFocus & { uuid: string }) | null>(null);
+  const [creating, setCreating] = useState(false);
 
   const [selectNewObjectPosition, setSelectNewObjectPosition] = useState<string | null>(null);
 
@@ -97,9 +99,17 @@ function MapPreviewContent({ map }: { map: MapSummary }) {
           selectedUuid={focus?.uuid ?? null}
           onSelect={(o) => setFocus({ uuid: o.uuid, latitude: o.latitude, longitude: o.longitude })}
           onMoveObject={(uuid: string) => startMove(uuid)}
+          onCreateObject={() => setCreating(true)}
           disabled={selectNewObjectPosition !== null}
         />
       </Box>
+      <GeoObjectDialog
+        open={creating}
+        map={map}
+        version={version}
+        onClose={() => setCreating(false)}
+        onSubmit={createObject}
+      />
     </Box>
   );
 }

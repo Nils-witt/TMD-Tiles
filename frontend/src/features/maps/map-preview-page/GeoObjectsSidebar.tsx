@@ -1,14 +1,17 @@
 import type { ReactNode } from 'react';
 import {
+  Button,
   IconButton,
   List,
   ListItem,
   ListItemButton,
   ListItemText,
   Paper,
+  Typography,
 } from '@mui/material';
 import type { GeoObject } from '../../../api/types';
 import './GeoObjectsSidebar.scss';
+import AddLocationAltIcon from '@mui/icons-material/AddLocationAlt';
 import EditLocationIcon from '@mui/icons-material/EditLocation';
 
 function addressLine(o: GeoObject): string {
@@ -23,6 +26,7 @@ export default function GeoObjectsSidebar({
   onSelect,
   disabled,
   onMoveObject,
+  onCreateObject,
 }: {
   objects: GeoObject[];
   selectedUuid: string | null;
@@ -32,9 +36,24 @@ export default function GeoObjectsSidebar({
   /** Rendered between the title and the list. */
   actions?: ReactNode;
   onMoveObject: (uuid: string) => void;
+  onCreateObject: () => void;
 }) {
   return (
     <Paper variant="outlined" className="geo-objects-sidebar">
+      <div className="geo-objects-sidebar__header">
+        <Typography variant="subtitle1" component="h2">
+          Geo objects
+        </Typography>
+        <Button
+          size="small"
+          variant="contained"
+          startIcon={<AddLocationAltIcon />}
+          onClick={onCreateObject}
+          disabled={disabled}
+        >
+          New
+        </Button>
+      </div>
       <List dense disablePadding className="geo-objects-sidebar__list">
         {objects.map((o) => (
           <ListItem

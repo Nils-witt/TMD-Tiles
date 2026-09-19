@@ -6,8 +6,11 @@
   flex-direction: column;
 }
 
-.geo-objects-sidebar__title {
-  padding: 12px 16px;
+.geo-objects-sidebar__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 16px;
 }
 
 .geo-objects-sidebar__list {

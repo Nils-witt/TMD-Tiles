@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useState} from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button, Stack, Typography } from '@mui/material';
 import type { MapSummary } from '../../api/types';
 import Modal from '../../components/Modal';

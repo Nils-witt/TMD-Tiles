@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import {Button, IconButton, Stack, TableCell, TableRow, Tooltip, Typography} from '@mui/material';
+import { Button, IconButton, Stack, TableCell, TableRow, Tooltip, Typography } from '@mui/material';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VpnKeyOffIcon from '@mui/icons-material/VpnKeyOff';
 import { useApi } from '../../api/useApi.ts';
@@ -71,7 +71,7 @@ export default function MapRow({
           <Stack direction="row" spacing={1} useFlexGap className="map-row__action-buttons">
             <Tooltip title="Edit">
               <IconButton onClick={() => setEditOpen(true)} size="small">
-                <EditIcon fontSize="inherit"/>
+                <EditIcon fontSize="inherit" />
               </IconButton>
             </Tooltip>
             <Button size="small" onClick={() => setVersionsOpen(true)}>
@@ -87,19 +87,19 @@ export default function MapRow({
               Preview
             </Button>
             <Tooltip title="Geo objects">
-            <IconButton
-              size="small"
-              disabled={!m.currentVersion}
-              title={!m.currentVersion ? 'No uploaded version yet' : undefined}
-              component={Link}
-              to={`/ui/maps/${m.uuid}/geo-objects`}
-            >
-              <LocationOnIcon fontSize="inherit" />
-            </IconButton>
+              <IconButton
+                size="small"
+                disabled={!m.currentVersion}
+                title={!m.currentVersion ? 'No uploaded version yet' : undefined}
+                component={Link}
+                to={`/ui/maps/${m.uuid}/geo-objects`}
+              >
+                <LocationOnIcon fontSize="inherit" />
+              </IconButton>
             </Tooltip>
             <Tooltip title="Delete">
-              <IconButton color={"error"} size="small" onClick={deleteMap}>
-                <DeleteIcon fontSize="inherit"/>
+              <IconButton color={'error'} size="small" onClick={deleteMap}>
+                <DeleteIcon fontSize="inherit" />
               </IconButton>
             </Tooltip>
           </Stack>

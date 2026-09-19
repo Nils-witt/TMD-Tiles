@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import {
   Button,
   IconButton,
@@ -7,6 +7,7 @@ import {
   ListItemButton,
   ListItemText,
   Paper,
+  TextField,
   Typography,
 } from '@mui/material';
 import type { GeoObject } from '../../../api/types';
@@ -38,12 +39,27 @@ export default function GeoObjectsSidebar({
   onMoveObject: (uuid: string) => void;
   onCreateObject: () => void;
 }) {
+  const [searchTerm, setSearchTerm] = useState('');
+
+  const filteredObjects = useMemo(() => {
+    return objects.filter((o) => {
+      return o.name.toLowerCase().includes(searchTerm.toLowerCase());
+    });
+  }, [objects, searchTerm]);
+
   return (
     <Paper variant="outlined" className="geo-objects-sidebar">
       <div className="geo-objects-sidebar__header">
         <Typography variant="subtitle1" component="h2">
           Geo objects
         </Typography>
+        <TextField
+          id="outlined-required"
+          label="Search"
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+          size={'small'}
+        />
         <Button
           size="small"
           variant="contained"
@@ -55,7 +71,7 @@ export default function GeoObjectsSidebar({
         </Button>
       </div>
       <List dense disablePadding className="geo-objects-sidebar__list">
-        {objects.map((o) => (
+        {filteredObjects.map((o) => (
           <ListItem
             key={o.uuid}
             divider

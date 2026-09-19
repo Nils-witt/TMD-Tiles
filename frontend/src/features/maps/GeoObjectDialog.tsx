@@ -35,7 +35,6 @@ export default function GeoObjectDialog({
       setForm(formFromObject(geoObject));
       setError(null);
     }
-    // Only reset when the dialog opens, not on every geoObject identity change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 

@@ -68,7 +68,7 @@ export default function LocationPickerModal({
           version={version ?? map.currentVersion}
           initialLatitude={initialLatitude}
           initialLongitude={initialLongitude}
-          onPick={(lat, lng) => setPosition({ lat, lng })}
+          onClick={(lat, lng) => setPosition({ lat, lng })}
         />
       )}
     </Modal>

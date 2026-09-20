@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Button } from '@mui/material';
 import './UploadVersionButton.scss';
 
@@ -8,20 +9,20 @@ export default function UploadVersionButton({
   uploading: boolean;
   onFile: (file: File | undefined) => void;
 }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+
   return (
     <>
-      <Button
-        size="small"
-        disabled={uploading}
-        onClick={() => document.getElementById('versions-upload-input')?.click()}
-      >
+      <Button size="small" disabled={uploading} onClick={() => inputRef.current?.click()}>
         Upload version
       </Button>
       <input
-        id="versions-upload-input"
+        ref={inputRef}
         type="file"
         className="upload-version-button__input"
         accept=".zip,.tar,.tar.gz,.tgz"
+        tabIndex={-1}
+        aria-hidden
         onChange={(e) => {
           onFile(e.target.files?.[0]);
           e.target.value = '';

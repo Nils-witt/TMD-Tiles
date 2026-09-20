@@ -1,4 +1,7 @@
-import { createContext, useContext } from 'react';
+import { useMemo } from 'react';
+import { useApi } from '../../api/useApi';
+import { queryKeys } from '../../api/queryKeys';
+import { useApiQuery } from '../../api/useApiQuery';
 import type { MapGroupPermission } from '../../api/types';
 
 export interface MapGroupPermissionsData {
@@ -7,11 +10,24 @@ export interface MapGroupPermissionsData {
   reloadGroupPermissions: () => Promise<void>;
 }
 
-export const MapGroupPermissionsContext = createContext<MapGroupPermissionsData | null>(null);
+const NO_GRANTS: MapGroupPermission[] = [];
 
-export function useMapGroupPermissions(): MapGroupPermissionsData {
-  const ctx = useContext(MapGroupPermissionsContext);
-  if (!ctx)
-    throw new Error('useMapGroupPermissions must be used within MapGroupPermissionsProvider');
-  return ctx;
+export function useMapGroupPermissions(mapUuid: string): MapGroupPermissionsData {
+  const api = useApi();
+  const {
+    data: groupGrants,
+    error,
+    reload: reloadGroupPermissions,
+  } = useApiQuery(
+    {
+      queryKey: queryKeys.mapGroupPermissions(mapUuid),
+      queryFn: () => api.listMapGroupPermissions(mapUuid),
+      fresh: true,
+    },
+    NO_GRANTS,
+  );
+  return useMemo(
+    () => ({ groupGrants, error, reloadGroupPermissions }),
+    [groupGrants, error, reloadGroupPermissions],
+  );
 }

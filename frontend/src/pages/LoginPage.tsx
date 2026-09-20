@@ -16,6 +16,7 @@ import { useAuth } from '../auth/useAuth';
 import { useAuthMethods } from '../auth/useAuthMethods';
 import Footer from '../components/Footer';
 import './LoginPage.scss';
+import { ROUTES } from '../routes';
 
 export default function LoginPage() {
   const auth = useAuth();
@@ -45,7 +46,7 @@ export default function LoginPage() {
     setSubmitting(true);
     try {
       await auth.login(username, password);
-      await navigate(from ?? '/ui', { replace: true });
+      await navigate(from ?? ROUTES.root, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
     } finally {

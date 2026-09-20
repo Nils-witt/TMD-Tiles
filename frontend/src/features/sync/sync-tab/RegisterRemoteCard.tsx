@@ -1,16 +1,17 @@
 import { useState, type FormEvent } from 'react';
-import {
-  Button,
-  Checkbox,
-  FormControlLabel,
-  Paper,
-  Stack,
-  TextField,
-  Typography,
-} from '@mui/material';
+import { Button, Checkbox, FormControlLabel, Paper, Stack, Typography } from '@mui/material';
 import { useApi } from '../../../api/useApi';
 import { useSyncRemotes } from '../useSyncRemotes';
+import RemoteFormFields from './RemoteFormFields';
+import { parsePollInterval, type RemoteFormValues } from './remoteForm';
 import './RegisterRemoteCard.scss';
+
+const emptyValues: RemoteFormValues = {
+  name: '',
+  baseUrl: '',
+  remoteApiKeyId: '',
+  pollIntervalSec: '300',
+};
 
 export default function RegisterRemoteCard({
   onError,
@@ -21,21 +22,23 @@ export default function RegisterRemoteCard({
   const api = useApi();
   const { reloadRemotes } = useSyncRemotes();
 
-  const [name, setName] = useState('');
-  const [baseUrl, setBaseUrl] = useState('');
-  const [remoteApiKeyId, setRemoteApiKeyId] = useState('');
-  const [pollIntervalSec, setPollIntervalSec] = useState('300');
+  const [values, setValues] = useState<RemoteFormValues>(emptyValues);
   const [enabled, setEnabled] = useState(true);
 
   const createRemote = async (e: FormEvent) => {
     e.preventDefault();
+    const pollIntervalSec = parsePollInterval(values.pollIntervalSec);
+    if (pollIntervalSec === null) {
+      onError('Poll interval must be a whole number of seconds, at least 1.');
+      return;
+    }
     onError(null);
     try {
       await api.createSyncRemote({
-        name,
-        baseUrl,
-        remoteApiKeyId,
-        pollIntervalSec: parseInt(pollIntervalSec, 10),
+        name: values.name,
+        baseUrl: values.baseUrl,
+        remoteApiKeyId: values.remoteApiKeyId,
+        pollIntervalSec,
         enabled,
         // A freshly registered remote starts in "sync everything" mode;
         // use "Select maps" afterwards to narrow it down.
@@ -44,10 +47,7 @@ export default function RegisterRemoteCard({
         // Geo-object syncing starts opted out too.
         syncGeoObjects: false,
       });
-      setName('');
-      setBaseUrl('');
-      setRemoteApiKeyId('');
-      setPollIntervalSec('300');
+      setValues(emptyValues);
       setEnabled(true);
       await reloadRemotes();
     } catch (err) {
@@ -75,39 +75,9 @@ export default function RegisterRemoteCard({
         className="register-remote-card__form"
         onSubmit={createRemote}
       >
-        <TextField
-          label="Name"
-          size="small"
-          required
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <TextField
-          label="Base URL"
-          size="small"
-          placeholder="https://source.example.com"
-          required
-          className="register-remote-card__base-url-field"
-          value={baseUrl}
-          onChange={(e) => setBaseUrl(e.target.value)}
-        />
-        <TextField
-          label="Remote API key ID"
-          size="small"
-          placeholder="uuid returned by the remote"
-          required
-          className="register-remote-card__api-key-id-field"
-          value={remoteApiKeyId}
-          onChange={(e) => setRemoteApiKeyId(e.target.value)}
-        />
-        <TextField
-          label="Poll interval (s)"
-          type="number"
-          size="small"
-          required
-          slotProps={{ htmlInput: { min: 1 } }}
-          value={pollIntervalSec}
-          onChange={(e) => setPollIntervalSec(e.target.value)}
+        <RemoteFormFields
+          values={values}
+          onChange={(patch) => setValues((v) => ({ ...v, ...patch }))}
         />
         <FormControlLabel
           control={<Checkbox checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />}

@@ -30,3 +30,19 @@ If you are developing a production application, we recommend enabling type-aware
 ```
 
 See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+
+## Conventions
+
+- **Reading data:** one hook per resource (`features/*/use*.ts`, e.g. `useMaps()`), built on
+  `useApiQuery` (`src/api/useApiQuery.ts`), which wraps TanStack Query. Every query key lives in
+  `src/api/queryKeys.ts`. Hooks return `{ data, error, reload }`-style values; call the returned
+  `reloadX()` after a mutation. The cache is cleared when the session ends, so it never outlives
+  the user it belongs to. Data behind a dialog that is edited from what it shows uses `fresh: true`.
+- **Talking to the server:** only through `ApiClient` (`src/api/ApiClient.ts`); it handles the
+  session (silent refresh on 401) so components don't.
+- **Styling:** SCSS next to the component, using MUI's CSS variables (`var(--mui-palette-*)`).
+  Don't use `sx`; MUI's own styles are injected first (`StyledEngineProvider injectFirst`) so a
+  single-class selector in the component's `.scss` wins.
+- **Paths:** never write `/ui/...` literally; use `ROUTES` from `src/routes.ts`.
+- **Confirmations:** `useConfirm()` (`src/components/confirm`), never `window.confirm/prompt/alert`.
+- **Checks before committing:** `npm run build && npm run lint && npm run format:check`.

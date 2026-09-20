@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Box,
   Button,
@@ -26,6 +27,8 @@ type SortKey = 'name' | 'currentVersion' | 'owner' | 'createdAt' | 'updatedAt';
 type SortDirection = 'asc' | 'desc';
 type VersionFilter = 'all' | 'uploaded' | 'none';
 
+const VERSION_FILTERS: VersionFilter[] = ['all', 'uploaded', 'none'];
+
 const COLUMNS: { key: SortKey; label: string }[] = [
   { key: 'name', label: 'Name' },
   { key: 'currentVersion', label: 'Version' },
@@ -46,11 +49,31 @@ export default function MapsListPage() {
   const { isAdmin } = useCurrentPermissions();
   const [createOpen, setCreateOpen] = useState(false);
 
-  const [searchTerm, setSearchTerm] = useState('');
-  const [ownerFilter, setOwnerFilter] = useState('');
-  const [versionFilter, setVersionFilter] = useState<VersionFilter>('all');
-  const [sortKey, setSortKey] = useState<SortKey>('name');
-  const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
+  // Filters and sort live in the URL (?q=&owner=&version=&sort=&dir=, defaults
+  // omitted), so reload, back and shared links keep the view.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const ownerFilter = searchParams.get('owner') ?? '';
+  const versionParam = searchParams.get('version');
+  const versionFilter: VersionFilter = VERSION_FILTERS.find((v) => v === versionParam) ?? 'all';
+  const sortParam = searchParams.get('sort');
+  const sortKey: SortKey = COLUMNS.find((c) => c.key === sortParam)?.key ?? 'name';
+  const sortDirection: SortDirection = searchParams.get('dir') === 'desc' ? 'desc' : 'asc';
+  // The search text is kept in state as well so typing never waits on the
+  // router; the URL just mirrors it.
+  const [searchTerm, setSearchTerm] = useState(() => searchParams.get('q') ?? '');
+
+  const updateParams = (patch: Record<string, string | null>) =>
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        for (const [key, value] of Object.entries(patch)) {
+          if (value) next.set(key, value);
+          else next.delete(key);
+        }
+        return next;
+      },
+      { replace: true },
+    );
 
   const owners = useMemo(
     () => [...new Set(maps.map((m) => m.owner).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
@@ -79,16 +102,14 @@ export default function MapsListPage() {
 
   const clearFilters = () => {
     setSearchTerm('');
-    setOwnerFilter('');
-    setVersionFilter('all');
+    updateParams({ q: null, owner: null, version: null });
   };
 
   const handleSort = (key: SortKey) => {
     if (key === sortKey) {
-      setSortDirection((d) => (d === 'asc' ? 'desc' : 'asc'));
+      updateParams({ dir: sortDirection === 'asc' ? 'desc' : null });
     } else {
-      setSortKey(key);
-      setSortDirection('asc');
+      updateParams({ sort: key === 'name' ? null : key, dir: null });
     }
   };
 
@@ -109,7 +130,10 @@ export default function MapsListPage() {
             label="Search"
             placeholder="Name, UUID, owner, version…"
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              updateParams({ q: e.target.value });
+            }}
             className="maps-list-page__search"
           />
           <TextField
@@ -117,7 +141,7 @@ export default function MapsListPage() {
             size="small"
             label="Owner"
             value={activeOwner}
-            onChange={(e) => setOwnerFilter(e.target.value)}
+            onChange={(e) => updateParams({ owner: e.target.value })}
             className="maps-list-page__filter"
             slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
           >
@@ -133,7 +157,9 @@ export default function MapsListPage() {
             size="small"
             label="Version"
             value={versionFilter}
-            onChange={(e) => setVersionFilter(e.target.value as VersionFilter)}
+            onChange={(e) =>
+              updateParams({ version: e.target.value === 'all' ? null : e.target.value })
+            }
             className="maps-list-page__filter"
           >
             <MenuItem value="all">All maps</MenuItem>

@@ -1,7 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Map as MapLibreMap, Marker } from 'maplibre-gl';
 import { Box } from '@mui/material';
 import { useApi } from '../../api/useApi';
+import ErrorBanner from '../../components/ErrorBanner';
 import './MapCanvas.scss';
 
 export interface MapFocus {
@@ -34,36 +35,29 @@ function applyFocus(
 /** MapLibre canvas showing the raster tiles of one map version. Fills its
  * parent (flex: 1), so the parent must give it a height.
  *
- * When `onPick` is set, clicking the map or dragging the marker reports the
- * chosen position; a marker is shown at `initialLatitude`/`initialLongitude`
- * if both are given.
+ * `onClick` reports the position the user clicked. `initialLatitude` /
+ * `initialLongitude` center the map when it is created.
  *
  * `focus` centers the map on a position and shows a marker there; pass a new
- * object to re-center on the same position. While `onFocusMove` is set, that
- * marker becomes draggable and clicking the map moves it, reporting the new
- * position without re-centering the map.
+ * object to re-center on the same position.
  *
  * `initialView` overrides the default view (the map's bounds) when the map is
  * created; `onViewChange` reports the view whenever the user stops moving it. */
 export default function MapCanvas({
   mapUuid,
   version,
-  onPick,
   initialLatitude,
   initialLongitude,
   focus,
-  onFocusMove,
   onClick,
   initialView,
   onViewChange,
 }: {
   mapUuid: string;
   version: string;
-  onPick?: (latitude: number, longitude: number) => void;
   initialLatitude?: number;
   initialLongitude?: number;
   focus?: MapFocus | null;
-  onFocusMove?: (latitude: number, longitude: number) => void;
   onClick?: (latitude: number, longitude: number) => void;
   initialView?: MapView;
   onViewChange?: (view: MapView) => void;
@@ -71,20 +65,17 @@ export default function MapCanvas({
   const api = useApi();
   const containerRef = useRef<HTMLDivElement | null>(null);
   // Read at init time only, so typing in a surrounding form doesn't rebuild the map.
-  const onPickRef = useRef(onPick);
+  const [error, setError] = useState<string | null>(null);
   const initialRef = useRef({ initialLatitude, initialLongitude });
   const focusRef = useRef(focus);
-  const onFocusMoveRef = useRef(onFocusMove);
   const mapRef = useRef<MapLibreMap | undefined>(undefined);
   const focusMarkerRef = useRef<Marker | undefined>(undefined);
   const onClickRef = useRef(onClick);
   const initialViewRef = useRef(initialView);
   const onViewChangeRef = useRef(onViewChange);
   useEffect(() => {
-    onPickRef.current = onPick;
     initialRef.current = { initialLatitude, initialLongitude };
     focusRef.current = focus;
-    onFocusMoveRef.current = onFocusMove;
     onClickRef.current = onClick;
     initialViewRef.current = initialView;
     onViewChangeRef.current = onViewChange;
@@ -97,7 +88,7 @@ export default function MapCanvas({
     let cancelled = false;
     let instance: MapLibreMap | undefined;
 
-    (async () => {
+    void (async () => {
       // maplibre-gl is a large dependency (~500 kB) only needed once a map is
       // actually shown, so it's loaded on demand alongside the bounds fetch
       // rather than bundled into the main chunk.
@@ -127,6 +118,9 @@ export default function MapCanvas({
 
       instance = new maplibregl.Map({
         container: node,
+        // The session token goes in a header, not the tile URL, so it stays
+        // out of access logs and Referer headers.
+        transformRequest: (url) => api.authorizeTileRequest(url),
         style: {
           version: 8,
           sources: {
@@ -143,13 +137,9 @@ export default function MapCanvas({
       });
       instance.addControl(new maplibregl.NavigationControl());
       mapRef.current = instance;
-      const focusMarker = new maplibregl.Marker({ draggable: !!onFocusMoveRef.current });
+      const focusMarker = new maplibregl.Marker();
       focusMarkerRef.current = focusMarker;
       applyFocus(instance, focusMarker, focusRef.current, false);
-      focusMarker.on('dragend', () => {
-        const pos = focusMarker.getLngLat();
-        onFocusMoveRef.current?.(pos.lat, pos.lng);
-      });
       instance.on('click', (e) => {
         if (onClickRef.current) onClickRef.current(e.lngLat.lat, e.lngLat.lng);
       });
@@ -162,26 +152,23 @@ export default function MapCanvas({
           zoom: instance.getZoom(),
         });
       });
-
-      if (onPickRef.current) {
-        const marker = new maplibregl.Marker({ draggable: true }).setLngLat(center);
-        if (hasInitial) marker.addTo(instance);
-        marker.on('dragend', () => {
-          const pos = marker.getLngLat();
-          onPickRef.current?.(pos.lat, pos.lng);
-        });
-        instance.on('click', (e) => {
-          if (onClickRef.current) onClickRef.current(e.lngLat.lat, e.lngLat.lng);
-        });
-      }
-    })();
+      // 404s are normal for tiles outside the tileset's coverage; only an
+      // auth failure means the map will stay blank.
+      instance.on('error', (e) => {
+        const status = (e.error as { status?: number } | undefined)?.status;
+        if (status === 401 || status === 403) {
+          setError('Not authorized to load map tiles. Your session may have expired.');
+        }
+      });
+    })().catch((err) => {
+      if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load the map.');
+    });
 
     return () => {
       cancelled = true;
       instance?.remove();
       mapRef.current = undefined;
       focusMarkerRef.current = undefined;
-      onClickRef.current = undefined;
     };
   }, [api, mapUuid, version]);
 
@@ -189,10 +176,10 @@ export default function MapCanvas({
     applyFocus(mapRef.current, focusMarkerRef.current, focus, true);
   }, [focus]);
 
-  const movable = !!onFocusMove;
-  useEffect(() => {
-    focusMarkerRef.current?.setDraggable(movable);
-  }, [movable]);
-
-  return <Box ref={containerRef} className="map-canvas" />;
+  return (
+    <>
+      <ErrorBanner message={error} />
+      <Box ref={containerRef} className="map-canvas" />
+    </>
+  );
 }

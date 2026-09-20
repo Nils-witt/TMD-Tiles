@@ -27,7 +27,7 @@ import './UserPermissionsSection.scss';
 export default function UserPermissionsSection({ map }: { map: MapSummary }) {
   const api = useApi();
   const { users } = useUsers();
-  const { grants, error: loadError, reloadPermissions } = useMapPermissions();
+  const { grants, error: loadError, reloadPermissions } = useMapPermissions(map.uuid);
   const [error, setError] = useState<string | null>(null);
   const [addUser, setAddUser] = useState('');
   const [addGrant, setAddGrant] = useState<GrantFormState>(defaultGrant);

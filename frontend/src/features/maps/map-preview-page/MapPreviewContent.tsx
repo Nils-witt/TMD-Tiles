@@ -1,70 +1,44 @@
-import { useEffect, useState } from 'react';
+import { useMemo } from 'react';
 import { Box, Paper } from '@mui/material';
-import type { GeoObject } from '../../../api/types';
-import MapCanvas, { type MapFocus } from '../MapCanvas';
+import MapCanvas from '../MapCanvas';
 import { loadMapView, saveMapView } from '../mapViewStorage';
 import './MapPreviewContent.scss';
 
-import MapPageNotice from '../MapPageNotice.tsx';
-import { useMap } from '../../../context/MapContext.tsx';
+import PageNotice from '../../../components/PageNotice.tsx';
+import RouteFallback from '../../../components/RouteFallback.tsx';
+import { useMap } from '../useMap.ts';
 import MapDetailsSideBar from './MapDetailsSideBar.tsx';
 
 export default function MapPreviewPage() {
-  const { map, selectedVersion, geoObjects, selectedGeoObject, saveGeoObject } = useMap();
+  const { map, loading, selectedVersion, geoObjects, selectedGeoObject, error } = useMap();
 
-  const [focus, setFocus] = useState<(MapFocus & { uuid: string }) | null>(null);
-
-  const [selectNewObjectPosition, setSelectNewObjectPosition] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (selectedGeoObject) {
-      const obj = geoObjects.find((o) => o.uuid === selectedGeoObject);
-      if (obj) {
-        setFocus({ uuid: obj.uuid, latitude: obj.latitude, longitude: obj.longitude });
-      } else {
-        setFocus(null);
-      }
-    } else {
-      setFocus(null);
-    }
+  // A new object each time the selection or the list changes, which is what
+  // makes MapCanvas re-center on the selected geo object.
+  const focus = useMemo(() => {
+    const obj = geoObjects.find((o) => o.uuid === selectedGeoObject);
+    return obj ? { latitude: obj.latitude, longitude: obj.longitude } : null;
   }, [selectedGeoObject, geoObjects]);
 
-  // Called as soon as the user picks a position on the map (click or marker drag).
-  const savePosition = async (latitude: number, longitude: number) => {
-    try {
-      const toUpdate: GeoObject | undefined = geoObjects.find(
-        (o) => o.uuid === selectNewObjectPosition,
-      );
-      if (!toUpdate) return;
-      const { uuid, ...fields } = toUpdate;
-      await saveGeoObject({ ...fields, latitude, longitude });
-      // await saveObject(uuid, {...fields, latitude, longitude});
-      setFocus({ uuid, latitude, longitude });
-    } catch {
-      if (focus) setFocus({ ...focus });
-    }
-  };
-  const onMapClick = (latitude: number, longitude: number) => {
-    setSelectNewObjectPosition(null);
-    if (selectNewObjectPosition) {
-      void savePosition(latitude, longitude);
-      setSelectNewObjectPosition(null);
-    }
-  };
+  if (loading) return <RouteFallback />;
   if (!map) {
-    return <MapPageNotice message={'Map not found.'} />;
+    return <PageNotice message={'Map not found.'} />;
+  }
+  if (!selectedVersion) {
+    if (error) return <PageNotice message={error} />;
+    // The map lists a current version, so its version list is still loading.
+    if (map.currentVersion) return <RouteFallback />;
+    return <PageNotice message={'This map has no uploaded version yet.'} />;
   }
   return (
     <Box className="map-preview-page">
       <Paper className="map-preview-content">
         <MapCanvas
-          key={`${map.uuid}/${selectedVersion?.version}`}
+          key={`${map.uuid}/${selectedVersion.version}`}
           mapUuid={map.uuid}
-          version={selectedVersion?.version ?? ''}
+          version={selectedVersion.version}
           focus={focus}
           initialView={loadMapView(map.uuid)}
           onViewChange={(view) => saveMapView(map.uuid, view)}
-          onClick={(latitude, longitude) => onMapClick(latitude, longitude)}
         />
       </Paper>
       <MapDetailsSideBar />

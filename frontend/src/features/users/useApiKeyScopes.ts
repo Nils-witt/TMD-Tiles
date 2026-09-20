@@ -1,4 +1,7 @@
-import { createContext, useContext } from 'react';
+import { useMemo } from 'react';
+import { useApi } from '../../api/useApi';
+import { queryKeys } from '../../api/queryKeys';
+import { useApiQuery } from '../../api/useApiQuery';
 import type { ApiKeyScope } from '../../api/types';
 
 export interface ApiKeyScopesData {
@@ -7,10 +10,23 @@ export interface ApiKeyScopesData {
   reloadScopes: () => Promise<void>;
 }
 
-export const ApiKeyScopesContext = createContext<ApiKeyScopesData | null>(null);
+const NO_SCOPES: ApiKeyScope[] = [];
 
-export function useApiKeyScopes(): ApiKeyScopesData {
-  const ctx = useContext(ApiKeyScopesContext);
-  if (!ctx) throw new Error('useApiKeyScopes must be used within ApiKeyScopesProvider');
-  return ctx;
+/** The scopes of one API key; nothing is loaded while either input is null (modal closed). */
+export function useApiKeyScopes(username: string | null, keyId: string | null): ApiKeyScopesData {
+  const api = useApi();
+  const {
+    data: scopes,
+    error,
+    reload: reloadScopes,
+  } = useApiQuery(
+    {
+      queryKey: queryKeys.apiKeyScopes(username ?? '', keyId ?? ''),
+      queryFn: () => api.listApiKeyScopes(username!, keyId!),
+      enabled: !!username && !!keyId,
+      fresh: true,
+    },
+    NO_SCOPES,
+  );
+  return useMemo(() => ({ scopes, error, reloadScopes }), [scopes, error, reloadScopes]);
 }

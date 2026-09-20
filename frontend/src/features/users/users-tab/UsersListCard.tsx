@@ -11,7 +11,7 @@ import {
 import { useAuth } from '../../../auth/useAuth';
 import ErrorBanner from '../../../components/ErrorBanner';
 import { useUsers } from '../useUsers';
-import ApiKeysModal from '../ApiKeysModal';
+import ApiKeysModal from '../api-keys-modal/ApiKeysModal';
 import UserRow from './UserRow';
 import './UsersListCard.scss';
 

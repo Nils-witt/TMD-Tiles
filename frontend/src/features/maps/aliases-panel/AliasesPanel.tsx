@@ -6,9 +6,9 @@ import { useAliases } from '../useAliases';
 import AliasesTable from './AliasesTable';
 import AddAliasForm from './AddAliasForm';
 
-export default function AliasesPanelContent({ map }: { map: MapSummary }) {
+export default function AliasesPanel({ map }: { map: MapSummary }) {
   const api = useApi();
-  const { aliases, error: loadError, reloadAliases } = useAliases();
+  const { aliases, error: loadError, reloadAliases } = useAliases(map.uuid);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [version, setVersion] = useState('');

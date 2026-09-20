@@ -1,92 +1,93 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import { Button, Stack, TextField } from '@mui/material';
 import type { GeoObject } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
 import LocationPickerModal from './LocationPickerModal';
 import './GeoObjectDialog.scss';
-import { useMap } from '../../context/MapContext.tsx';
+import { useMap } from './useMap.ts';
 
-export default function GeoObjectDialog({
-  open,
+/** A coordinate typed into a number field: undefined while empty or not a finite number. */
+function parseCoordinate(value: string): number | undefined {
+  if (value.trim() === '') return undefined;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+/** Mounted by the modal only while it is open, so it starts from the geo
+ * object it is opened with each time instead of syncing state from props. */
+function GeoObjectForm({
   geoObject,
   onClose,
   onSubmit,
 }: {
-  open: boolean;
   geoObject: Partial<GeoObject>;
   onClose: () => void;
   onSubmit: (payload: Partial<GeoObject>) => Promise<void>;
 }) {
   const { map, selectedVersion: mapVersion } = useMap();
+  const isEdit = !!geoObject.uuid;
 
-  const [uuid, setUuid] = useState<string | null>(null);
-  const [name, setName] = useState<string>('');
-  const [externalId, setExternalId] = useState<string>('');
-  const [latitude, setLatitude] = useState<number>(NaN);
-  const [longitude, setLongitude] = useState<number>(NaN);
-  const [street, setStreet] = useState<string>('');
-  const [housenumber, setHousenumber] = useState<string>('');
-  const [postcode, setPostcode] = useState<string>('');
-  const [city, setCity] = useState<string>('');
-  const [cityDistrict, setCityDistrict] = useState<string>('');
+  const [name, setName] = useState(geoObject.name ?? '');
+  const [externalId, setExternalId] = useState(geoObject.externalId ?? '');
+  const [latitude, setLatitude] = useState(
+    geoObject.latitude !== undefined ? String(geoObject.latitude) : '',
+  );
+  const [longitude, setLongitude] = useState(
+    geoObject.longitude !== undefined ? String(geoObject.longitude) : '',
+  );
+  const [street, setStreet] = useState(geoObject.street ?? '');
+  const [housenumber, setHousenumber] = useState(geoObject.housenumber ?? '');
+  const [postcode, setPostcode] = useState(geoObject.postcode ?? '');
+  const [city, setCity] = useState(geoObject.city ?? '');
+  const [cityDistrict, setCityDistrict] = useState(geoObject.cityDistrict ?? '');
 
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
 
-  useEffect(() => {
-    if (open) {
-      setUuid(geoObject.uuid || null);
-      console.log(geoObject);
-      if (geoObject) {
-        setName(geoObject.name || '');
-        setExternalId(geoObject.externalId || '');
-        setLatitude(geoObject.latitude !== undefined ? geoObject.latitude : NaN);
-        setLongitude(geoObject.longitude !== undefined ? geoObject.longitude : NaN);
-        setStreet(geoObject.street || '');
-        setHousenumber(geoObject.housenumber || '');
-        setPostcode(geoObject.postcode || '');
-        setCity(geoObject.city || '');
-        setCityDistrict(geoObject.cityDistrict || '');
-        setError(null);
-      }
-    }
-  }, [open, geoObject]);
-
-  const handlePick = (latitude: number, longitude: number) => {
-    setLatitude(latitude);
-    setLongitude(longitude);
+  const handlePick = (pickedLatitude: number, pickedLongitude: number) => {
+    setLatitude(String(pickedLatitude));
+    setLongitude(String(pickedLongitude));
     setPickerOpen(false);
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    const lat = parseCoordinate(latitude);
+    const lng = parseCoordinate(longitude);
+    if (lat === undefined || lat < -90 || lat > 90) {
+      setError('Latitude must be a number between -90 and 90.');
+      return;
+    }
+    if (lng === undefined || lng < -180 || lng > 180) {
+      setError('Longitude must be a number between -180 and 180.');
+      return;
+    }
     setError(null);
     setSubmitting(true);
     try {
       await onSubmit({
-        uuid: uuid || undefined,
-        name: name,
-        externalId: externalId,
-        latitude: parseFloat(String(latitude)),
-        longitude: parseFloat(String(longitude)),
-        street: street,
-        housenumber: housenumber,
-        postcode: postcode,
-        city: city,
-        cityDistrict: cityDistrict,
+        uuid: geoObject.uuid,
+        name,
+        externalId,
+        latitude: lat,
+        longitude: lng,
+        street,
+        housenumber,
+        postcode,
+        city,
+        cityDistrict,
       });
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
-    } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <Modal open={open} title={geoObject ? 'Edit geo object' : 'Add geo object'} onClose={onClose}>
+    <>
       <Stack
         component="form"
         spacing={2}
@@ -116,7 +117,7 @@ export default function GeoObjectDialog({
             fullWidth
             slotProps={{ htmlInput: { step: 'any' } }}
             value={latitude}
-            onChange={(e) => setLatitude(parseFloat(e.target.value))}
+            onChange={(e) => setLatitude(e.target.value)}
           />
           <TextField
             label="Longitude"
@@ -126,7 +127,7 @@ export default function GeoObjectDialog({
             fullWidth
             slotProps={{ htmlInput: { step: 'any' } }}
             value={longitude}
-            onChange={(e) => setLongitude(parseFloat(e.target.value))}
+            onChange={(e) => setLongitude(e.target.value)}
           />
         </Stack>
         <Button
@@ -171,18 +172,40 @@ export default function GeoObjectDialog({
             Cancel
           </Button>
           <Button type="submit" variant="contained" disabled={submitting}>
-            {geoObject ? 'Save' : 'Add'}
+            {isEdit ? 'Save' : 'Add'}
           </Button>
         </Stack>
       </Stack>
       <LocationPickerModal
         map={pickerOpen ? map : null}
         version={mapVersion?.version ?? ''}
-        initialLatitude={isNaN(latitude) ? undefined : latitude}
-        initialLongitude={isNaN(longitude) ? undefined : longitude}
+        initialLatitude={parseCoordinate(latitude)}
+        initialLongitude={parseCoordinate(longitude)}
         onPick={handlePick}
         onClose={() => setPickerOpen(false)}
       />
+    </>
+  );
+}
+
+export default function GeoObjectDialog({
+  open,
+  geoObject,
+  onClose,
+  onSubmit,
+}: {
+  open: boolean;
+  geoObject: Partial<GeoObject>;
+  onClose: () => void;
+  onSubmit: (payload: Partial<GeoObject>) => Promise<void>;
+}) {
+  return (
+    <Modal
+      open={open}
+      title={geoObject.uuid ? 'Edit geo object' : 'Add geo object'}
+      onClose={onClose}
+    >
+      <GeoObjectForm geoObject={geoObject} onClose={onClose} onSubmit={onSubmit} />
     </Modal>
   );
 }

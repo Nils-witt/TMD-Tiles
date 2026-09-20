@@ -1,4 +1,7 @@
-import { createContext, useContext } from 'react';
+import { useMemo } from 'react';
+import { useApi } from '../../api/useApi';
+import { queryKeys } from '../../api/queryKeys';
+import { useApiQuery } from '../../api/useApiQuery';
 import type { MapPermission } from '../../api/types';
 
 export interface MapPermissionsData {
@@ -7,10 +10,21 @@ export interface MapPermissionsData {
   reloadPermissions: () => Promise<void>;
 }
 
-export const MapPermissionsContext = createContext<MapPermissionsData | null>(null);
+const NO_GRANTS: MapPermission[] = [];
 
-export function useMapPermissions(): MapPermissionsData {
-  const ctx = useContext(MapPermissionsContext);
-  if (!ctx) throw new Error('useMapPermissions must be used within MapPermissionsProvider');
-  return ctx;
+export function useMapPermissions(mapUuid: string): MapPermissionsData {
+  const api = useApi();
+  const {
+    data: grants,
+    error,
+    reload: reloadPermissions,
+  } = useApiQuery(
+    {
+      queryKey: queryKeys.mapPermissions(mapUuid),
+      queryFn: () => api.listMapPermissions(mapUuid),
+      fresh: true,
+    },
+    NO_GRANTS,
+  );
+  return useMemo(() => ({ grants, error, reloadPermissions }), [grants, error, reloadPermissions]);
 }

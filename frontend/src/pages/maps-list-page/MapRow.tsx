@@ -6,9 +6,11 @@ import VpnKeyOffIcon from '@mui/icons-material/VpnKeyOff';
 import { useApi } from '../../api/useApi.ts';
 import type { MapSummary } from '../../api/types.ts';
 import ErrorBanner from '../../components/ErrorBanner.tsx';
+import { useConfirm } from '../../components/confirm/useConfirm.ts';
 import { fmtDate } from '../../lib/format.ts';
 import './MapRow.scss';
 import DeleteIcon from '@mui/icons-material/Delete';
+import { ROUTES } from '../../routes.ts';
 
 export default function MapRow({
   map,
@@ -19,10 +21,17 @@ export default function MapRow({
   onReload: () => void;
 }) {
   const api = useApi();
+  const confirm = useConfirm();
   const [error, setError] = useState<string | null>(null);
 
   const deleteMap = async () => {
-    if (!confirm('Delete this map and all its versions?')) return;
+    const ok = await confirm({
+      title: 'Delete map',
+      message: `Delete "${map.name}" and all its versions? This cannot be undone.`,
+      confirmLabel: 'Delete',
+      destructive: true,
+    });
+    if (!ok) return;
     setError(null);
     try {
       await api.deleteMap(map.uuid);
@@ -69,7 +78,7 @@ export default function MapRow({
                 disabled={!map.currentVersion}
                 title={!map.currentVersion ? 'No uploaded version yet' : undefined}
                 component={Link}
-                to={`/ui/maps/${map.uuid}`}
+                to={ROUTES.map(map.uuid)}
               >
                 <VisibilityIcon fontSize="inherit" />
               </IconButton>

@@ -3,12 +3,15 @@ import { Button, Checkbox, Stack, TableCell, TableRow, TextField } from '@mui/ma
 import { useApi } from '../../../api/useApi';
 import type { Group } from '../../../api/types';
 import ErrorBanner from '../../../components/ErrorBanner';
+import { useConfirm } from '../../../components/confirm/useConfirm';
 import { fmtDate } from '../../../lib/format';
+import { PERM_LABELS } from '../../../lib/permissions';
 import type { GroupPermState } from './groupPerms';
 import './GroupRow.scss';
 
 export default function GroupRow({ g, onReload }: { g: Group; onReload: () => void }) {
   const api = useApi();
+  const confirm = useConfirm();
   const [name, setName] = useState(g.name);
   const [ldapGroupDn, setLdapGroupDn] = useState(g.ldapGroupDn ?? '');
   const [oidcGroupClaim, setOidcGroupClaim] = useState(g.oidcGroupClaim ?? '');
@@ -26,7 +29,13 @@ export default function GroupRow({ g, onReload }: { g: Group; onReload: () => vo
   };
 
   const remove = async () => {
-    if (!confirm(`Delete group "${g.name}"?`)) return;
+    const ok = await confirm({
+      title: 'Delete group',
+      message: `Delete group "${g.name}"?`,
+      confirmLabel: 'Delete',
+      destructive: true,
+    });
+    if (!ok) return;
     setError(null);
     try {
       await api.deleteGroup(g.id);
@@ -39,6 +48,7 @@ export default function GroupRow({ g, onReload }: { g: Group; onReload: () => vo
   const cb = (key: keyof GroupPermState) => (
     <Checkbox
       checked={perms[key]}
+      slotProps={{ input: { 'aria-label': `${g.name}: ${PERM_LABELS[key]}` } }}
       onChange={(e) => setPerms((p) => ({ ...p, [key]: e.target.checked }))}
     />
   );
@@ -46,7 +56,12 @@ export default function GroupRow({ g, onReload }: { g: Group; onReload: () => vo
   return (
     <TableRow>
       <TableCell>
-        <TextField size="small" value={name} onChange={(e) => setName(e.target.value)} />
+        <TextField
+          size="small"
+          value={name}
+          slotProps={{ htmlInput: { 'aria-label': `Name of group ${g.name}` } }}
+          onChange={(e) => setName(e.target.value)}
+        />
         <ErrorBanner message={error} />
       </TableCell>
       <TableCell align="center" padding="checkbox">
@@ -75,6 +90,7 @@ export default function GroupRow({ g, onReload }: { g: Group; onReload: () => vo
           size="small"
           value={ldapGroupDn}
           placeholder="not linked"
+          slotProps={{ htmlInput: { 'aria-label': `LDAP group DN of ${g.name}` } }}
           onChange={(e) => setLdapGroupDn(e.target.value)}
         />
       </TableCell>
@@ -83,6 +99,7 @@ export default function GroupRow({ g, onReload }: { g: Group; onReload: () => vo
           size="small"
           value={oidcGroupClaim}
           placeholder="not linked"
+          slotProps={{ htmlInput: { 'aria-label': `OIDC groups claim value of ${g.name}` } }}
           onChange={(e) => setOidcGroupClaim(e.target.value)}
         />
       </TableCell>

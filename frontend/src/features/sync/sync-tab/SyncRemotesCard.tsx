@@ -12,15 +12,17 @@ import {
 import type { SyncRemote } from '../../../api/types';
 import ErrorBanner from '../../../components/ErrorBanner';
 import { useSyncRemotes } from '../useSyncRemotes';
-import SyncLogModal from '../SyncLogModal';
-import SyncMapsPickerModal from '../SyncMapsPickerModal';
+import SyncLogModal from '../sync-log-modal/SyncLogModal';
+import SyncMapsPickerModal from '../sync-maps-picker-modal/SyncMapsPickerModal';
 import SyncRemoteRow from './SyncRemoteRow';
+import SyncRemoteEditModal from './SyncRemoteEditModal';
 import './SyncRemotesCard.scss';
 
 export default function SyncRemotesCard({ error }: { error: string | null }) {
   const { remotes, error: loadError, reloadRemotes } = useSyncRemotes();
   const [logRemote, setLogRemote] = useState<SyncRemote | null>(null);
   const [mapsPickerRemote, setMapsPickerRemote] = useState<SyncRemote | null>(null);
+  const [editRemote, setEditRemote] = useState<SyncRemote | null>(null);
 
   return (
     <>
@@ -46,6 +48,7 @@ export default function SyncRemotesCard({ error }: { error: string | null }) {
                   key={r.id}
                   r={r}
                   onReload={reloadRemotes}
+                  onOpenEdit={() => setEditRemote(r)}
                   onOpenLog={() => setLogRemote(r)}
                   onOpenMapsPicker={() => setMapsPickerRemote(r)}
                 />
@@ -64,6 +67,11 @@ export default function SyncRemotesCard({ error }: { error: string | null }) {
         </Typography>
       </Paper>
 
+      <SyncRemoteEditModal
+        remote={editRemote}
+        onClose={() => setEditRemote(null)}
+        onSaved={reloadRemotes}
+      />
       <SyncLogModal remote={logRemote} onClose={() => setLogRemote(null)} />
       <SyncMapsPickerModal
         remote={mapsPickerRemote}

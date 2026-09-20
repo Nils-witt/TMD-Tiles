@@ -1,31 +1,21 @@
 import MapPreviewHeader from './MapPreviewHeader.tsx';
 import GeoObjectsSidebar from './GeoObjectsSidebar.tsx';
-import { Box, Tab } from '@mui/material';
-import { TabContext, TabList } from '@mui/lab';
-import { useState } from 'react';
+import { Box } from '@mui/material';
+import ErrorBanner from '../../../components/ErrorBanner.tsx';
+import { useMap } from '../useMap.ts';
 
 import './MapDetailsSideBar.scss';
 
 export default function MapDetailsSideBar() {
-  const [value, setValue] = useState('2');
+  const { error } = useMap();
 
   return (
-    <Box sx={{ width: '400px' }} className={'MapDetailsSideBar'}>
+    <Box className="MapDetailsSideBar">
       <MapPreviewHeader />
-      <TabContext value={value}>
-        <TabList
-          onChange={(_, v) => setValue(v)}
-          aria-label="lab tabs"
-          sx={{ borderBottom: 1, borderColor: 'divider' }}
-        >
-          <Tab label="Details" value="1" />
-          <Tab label="Geo objects" value="2" />
-        </TabList>
-        <Box>
-          {value == '1' && <>a</>}
-          {value == '2' && <GeoObjectsSidebar />}
-        </Box>
-      </TabContext>
+      <ErrorBanner message={error} />
+      <Box>
+        <GeoObjectsSidebar />
+      </Box>
     </Box>
   );
 }

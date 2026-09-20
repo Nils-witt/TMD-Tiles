@@ -13,7 +13,7 @@ import type { GeoObject } from '../../../api/types';
 import './GeoObjectsSidebar.scss';
 import AddLocationAltIcon from '@mui/icons-material/AddLocationAlt';
 import EditIcon from '@mui/icons-material/Edit';
-import { useMap } from '../../../context/MapContext.tsx';
+import { useMap } from '../useMap.ts';
 import GeoObjectDialog from '../GeoObjectDialog.tsx';
 
 function addressLine(o: GeoObject): string {
@@ -38,19 +38,11 @@ export default function GeoObjectsSidebar() {
     setEditingObject({});
   };
 
-  const onSubmitEditedObject = async (payload: Partial<GeoObject>) => {
-    if (!editingObject) return;
-
-    saveGeoObject(payload);
-    setEditingObject(null);
-  };
-
   return (
     <>
       <Paper variant="outlined" className="geo-objects-sidebar">
         <div className="geo-objects-sidebar__header">
           <TextField
-            id="outlined-required"
             label="Search"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
@@ -118,7 +110,7 @@ export default function GeoObjectsSidebar() {
         open={editingObject != null}
         onClose={() => setEditingObject(null)}
         geoObject={editingObject ?? {}}
-        onSubmit={onSubmitEditedObject}
+        onSubmit={saveGeoObject}
       />
     </>
   );

@@ -4,13 +4,14 @@ import { useApi } from '../../../api/useApi';
 import type { ApiKey } from '../../../api/types';
 import Modal from '../../../components/Modal';
 import ErrorBanner from '../../../components/ErrorBanner';
+import { useConfirm } from '../../../components/confirm/useConfirm';
 import { useMaps } from '../../maps/useMaps';
 import { useApiKeyScopes } from '../useApiKeyScopes';
 import ScopesTable from './ScopesTable';
 import AddScopeForm from './AddScopeForm';
 import './ScopesModalContent.scss';
 
-export default function ScopesModalContent({
+export default function ScopesModal({
   username,
   apiKey,
   onClose,
@@ -22,8 +23,9 @@ export default function ScopesModalContent({
   onScopesChanged: () => void;
 }) {
   const api = useApi();
+  const confirm = useConfirm();
   const { maps, mapName } = useMaps();
-  const { scopes, error: loadError, reloadScopes } = useApiKeyScopes();
+  const { scopes, error: loadError, reloadScopes } = useApiKeyScopes(username, apiKey?.id ?? null);
   const [error, setError] = useState<string | null>(null);
   const [addMap, setAddMap] = useState('');
   const [addVersions, setAddVersions] = useState('');
@@ -58,13 +60,15 @@ export default function ScopesModalContent({
   };
 
   const removeScope = async (mapId: string) => {
-    if (
-      !confirm(
-        "Remove this map from the key's scope? If it's the last entry, the key will be locked out of every map until you add another entry or clear its scope entirely.",
-      )
-    )
-      return;
     if (!username || !apiKey) return;
+    const ok = await confirm({
+      title: 'Remove scope entry',
+      message:
+        "Remove this map from the key's scope? If it's the last entry, the key will be locked out of every map until you add another entry or clear its scope entirely.",
+      confirmLabel: 'Remove',
+      destructive: true,
+    });
+    if (!ok) return;
     setError(null);
     try {
       await api.deleteApiKeyScope(username, apiKey.id, mapId);
@@ -76,13 +80,15 @@ export default function ScopesModalContent({
   };
 
   const clearScope = async () => {
-    if (
-      !confirm(
-        'Clear all scope restrictions? This key will regain unrestricted access (same as its user).',
-      )
-    )
-      return;
     if (!username || !apiKey) return;
+    const ok = await confirm({
+      title: 'Clear all scope restrictions',
+      message:
+        'Clear all scope restrictions? This key will regain unrestricted access (same as its user).',
+      confirmLabel: 'Clear all',
+      destructive: true,
+    });
+    if (!ok) return;
     setError(null);
     try {
       await api.deleteAllApiKeyScopes(username, apiKey.id);

@@ -1,4 +1,7 @@
-import { createContext, useContext } from 'react';
+import { useMemo } from 'react';
+import { useApi } from '../../api/useApi';
+import { queryKeys } from '../../api/queryKeys';
+import { useApiQuery } from '../../api/useApiQuery';
 import type { ApiKey } from '../../api/types';
 
 export interface ApiKeysData {
@@ -7,10 +10,23 @@ export interface ApiKeysData {
   reloadKeys: () => Promise<void>;
 }
 
-export const ApiKeysContext = createContext<ApiKeysData | null>(null);
+const NO_KEYS: ApiKey[] = [];
 
-export function useApiKeys(): ApiKeysData {
-  const ctx = useContext(ApiKeysContext);
-  if (!ctx) throw new Error('useApiKeys must be used within ApiKeysProvider');
-  return ctx;
+/** The API keys of `username`; nothing is loaded while it is null (modal closed). */
+export function useApiKeys(username: string | null): ApiKeysData {
+  const api = useApi();
+  const {
+    data: keys,
+    error,
+    reload: reloadKeys,
+  } = useApiQuery(
+    {
+      queryKey: queryKeys.apiKeys(username ?? ''),
+      queryFn: () => api.listApiKeys(username!),
+      enabled: !!username,
+      fresh: true,
+    },
+    NO_KEYS,
+  );
+  return useMemo(() => ({ keys, error, reloadKeys }), [keys, error, reloadKeys]);
 }

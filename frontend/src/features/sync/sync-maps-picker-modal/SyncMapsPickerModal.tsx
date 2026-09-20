@@ -8,7 +8,7 @@ import { useSyncRemoteMaps } from '../useSyncRemoteMaps';
 import SyncModeOptions from './SyncModeOptions';
 import RemoteMapsTable from './RemoteMapsTable';
 
-export default function SyncMapsPickerModalContent({
+export default function SyncMapsPickerModal({
   remote,
   onClose,
   onSaved,
@@ -18,7 +18,7 @@ export default function SyncMapsPickerModalContent({
   onSaved: () => void;
 }) {
   const api = useApi();
-  const { remoteMaps, selectedMapUuids, error: loadError } = useSyncRemoteMaps();
+  const { remoteMaps, selectedMapUuids, error: loadError } = useSyncRemoteMaps(remote?.id ?? null);
   const [selected, setSelected] = useState<Set<string>>(() => new Set(selectedMapUuids));
   const [syncAll, setSyncAll] = useState(remote?.syncAllMaps ?? false);
   const [syncNew, setSyncNew] = useState(remote?.syncNewMaps ?? false);

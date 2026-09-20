@@ -1,11 +1,12 @@
 // The one place that talks to the tileserve-go HTTP API. It owns:
-//   - the session (bearer token + username, kept in sessionStorage under the
-//     same keys as the previous vanilla-JS UI),
-//   - request plumbing (auth header, JSON bodies, error mapping), and on a
-//     401 clears the session and notifies whoever registered
-//     setUnauthorizedHandler (the AuthContext) so it can redirect to login,
+//   - request plumbing (auth header, JSON bodies, error mapping). On a 401 it
+//     first asks for the session to be renewed (single-use refresh token, see
+//     ApiClientOptions.refreshSession) and retries the request once; only if
+//     that fails is the session reported as expired,
 //   - one typed method per endpoint, so callers never build URLs or
 //     serialize bodies themselves.
+// The session itself (where the tokens are kept, when it ends) belongs to the
+// AuthProvider; the client only reads it through the options below.
 
 import type {
   AccountPermissions,
@@ -36,7 +37,16 @@ import type {
   VersionInfo,
 } from './types';
 
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  /** HTTP status of the failed response; 0 if there was none. */
+  readonly status: number;
+
+  constructor(message: string, status = 0) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
 
 export interface UploadProgress {
   loaded: number;
@@ -48,52 +58,67 @@ export interface UploadResult {
   status: number;
   unauthorized: boolean;
   errorText?: string;
+  /** The upload was aborted through its AbortSignal. */
+  cancelled?: boolean;
 }
 
 export interface ApiClientOptions {
-  token: string | null;
-  onClearSession?: () => void;
+  /** The current bearer token. Read on every request, so a renewed token is
+   * picked up without recreating the client. */
+  getToken: () => string | null;
+  /** Renews the session after a 401. Resolves true if a new token is in
+   * place, false if the session can't be renewed (no or rejected refresh
+   * token); rejects on a transient failure, which leaves the session alone. */
+  refreshSession?: () => Promise<boolean>;
+  /** Called when the server rejects the session and it can't be renewed. */
+  onSessionExpired?: () => void;
 }
 
 const enc = encodeURIComponent;
 
 export class ApiClient {
-  private onUnauthorized: (() => void) | null = null;
   private options: ApiClientOptions;
 
   constructor(options: ApiClientOptions) {
     this.options = options;
   }
 
-  // ---- session -----------------------------------------------------------
-
-  setUnauthorizedHandler(handler: () => void): void {
-    this.onUnauthorized = handler;
-  }
-
-  private handleUnauthorized(): void {
-    this.options.onClearSession?.();
-    this.onUnauthorized?.();
-  }
-
   // ---- request plumbing --------------------------------------------------
 
-  /** Attaches the bearer token, handles 401 (clear session + notify), and
-   * throws an ApiError carrying the response text on any other non-OK. */
-  private async request(path: string, options: RequestInit = {}): Promise<Response> {
+  private fetchAuthorized(path: string, options: RequestInit, token: string | null) {
     const headers = new Headers(options.headers);
-    headers.set('Authorization', 'Bearer ' + (this.options.token ?? ''));
+    if (token) headers.set('Authorization', 'Bearer ' + token);
+    return fetch(path, { ...options, headers });
+  }
 
-    const res = await fetch(path, { ...options, headers });
+  /** After a 401 for a request sent with `sentToken`: whether it is worth
+   * retrying, i.e. the token was already renewed meanwhile by another
+   * request, or renewing it now succeeds. Rejects if renewing failed
+   * transiently (network, server error). */
+  private async tokenRenewedSince(sentToken: string | null): Promise<boolean> {
+    if (this.options.getToken() !== sentToken) return true;
+    return (await this.options.refreshSession?.()) ?? false;
+  }
+
+  /** Attaches the bearer token; on a 401 renews the session and retries once,
+   * and if that isn't possible reports the session as expired. Throws an
+   * ApiError carrying the response text and status on any other non-OK. */
+  private async request(path: string, options: RequestInit = {}): Promise<Response> {
+    const sentToken = this.options.getToken();
+    let res = await this.fetchAuthorized(path, options, sentToken);
+
+    if (res.status === 401 && (await this.tokenRenewedSince(sentToken))) {
+      res = await this.fetchAuthorized(path, options, this.options.getToken());
+    }
 
     if (res.status === 401) {
-      this.handleUnauthorized();
-      throw new ApiError('unauthorized');
+      this.options.onSessionExpired?.();
+      throw new ApiError('unauthorized', 401);
     }
 
     if (!res.ok) {
       const text = await res.text();
-      throw new ApiError(text || `request failed with status ${res.status}`);
+      throw new ApiError(text || `request failed with status ${res.status}`, res.status);
     }
 
     return res;
@@ -128,7 +153,7 @@ export class ApiClient {
     username: string,
     password: string,
     ttlSeconds?: number,
-  ): Promise<{ username: string; token: string }> {
+  ): Promise<{ username: string; token: string; refreshToken: string }> {
     let res: Response;
     try {
       res = await fetch('/login', {
@@ -147,17 +172,39 @@ export class ApiClient {
       throw new Error(res.status === 401 ? 'Invalid credentials' : 'Login failed');
     }
     const data = (await res.json()) as LoginResponse;
-    return { username, token: data.token };
+    return { username, token: data.token, refreshToken: data.refresh_token };
   }
 
-  async getAuthMethods(): Promise<AuthMethods> {
-    const res = await fetch('/auth/methods');
-    return (await res.json()) as AuthMethods;
+  /** POST /refresh: trades a refresh token for a new token pair. Refresh
+   * tokens are single-use, so the returned one replaces the one passed in.
+   * Rejects with status 400/401 if it is invalid, expired or already used. */
+  async refresh(refreshToken: string): Promise<LoginResponse> {
+    const res = await fetch('/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+    if (!res.ok) {
+      throw new ApiError(
+        (await res.text()) || `refresh failed with status ${res.status}`,
+        res.status,
+      );
+    }
+    return (await res.json()) as LoginResponse;
   }
 
-  async getVersion(): Promise<VersionInfo> {
-    const res = await fetch('/version');
-    return (await res.json()) as VersionInfo;
+  private async getPublicJson<T>(path: string): Promise<T> {
+    const res = await fetch(path);
+    if (!res.ok) throw new ApiError(`request failed with status ${res.status}`, res.status);
+    return (await res.json()) as T;
+  }
+
+  getAuthMethods(): Promise<AuthMethods> {
+    return this.getPublicJson('/auth/methods');
+  }
+
+  getVersion(): Promise<VersionInfo> {
+    return this.getPublicJson('/version');
   }
 
   // ---- current user / server --------------------------------------------
@@ -214,28 +261,71 @@ export class ApiClient {
     return res.blob();
   }
 
-  /** Tile URL template for a map version, with the session token in the query
-   * string since map libraries can't attach an Authorization header to tile
-   * requests. */
+  /** Tile URL template for a map version. It carries no credentials; the
+   * map library adds them per request via `authorizeTileRequest`. */
   mapTileUrl(mapUuid: string, version: string): string {
-    return (
-      window.location.origin +
-      `/maps/${mapUuid}/version/${enc(version)}/{z}/{x}/{y}.png?token=` +
-      enc(this.options.token ?? '')
-    );
+    return window.location.origin + `/maps/${mapUuid}/version/${enc(version)}/{z}/{x}/{y}.png`;
+  }
+
+  /** For MapLibre's `transformRequest`: attaches the session token as an
+   * Authorization header (keeping it out of URLs, access logs and Referer),
+   * and only to requests to this server. */
+  authorizeTileRequest(url: string): { url: string; headers?: Record<string, string> } {
+    const token = this.options.getToken();
+    if (!token || !url.startsWith(window.location.origin + '/')) return { url };
+    return { url, headers: { Authorization: 'Bearer ' + token } };
   }
 
   /** XHR-based upload with progress events: fetch() can't report upload
-   * progress. Resolves (never rejects) with the outcome. */
-  uploadMapVersion(
+   * progress. Resolves (never rejects) with the outcome; aborting `signal`
+   * cancels the transfer and resolves with `cancelled`. A 401 renews the
+   * session and retries once, like any other request. */
+  async uploadMapVersion(
     mapUuid: string,
     file: File,
     onProgress: (progress: UploadProgress) => void,
+    signal?: AbortSignal,
+  ): Promise<UploadResult> {
+    const sentToken = this.options.getToken();
+    let result = await this.sendUpload(mapUuid, file, sentToken, onProgress, signal);
+
+    if (result.unauthorized) {
+      let renewed: boolean;
+      try {
+        renewed = await this.tokenRenewedSince(sentToken);
+      } catch {
+        return { ok: false, status: 0, unauthorized: false, errorText: 'could not renew session' };
+      }
+      if (renewed) {
+        result = await this.sendUpload(mapUuid, file, this.options.getToken(), onProgress, signal);
+      }
+    }
+
+    if (result.unauthorized) this.options.onSessionExpired?.();
+    return result;
+  }
+
+  private sendUpload(
+    mapUuid: string,
+    file: File,
+    token: string | null,
+    onProgress: (progress: UploadProgress) => void,
+    signal?: AbortSignal,
   ): Promise<UploadResult> {
     return new Promise((resolve) => {
+      if (signal?.aborted) {
+        resolve({ ok: false, status: 0, unauthorized: false, cancelled: true });
+        return;
+      }
       const xhr = new XMLHttpRequest();
+      const abort = () => xhr.abort();
+      signal?.addEventListener('abort', abort, { once: true });
+      const finish = (result: UploadResult) => {
+        signal?.removeEventListener('abort', abort);
+        resolve(result);
+      };
       xhr.open('POST', `/maps/${mapUuid}/upload`);
-      xhr.setRequestHeader('Authorization', 'Bearer ' + (this.options.token ?? ''));
+      if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
       xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
 
       xhr.upload.onprogress = (e) => {
@@ -245,12 +335,11 @@ export class ApiClient {
 
       xhr.onload = () => {
         if (xhr.status === 401) {
-          this.handleUnauthorized();
-          resolve({ ok: false, status: xhr.status, unauthorized: true });
+          finish({ ok: false, status: xhr.status, unauthorized: true });
           return;
         }
         if (xhr.status < 200 || xhr.status >= 300) {
-          resolve({
+          finish({
             ok: false,
             status: xhr.status,
             unauthorized: false,
@@ -258,11 +347,15 @@ export class ApiClient {
           });
           return;
         }
-        resolve({ ok: true, status: xhr.status, unauthorized: false });
+        finish({ ok: true, status: xhr.status, unauthorized: false });
       };
 
       xhr.onerror = () => {
-        resolve({ ok: false, status: 0, unauthorized: false, errorText: 'upload failed' });
+        finish({ ok: false, status: 0, unauthorized: false, errorText: 'upload failed' });
+      };
+
+      xhr.onabort = () => {
+        finish({ ok: false, status: 0, unauthorized: false, cancelled: true });
       };
 
       xhr.send(file);

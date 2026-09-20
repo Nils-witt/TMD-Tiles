@@ -1,4 +1,7 @@
-import { createContext, useContext } from 'react';
+import { useMemo } from 'react';
+import { useApi } from '../../api/useApi';
+import { queryKeys } from '../../api/queryKeys';
+import { useApiQuery } from '../../api/useApiQuery';
 import type { SyncRemote } from '../../api/types';
 
 export interface SyncRemotesData {
@@ -7,10 +10,17 @@ export interface SyncRemotesData {
   reloadRemotes: () => Promise<void>;
 }
 
-export const SyncRemotesContext = createContext<SyncRemotesData | null>(null);
+const NO_REMOTES: SyncRemote[] = [];
 
 export function useSyncRemotes(): SyncRemotesData {
-  const ctx = useContext(SyncRemotesContext);
-  if (!ctx) throw new Error('useSyncRemotes must be used within SyncRemotesProvider');
-  return ctx;
+  const api = useApi();
+  const {
+    data: remotes,
+    error,
+    reload: reloadRemotes,
+  } = useApiQuery(
+    { queryKey: queryKeys.syncRemotes, queryFn: () => api.listSyncRemotes() },
+    NO_REMOTES,
+  );
+  return useMemo(() => ({ remotes, error, reloadRemotes }), [remotes, error, reloadRemotes]);
 }

@@ -1,6 +1,6 @@
 import { FormControl, InputLabel, MenuItem, Select, Stack, Typography } from '@mui/material';
 import './MapPreviewHeader.scss';
-import { useMap } from '../../../context/MapContext.tsx';
+import { useMap } from '../useMap.ts';
 import type { MapVersion } from '../../../api/types.ts';
 
 export default function MapPreviewHeader() {

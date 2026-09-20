@@ -1,4 +1,4 @@
-import { Outlet, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet } from 'react-router-dom';
 import {
   AppBar,
   Box,
@@ -17,37 +17,25 @@ import { useCurrentPermissions } from '../auth/useCurrentPermissions.ts';
 import './BaseLayout.scss';
 import MenuIcon from '@mui/icons-material/Menu';
 import { useState, type MouseEvent } from 'react';
-
-type ActionDef = {
-  label: string;
-  onClick: () => void;
-};
+import { ROUTES } from '../routes.ts';
 
 export default function BaseLayout() {
-  const navigate = useNavigate();
   const { username, logout } = useAuth();
   const { isAdmin } = useCurrentPermissions();
   const [anchorElNav, setAnchorElNav] = useState<null | HTMLElement>(null);
   const [anchorElUser, setAnchorElUser] = useState<null | HTMLElement>(null);
 
-  const settingsActions: ActionDef[] = [{ label: 'Logout', onClick: () => logout() }];
-
   const tabs: { to: string; label: string }[] = [
-    { to: '/ui/maps', label: 'Maps' },
+    { to: ROUTES.maps, label: 'Maps' },
     ...(isAdmin
       ? [
-          { to: '/ui/users', label: 'Users' },
-          { to: '/ui/groups', label: 'Groups' },
-          { to: '/ui/sync', label: 'Sync' },
-          { to: '/ui/audit', label: 'Audit log' },
+          { to: ROUTES.users, label: 'Users' },
+          { to: ROUTES.groups, label: 'Groups' },
+          { to: ROUTES.sync, label: 'Sync' },
+          { to: ROUTES.audit, label: 'Audit log' },
         ]
       : []),
   ];
-
-  const navMenuItems: ActionDef[] = tabs.map((tab) => ({
-    label: tab.label,
-    onClick: () => navigate(tab.to),
-  }));
 
   const handleOpenNavMenu = (event: MouseEvent<HTMLElement>) => {
     setAnchorElNav(event.currentTarget);
@@ -64,34 +52,21 @@ export default function BaseLayout() {
     setAnchorElUser(null);
   };
 
+  const handleLogout = () => {
+    handleCloseUserMenu();
+    logout();
+  };
+
   return (
     <Box className="base-layout">
       <AppBar position="static" className="base-layout__app-bar">
         <Container maxWidth="xl">
           <Toolbar disableGutters>
-            <Typography
-              variant="h6"
-              noWrap
-              component="a"
-              href="#app-bar-with-responsive-menu"
-              sx={{
-                mr: 2,
-                display: { xs: 'none', md: 'flex' },
-                fontFamily: 'monospace',
-                fontWeight: 700,
-                letterSpacing: '.3rem',
-                color: 'inherit',
-                textDecoration: 'none',
-              }}
-            >
-              TileServe
-            </Typography>
-
-            <Box sx={{ flexGrow: 1, display: { xs: 'flex', md: 'none' } }}>
+            <Box className="base-layout__nav-toggle">
               <IconButton
                 size="large"
-                aria-label="account of current user"
-                aria-controls="menu-appbar"
+                aria-label="Open navigation menu"
+                aria-controls="nav-menu"
                 aria-haspopup="true"
                 onClick={handleOpenNavMenu}
                 color="inherit"
@@ -99,72 +74,72 @@ export default function BaseLayout() {
                 <MenuIcon />
               </IconButton>
               <Menu
-                id="menu-appbar"
+                id="nav-menu"
                 anchorEl={anchorElNav}
                 anchorOrigin={{
                   vertical: 'bottom',
                   horizontal: 'left',
                 }}
-                keepMounted
                 transformOrigin={{
                   vertical: 'top',
                   horizontal: 'left',
                 }}
                 open={Boolean(anchorElNav)}
                 onClose={handleCloseNavMenu}
-                sx={{ display: { xs: 'block', md: 'none' } }}
               >
-                {navMenuItems.map((item) => (
-                  <MenuItem key={item.label} onClick={item.onClick}>
-                    <Typography sx={{ textAlign: 'center' }}>{item.label}</Typography>
+                {tabs.map((tab) => (
+                  <MenuItem
+                    key={tab.to}
+                    component={NavLink}
+                    to={tab.to}
+                    onClick={handleCloseNavMenu}
+                  >
+                    {tab.label}
                   </MenuItem>
                 ))}
               </Menu>
             </Box>
+
             <Typography
-              variant="h5"
+              variant="h6"
               noWrap
-              component="a"
-              href="#app-bar-with-responsive-menu"
-              sx={{
-                mr: 2,
-                display: { xs: 'flex', md: 'none' },
-                flexGrow: 1,
-                fontFamily: 'monospace',
-                fontWeight: 700,
-                letterSpacing: '.3rem',
-                color: 'inherit',
-                textDecoration: 'none',
-              }}
+              component={Link}
+              to={ROUTES.root}
+              className="base-layout__brand"
             >
-              LOGO
+              TileServe
             </Typography>
-            <Box sx={{ flexGrow: 1, display: { xs: 'none', md: 'flex' } }}>
-              {navMenuItems.map((item) => (
+
+            <Box className="base-layout__nav">
+              {tabs.map((tab) => (
                 <Button
-                  key={item.label}
-                  onClick={item.onClick}
-                  sx={{ my: 2, color: 'white', display: 'block' }}
+                  key={tab.to}
+                  component={NavLink}
+                  to={tab.to}
+                  className="base-layout__nav-link"
                 >
-                  {item.label}
+                  {tab.label}
                 </Button>
               ))}
             </Box>
-            <Box sx={{ flexGrow: 0 }}>
-              <Tooltip title="Open settings">
-                <Button onClick={handleOpenUserMenu} sx={{ p: 0 }}>
+            <Box>
+              <Tooltip title="Account">
+                <Button
+                  onClick={handleOpenUserMenu}
+                  aria-controls="user-menu"
+                  aria-haspopup="true"
+                  className="base-layout__user-button"
+                >
                   {username}
                 </Button>
               </Tooltip>
               <Menu
-                sx={{ mt: '45px' }}
-                id="menu-appbar"
+                id="user-menu"
                 anchorEl={anchorElUser}
                 anchorOrigin={{
-                  vertical: 'top',
+                  vertical: 'bottom',
                   horizontal: 'right',
                 }}
-                keepMounted
                 transformOrigin={{
                   vertical: 'top',
                   horizontal: 'right',
@@ -172,11 +147,7 @@ export default function BaseLayout() {
                 open={Boolean(anchorElUser)}
                 onClose={handleCloseUserMenu}
               >
-                {settingsActions.map((action) => (
-                  <MenuItem key={action.label} onClick={action.onClick}>
-                    <Typography sx={{ textAlign: 'center' }}>{action.label}</Typography>
-                  </MenuItem>
-                ))}
+                <MenuItem onClick={handleLogout}>Logout</MenuItem>
               </Menu>
             </Box>
           </Toolbar>

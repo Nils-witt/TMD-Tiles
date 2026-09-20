@@ -3,7 +3,9 @@ import { Button, Checkbox, Stack, TableCell, TableRow, TextField } from '@mui/ma
 import { useApi } from '../../../api/useApi';
 import type { User } from '../../../api/types';
 import ErrorBanner from '../../../components/ErrorBanner';
+import { useConfirm } from '../../../components/confirm/useConfirm';
 import { fmtDate } from '../../../lib/format';
+import { PERM_LABELS } from '../../../lib/permissions';
 import type { UserPermState } from './userPerms';
 import './UserRow.scss';
 
@@ -19,6 +21,7 @@ export default function UserRow({
   onOpenApiKeys: () => void;
 }) {
   const api = useApi();
+  const confirm = useConfirm();
   const [perms, setPerms] = useState<UserPermState>(u);
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +37,13 @@ export default function UserRow({
   };
 
   const remove = async () => {
-    if (!confirm(`Delete user "${u.username}"?`)) return;
+    const ok = await confirm({
+      title: 'Delete user',
+      message: `Delete user "${u.username}"?`,
+      confirmLabel: 'Delete',
+      destructive: true,
+    });
+    if (!ok) return;
     setError(null);
     try {
       await api.deleteUser(u.username);
@@ -47,6 +56,7 @@ export default function UserRow({
   const cb = (key: keyof UserPermState) => (
     <Checkbox
       checked={perms[key]}
+      slotProps={{ input: { 'aria-label': `${u.username}: ${PERM_LABELS[key]}` } }}
       onChange={(e) => setPerms((p) => ({ ...p, [key]: e.target.checked }))}
     />
   );
@@ -85,6 +95,7 @@ export default function UserRow({
           size="small"
           className="user-row__password-field"
           placeholder="leave blank to keep"
+          slotProps={{ htmlInput: { 'aria-label': `New password for ${u.username}` } }}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />

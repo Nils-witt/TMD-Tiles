@@ -5,7 +5,7 @@ import type { MapSummary } from '../../api/types';
 import Modal from '../../components/Modal';
 import ErrorBanner from '../../components/ErrorBanner';
 import PermissionsPanel from './PermissionsPanel';
-import AliasesPanel from './AliasesPanel';
+import AliasesPanel from './aliases-panel/AliasesPanel';
 import TransferOwnerPanel from './TransferOwnerPanel';
 import './MapFormModal.scss';
 

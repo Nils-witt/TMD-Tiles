@@ -1,16 +1,19 @@
 import { useState } from 'react';
-import { Typography } from '@mui/material';
+import { Alert, Stack, Typography } from '@mui/material';
 import { useApi } from '../../../api/useApi';
 import type { ApiKey } from '../../../api/types';
 import Modal from '../../../components/Modal';
+import CopyButton from '../../../components/CopyButton';
 import ErrorBanner from '../../../components/ErrorBanner';
+import { useConfirm } from '../../../components/confirm/useConfirm';
 import { useApiKeys } from '../useApiKeys';
-import ScopesModal from '../ScopesModal';
+import ScopesModal from '../scopes-modal/ScopesModal';
 import ApiKeysTable from './ApiKeysTable';
 import CreateApiKeyForm from './CreateApiKeyForm';
+import PrivateKeyDialog from './PrivateKeyDialog';
 import './ApiKeysModalContent.scss';
 
-export default function ApiKeysModalContent({
+export default function ApiKeysModal({
   username,
   onClose,
 }: {
@@ -18,11 +21,15 @@ export default function ApiKeysModalContent({
   onClose: () => void;
 }) {
   const api = useApi();
-  const { keys, error: loadError, reloadKeys } = useApiKeys();
+  const confirm = useConfirm();
+  const { keys, error: loadError, reloadKeys } = useApiKeys(username);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [pubkey, setPubkey] = useState('');
   const [scopesKey, setScopesKey] = useState<ApiKey | null>(null);
+  // Held only while the private-key dialog is open; never stored anywhere.
+  const [privateKey, setPrivateKey] = useState<string | null>(null);
+  const [createdKeyId, setCreatedKeyId] = useState<string | null>(null);
 
   // Reset the create-key form when a different user's keys are opened.
   const [prevUsername, setPrevUsername] = useState(username);
@@ -31,6 +38,7 @@ export default function ApiKeysModalContent({
     if (username) {
       setName('');
       setPubkey('');
+      setCreatedKeyId(null);
     }
   }
 
@@ -38,10 +46,9 @@ export default function ApiKeysModalContent({
     setError(null);
     try {
       const kp = await api.generateKeyPair();
-      // The private key is only ever available here, once — a blocking
-      // prompt (pre-filled, selectable) is the simplest way to give the
-      // admin a chance to copy it before it's gone for good.
-      prompt('Save this private key now — it will not be shown again:', kp.privateKeyPem);
+      // The private key is only ever available here, once; the dialog can't
+      // be dismissed until the admin confirms they saved it.
+      setPrivateKey(kp.privateKeyPem);
       setPubkey(kp.publicKeyPem);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -62,7 +69,7 @@ export default function ApiKeysModalContent({
       // Nothing secret comes back here — the server never sees a private
       // key — but the caller still needs to know which id to use as the
       // JWT `kid` when signing tokens for this key.
-      alert('API key registered. Key ID (use as the JWT "kid" when signing tokens): ' + created.id);
+      setCreatedKeyId(created.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -70,8 +77,13 @@ export default function ApiKeysModalContent({
 
   const revokeKey = async (id: string) => {
     if (!username) return;
-    if (!confirm('Revoke this API key? Anything still using it will lose access immediately.'))
-      return;
+    const ok = await confirm({
+      title: 'Revoke API key',
+      message: 'Revoke this API key? Anything still using it will lose access immediately.',
+      confirmLabel: 'Revoke',
+      destructive: true,
+    });
+    if (!ok) return;
     setError(null);
     try {
       await api.deleteApiKey(username, id);
@@ -89,6 +101,17 @@ export default function ApiKeysModalContent({
         onClose={onClose}
       >
         <ErrorBanner message={error ?? loadError} />
+        {createdKeyId && (
+          <Alert severity="success" onClose={() => setCreatedKeyId(null)}>
+            <Stack direction="row" spacing={1} className="api-keys-modal-content__created-key">
+              <span>
+                API key registered. Key ID (use as the JWT "kid" when signing tokens):{' '}
+                <code>{createdKeyId}</code>
+              </span>
+              <CopyButton text={createdKeyId} />
+            </Stack>
+          </Alert>
+        )}
         <ApiKeysTable keys={keys} onOpenScopes={setScopesKey} onRevoke={revokeKey} />
         <CreateApiKeyForm
           name={name}
@@ -108,6 +131,7 @@ export default function ApiKeysModalContent({
           instance.
         </Typography>
       </Modal>
+      <PrivateKeyDialog privateKeyPem={privateKey} onClose={() => setPrivateKey(null)} />
       <ScopesModal
         username={username}
         apiKey={scopesKey}

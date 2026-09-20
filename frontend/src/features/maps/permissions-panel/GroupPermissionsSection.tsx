@@ -27,7 +27,11 @@ import './GroupPermissionsSection.scss';
 export default function GroupPermissionsSection({ map }: { map: MapSummary }) {
   const api = useApi();
   const { groups, groupName } = useGroups();
-  const { groupGrants, error: loadGroupError, reloadGroupPermissions } = useMapGroupPermissions();
+  const {
+    groupGrants,
+    error: loadGroupError,
+    reloadGroupPermissions,
+  } = useMapGroupPermissions(map.uuid);
   const [groupError, setGroupError] = useState<string | null>(null);
   const [addGroup, setAddGroup] = useState('');
   const [addGroupGrant, setAddGroupGrant] = useState<GrantFormState>(defaultGrant);

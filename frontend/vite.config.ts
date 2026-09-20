@@ -24,6 +24,29 @@ const targetConfig = { target: backendTarget, changeOrigin: true };
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    rolldownOptions: {
+      output: {
+        // Stable, named vendor chunks: they change only when the dependency
+        // does, so a redeploy of the app code leaves them cached in browsers.
+        // Deliberately not matching @mui/icons-material or maplibre-gl, which
+        // only lazy routes use and would otherwise be pulled into first load.
+        codeSplitting: {
+          groups: [
+            {
+              name: 'react-vendor',
+              test: /node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/,
+            },
+            {
+              name: 'mui-vendor',
+              test: /node_modules[\\/](@mui[\\/](material|system|utils|styled-engine|private-theming|types)|@emotion)[\\/]/,
+            },
+            { name: 'query-vendor', test: /node_modules[\\/]@tanstack[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
   server: {
     proxy: Object.fromEntries(proxiedPaths.map((path) => [path, targetConfig])),
   },

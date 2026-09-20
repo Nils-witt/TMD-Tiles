@@ -1,4 +1,7 @@
-import { createContext, useContext } from 'react';
+import { useMemo } from 'react';
+import { useApi } from '../../api/useApi';
+import { queryKeys } from '../../api/queryKeys';
+import { useApiQuery } from '../../api/useApiQuery';
 import type { MapAlias } from '../../api/types';
 
 export interface AliasesData {
@@ -7,10 +10,21 @@ export interface AliasesData {
   reloadAliases: () => Promise<void>;
 }
 
-export const AliasesContext = createContext<AliasesData | null>(null);
+const NO_ALIASES: MapAlias[] = [];
 
-export function useAliases(): AliasesData {
-  const ctx = useContext(AliasesContext);
-  if (!ctx) throw new Error('useAliases must be used within AliasesProvider');
-  return ctx;
+export function useAliases(mapUuid: string): AliasesData {
+  const api = useApi();
+  const {
+    data: aliases,
+    error,
+    reload: reloadAliases,
+  } = useApiQuery(
+    {
+      queryKey: queryKeys.mapAliases(mapUuid),
+      queryFn: () => api.listMapAliases(mapUuid),
+      fresh: true,
+    },
+    NO_ALIASES,
+  );
+  return useMemo(() => ({ aliases, error, reloadAliases }), [aliases, error, reloadAliases]);
 }

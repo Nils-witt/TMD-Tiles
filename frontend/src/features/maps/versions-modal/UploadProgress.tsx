@@ -1,8 +1,16 @@
-import { LinearProgress, Stack, Typography } from '@mui/material';
+import { Button, LinearProgress, Stack, Typography } from '@mui/material';
 import { formatBytes } from '../../../lib/format';
 import './UploadProgress.scss';
 
-export default function UploadProgress({ loaded, total }: { loaded: number; total: number }) {
+export default function UploadProgress({
+  loaded,
+  total,
+  onCancel,
+}: {
+  loaded: number;
+  total: number;
+  onCancel?: () => void;
+}) {
   return (
     <Stack direction="row" spacing={1} className="upload-progress">
       <LinearProgress
@@ -13,6 +21,11 @@ export default function UploadProgress({ loaded, total }: { loaded: number; tota
       <Typography variant="caption" color="text.secondary" className="upload-progress__label">
         {total ? `${formatBytes(loaded)} / ${formatBytes(total)}` : 'Uploading…'}
       </Typography>
+      {onCancel && (
+        <Button size="small" onClick={onCancel}>
+          Cancel
+        </Button>
+      )}
     </Stack>
   );
 }

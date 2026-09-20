@@ -6,14 +6,14 @@ import { fmtDate } from '../../../lib/format';
 import { useSyncLog } from '../useSyncLog';
 import './SyncLogModalContent.scss';
 
-export default function SyncLogModalContent({
+export default function SyncLogModal({
   remote,
   onClose,
 }: {
   remote: SyncRemote | null;
   onClose: () => void;
 }) {
-  const { entries, error, reloadLog } = useSyncLog();
+  const { entries, error, reloadLog } = useSyncLog(remote?.id ?? null);
 
   // Newest entry first, since that's the one an admin checking on a sync is
   // almost always looking for. Error-level entries are highlighted so a

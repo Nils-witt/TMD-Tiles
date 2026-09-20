@@ -184,6 +184,7 @@ export default function MapCanvas({
         zoom,
       });
       instance.addControl(new maplibregl.NavigationControl());
+      instance.addControl(new maplibregl.FullscreenControl());
       mapRef.current = instance;
       markerCtorRef.current = maplibregl.Marker;
       pointMarkersRef.current = applyPoints(

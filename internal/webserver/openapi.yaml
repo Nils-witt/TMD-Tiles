@@ -1464,6 +1464,43 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /maps/{id}/version/{version}:
+    parameters:
+      - $ref: "#/components/parameters/MapId"
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: "^[0-9]+$"
+        description: >-
+          A real (numeric) version identifier. Unlike the read routes, the
+          keyword "current" and aliases are not accepted here.
+    delete:
+      tags: [maps]
+      summary: Delete a map version
+      description: >-
+        Requires the acting user's `is_admin` permission. Removes the
+        version's history row, its geo objects, any aliases pointing at it,
+        and its extracted files on disk. The version number is retired and is
+        never reused by a later upload. Refused with 409 if the version is
+        the map's `currentVersion` (change it via `PUT /maps/{id}` first) or
+        if the map is mirrored from a sync remote (the next sync would pull
+        the version back).
+      responses:
+        "204":
+          description: Version deleted
+        "400":
+          description: Version is not a numeric identifier
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Map or version not found
+        "409":
+          description: Version is the map's current version, or the map is synced from a remote
+
   /maps/{id}/version/{version}/bounds:
     parameters:
       - $ref: "#/components/parameters/MapId"

@@ -630,6 +630,66 @@ func MapVersionsHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
+// MapVersionDeleteHandler serves DELETE /maps/{id}/version/{version}: removes
+// one uploaded version — its history row, geo objects, aliases and extracted
+// files (admin-only, gated via guardAdmin at registration). Only a literal
+// numeric version is accepted, never "current" or an alias, so the target is
+// always unambiguous. The map's current version and versions of synced maps
+// are refused with 409 (see store.DeleteMapVersion).
+func MapVersionDeleteHandler(st *store.Store, dataRoot string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := httputil.PathUUID(w, r, "id", "map id")
+		if !ok {
+			return
+		}
+
+		version := r.PathValue("version")
+		if !tilearchive.NumericSegmentRE.MatchString(version) {
+			http.Error(w, "invalid version", http.StatusBadRequest)
+			return
+		}
+
+		allowed, err := apiKeyMapVersionAllowed(r.Context(), st, id, version)
+		if err != nil {
+			http.Error(w, "failed to check permissions", http.StatusInternalServerError)
+			return
+		}
+
+		if !allowed {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+
+		err = st.DeleteMapVersion(r.Context(), id, version)
+
+		switch {
+		case errors.Is(err, store.ErrMapNotFound):
+			http.Error(w, "map not found", http.StatusNotFound)
+			return
+		case errors.Is(err, store.ErrMapVersionNotFound):
+			http.Error(w, "version not found", http.StatusNotFound)
+			return
+		case errors.Is(err, store.ErrMapVersionCurrent):
+			http.Error(w, "cannot delete the map's current version; change currentVersion first", http.StatusConflict)
+			return
+		case errors.Is(err, store.ErrMapVersionSynced):
+			http.Error(w, "cannot delete a version of a synced map; the next sync would restore it", http.StatusConflict)
+			return
+		case err != nil:
+			http.Error(w, "failed to delete map version", http.StatusInternalServerError)
+			return
+		}
+
+		if err := os.RemoveAll(tilearchive.MapVersionDir(dataRoot, id, version)); err != nil {
+			slog.Error("failed to remove map version directory", "map_id", id, "version", version, "error", err)
+		}
+
+		auditlog.RecordAudit(r, st, "delete", "map_version", id.String()+":"+version, "")
+
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 type mapPermissionRequest struct {
 	CanView             bool `json:"canView"`
 	CanEdit             bool `json:"canEdit"`

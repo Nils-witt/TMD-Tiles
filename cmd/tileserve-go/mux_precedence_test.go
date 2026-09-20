@@ -88,6 +88,60 @@ func TestMuxPrecedence(t *testing.T) {
 	}
 }
 
+// TestMuxPrecedenceVersionDelete locks in that the method-pinned
+// "DELETE /maps/{id}/version/{version}" route coexists with the unpinned
+// tile-file catch-all on the same path: DELETE reaches the delete handler,
+// while every other method still falls through to the tile-file handler.
+func TestMuxPrecedenceVersionDelete(t *testing.T) {
+	t.Parallel()
+
+	hit := func(name string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("X-Matched", name)
+			w.WriteHeader(http.StatusOK)
+		}
+	}
+
+	mux := http.NewServeMux()
+	mux.Handle("DELETE /maps/{id}/version/{version}", hit("version-delete"))
+	mux.Handle("/maps/{id}/version/{version}", hit("tile-file-exact"))
+	mux.Handle("/maps/{id}/version/{version}/{filepath...}", hit("tile-file-wildcard"))
+
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	tests := []struct {
+		method    string
+		path      string
+		wantMatch string
+	}{
+		{http.MethodDelete, "/maps/abc/version/3", "version-delete"},
+		{http.MethodGet, "/maps/abc/version/3", "tile-file-exact"},
+		{http.MethodDelete, "/maps/abc/version/3/0/0/0.png", "tile-file-wildcard"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
+			t.Parallel()
+
+			req, err := http.NewRequestWithContext(t.Context(), tt.method, srv.URL+tt.path, nil)
+			if err != nil {
+				t.Fatalf("NewRequest: %v", err)
+			}
+
+			resp, err := srv.Client().Do(req)
+			if err != nil {
+				t.Fatalf("%s %s: %v", tt.method, tt.path, err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+
+			if got := resp.Header.Get("X-Matched"); got != tt.wantMatch {
+				t.Errorf("%s %s: matched handler = %q, want %q", tt.method, tt.path, got, tt.wantMatch)
+			}
+		})
+	}
+}
+
 // TestMuxPrecedenceSPACatchAll locks in the frontend-embedding refactor's
 // equivalent assumption: registering the SPA handler at the least-specific
 // possible pattern, bare "/" (no method), never shadows a more specific API

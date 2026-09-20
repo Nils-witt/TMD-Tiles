@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Button,
   IconButton,
@@ -8,12 +8,13 @@ import {
   ListItemText,
   Paper,
   TextField,
-  Typography,
 } from '@mui/material';
 import type { GeoObject } from '../../../api/types';
 import './GeoObjectsSidebar.scss';
 import AddLocationAltIcon from '@mui/icons-material/AddLocationAlt';
-import EditLocationIcon from '@mui/icons-material/EditLocation';
+import EditIcon from '@mui/icons-material/Edit';
+import { useMap } from '../../../context/MapContext.tsx';
+import GeoObjectDialog from '../GeoObjectDialog.tsx';
 
 function addressLine(o: GeoObject): string {
   const street = [o.street, o.housenumber].filter(Boolean).join(' ');
@@ -21,103 +22,104 @@ function addressLine(o: GeoObject): string {
   return [street, city].filter(Boolean).join(', ');
 }
 
-export default function GeoObjectsSidebar({
-  objects,
-  selectedUuid,
-  onSelect,
-  disabled,
-  onMoveObject,
-  onCreateObject,
-}: {
-  objects: GeoObject[];
-  selectedUuid: string | null;
-  onSelect: (o: GeoObject) => void;
-  /** Blocks switching to another entry, e.g. while a position is being edited. */
-  disabled?: boolean;
-  /** Rendered between the title and the list. */
-  actions?: ReactNode;
-  onMoveObject: (uuid: string) => void;
-  onCreateObject: () => void;
-}) {
+export default function GeoObjectsSidebar() {
+  const { geoObjects, selectedGeoObject, setSelectedGeoObject, saveGeoObject } = useMap();
+
   const [searchTerm, setSearchTerm] = useState('');
+  const [editingObject, setEditingObject] = useState<Partial<GeoObject> | null>(null);
 
   const filteredObjects = useMemo(() => {
-    return objects.filter((o) => {
+    return geoObjects.filter((o) => {
       return o.name.toLowerCase().includes(searchTerm.toLowerCase());
     });
-  }, [objects, searchTerm]);
+  }, [geoObjects, searchTerm]);
+
+  const onCreateObject = () => {
+    setEditingObject({});
+  };
+
+  const onSubmitEditedObject = async (payload: Partial<GeoObject>) => {
+    if (!editingObject) return;
+
+    saveGeoObject(payload);
+    setEditingObject(null);
+  };
 
   return (
-    <Paper variant="outlined" className="geo-objects-sidebar">
-      <div className="geo-objects-sidebar__header">
-        <Typography variant="subtitle1" component="h2">
-          Geo objects
-        </Typography>
-        <TextField
-          id="outlined-required"
-          label="Search"
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          size={'small'}
-        />
-        <Button
-          size="small"
-          variant="contained"
-          startIcon={<AddLocationAltIcon />}
-          onClick={onCreateObject}
-          disabled={disabled}
-        >
-          New
-        </Button>
-      </div>
-      <List dense disablePadding className="geo-objects-sidebar__list">
-        {filteredObjects.map((o) => (
-          <ListItem
-            key={o.uuid}
-            divider
-            disablePadding
-            secondaryAction={
-              <IconButton
-                onClick={() => onMoveObject(o.uuid)}
-                disabled={disabled}
-                aria-label="Move"
-                color={'warning'}
-              >
-                <EditLocationIcon />
-              </IconButton>
-            }
+    <>
+      <Paper variant="outlined" className="geo-objects-sidebar">
+        <div className="geo-objects-sidebar__header">
+          <TextField
+            id="outlined-required"
+            label="Search"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            size={'small'}
+          />
+          <Button
+            size="small"
+            variant="contained"
+            startIcon={<AddLocationAltIcon />}
+            onClick={onCreateObject}
           >
-            <ListItemButton
-              selected={o.uuid === selectedUuid}
-              disabled={disabled}
-              onClick={() => onSelect(o)}
+            New
+          </Button>
+        </div>
+        <List dense disablePadding className="geo-objects-sidebar__list">
+          {filteredObjects.map((o) => (
+            <ListItem
+              key={o.uuid}
+              divider
+              disablePadding
+              secondaryAction={
+                <>
+                  <IconButton
+                    onClick={() => setEditingObject(o)}
+                    aria-label="Edit"
+                    color={'warning'}
+                  >
+                    <EditIcon />
+                  </IconButton>
+                </>
+              }
             >
+              <ListItemButton
+                selected={o.uuid === selectedGeoObject}
+                onClick={() => setSelectedGeoObject(o.uuid)}
+              >
+                <ListItemText
+                  primary={o.name}
+                  secondary={
+                    <>
+                      {addressLine(o) && (
+                        <>
+                          {addressLine(o)}
+                          <br />
+                        </>
+                      )}
+                      {o.latitude.toFixed(6)}, {o.longitude.toFixed(6)}
+                    </>
+                  }
+                />
+              </ListItemButton>
+            </ListItem>
+          ))}
+          {filteredObjects.length === 0 && (
+            <ListItem>
               <ListItemText
-                primary={o.name}
-                secondary={
-                  <>
-                    {addressLine(o) && (
-                      <>
-                        {addressLine(o)}
-                        <br />
-                      </>
-                    )}
-                    {o.latitude.toFixed(6)}, {o.longitude.toFixed(6)}
-                  </>
-                }
+                secondary="No geo objects for this version or filter"
+                slotProps={{ secondary: { variant: 'body2' } }}
               />
-            </ListItemButton>
-          </ListItem>
-        ))}
-        {objects.length === 0 && (
-          <ListItem>
-            <ListItemText
-              secondary="No geo objects for this version."
-              slotProps={{ secondary: { variant: 'body2' } }}
-            />
-          </ListItem>
-        )}
-      </List>
-    </Paper>
+            </ListItem>
+          )}
+        </List>
+      </Paper>
+      <GeoObjectDialog
+        open={editingObject != null}
+        onClose={() => setEditingObject(null)}
+        geoObject={editingObject ?? {}}
+        onSubmit={onSubmitEditedObject}
+      />
+    </>
   );
 }

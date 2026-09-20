@@ -6,6 +6,7 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import type { MapVersion } from '../../../api/types';
@@ -14,12 +15,16 @@ import './VersionsTable.scss';
 
 export default function VersionsTable({
   versions,
+  currentVersion,
   isAdmin,
   onDownload,
+  onDelete,
 }: {
   versions: MapVersion[];
+  currentVersion: string;
   isAdmin: boolean;
   onDownload: (version: string) => void;
+  onDelete: (version: string) => void;
 }) {
   return (
     <>
@@ -48,6 +53,22 @@ export default function VersionsTable({
                     <Button size="small" onClick={() => onDownload(v.version)}>
                       Download
                     </Button>
+                    <Tooltip
+                      title={
+                        v.version === currentVersion ? 'The current version cannot be deleted' : ''
+                      }
+                    >
+                      <span>
+                        <Button
+                          size="small"
+                          color="error"
+                          disabled={v.version === currentVersion}
+                          onClick={() => onDelete(v.version)}
+                        >
+                          Delete
+                        </Button>
+                      </span>
+                    </Tooltip>
                   </TableCell>
                 )}
               </TableRow>

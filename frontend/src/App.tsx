@@ -1,5 +1,5 @@
 import { lazy, Suspense, useMemo } from 'react';
-import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes, useParams } from 'react-router-dom';
 import { CssBaseline, StyledEngineProvider, ThemeProvider, useMediaQuery } from '@mui/material';
 import { AuthProvider } from './auth/AuthContext';
 import { CurrentPermissionsProvider } from './auth/CurrentPermissionsContext';
@@ -14,17 +14,26 @@ import { UsersProvider } from './features/users/UsersContext.tsx';
 import { GroupsProvider } from './features/groups/GroupsContext.tsx';
 import BaseLayout from './components/BaseLayout.tsx';
 import { ApiProvider } from './api/ApiContext.tsx';
+import { MapProvider } from './context/MapContext.tsx';
 
 // Route-level components are code-split so a user only downloads the tabs
 // they actually visit (admin-only tabs, the geo-objects editor) instead of
 // bundling everything into the main chunk.
 const MapsListPage = lazy(() => import('./pages/MapsListPage.tsx'));
 const MapPreviewPage = lazy(() => import('./features/maps/map-preview-page/MapPreviewContent.tsx'));
-const GeoObjectsPage = lazy(() => import('./features/maps/GeoObjectsPage.tsx'));
 const UsersTab = lazy(() => import('./features/users/UsersTab.tsx'));
 const GroupsTab = lazy(() => import('./features/groups/GroupsTab.tsx'));
 const SyncTab = lazy(() => import('./features/sync/SyncTab.tsx'));
 const AuditTab = lazy(() => import('./features/audit/AuditTab.tsx'));
+
+function MapProviderFromRoute() {
+  const { uuid } = useParams<{ uuid: string }>();
+  return (
+    <MapProvider uuid={uuid || null}>
+      <Outlet />
+    </MapProvider>
+  );
+}
 
 export default function App() {
   const prefersDarkMode = useMediaQuery('(prefers-color-scheme: dark)');
@@ -54,8 +63,9 @@ export default function App() {
                             <Route index element={<Navigate to={'/ui/maps'} replace />} />
                             <Route path="maps">
                               <Route index element={<MapsListPage />} />
-                              <Route path=":uuid/preview" element={<MapPreviewPage />} />
-                              <Route path=":uuid/geo-objects" element={<GeoObjectsPage />} />
+                              <Route path=":uuid" element={<MapProviderFromRoute />}>
+                                <Route index element={<MapPreviewPage />} />
+                              </Route>
                             </Route>
                             <Route
                               element={

@@ -3,10 +3,10 @@ import { useApi } from '../../../api/useApi';
 import type { MapSummary } from '../../../api/types';
 import Modal from '../../../components/Modal';
 import ErrorBanner from '../../../components/ErrorBanner';
-import { useMapVersions } from '../useMapVersions';
 import UploadProgress from './UploadProgress';
 import UploadVersionButton from './UploadVersionButton';
 import VersionsTable from './VersionsTable';
+import { useMap } from '../../../context/MapContext.tsx';
 
 export default function VersionsModalContent({
   map,
@@ -20,7 +20,7 @@ export default function VersionsModalContent({
   onUploaded: () => void;
 }) {
   const api = useApi();
-  const { versions, error: loadError, reloadVersions } = useMapVersions();
+  const { versions, reloadVersions } = useMap();
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState<{ loaded: number; total: number } | null>(null);
@@ -59,6 +59,19 @@ export default function VersionsModalContent({
     }
   };
 
+  const remove = async (version: string) => {
+    if (!map) return;
+    if (!confirm(`Delete version ${version}? Its tiles, geo objects and aliases are removed.`))
+      return;
+    setError(null);
+    try {
+      await api.deleteMapVersion(map.uuid, version);
+      reloadVersions();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   return (
     <Modal
       open={!!map}
@@ -66,9 +79,15 @@ export default function VersionsModalContent({
       onClose={onClose}
       headerExtra={<UploadVersionButton uploading={uploading} onFile={handleUpload} />}
     >
-      <ErrorBanner message={error ?? loadError} />
+      <ErrorBanner message={error} />
       {progress && <UploadProgress loaded={progress.loaded} total={progress.total} />}
-      <VersionsTable versions={versions} isAdmin={isAdmin} onDownload={download} />
+      <VersionsTable
+        versions={versions}
+        currentVersion={map?.currentVersion ?? ''}
+        isAdmin={isAdmin}
+        onDownload={download}
+        onDelete={remove}
+      />
     </Modal>
   );
 }

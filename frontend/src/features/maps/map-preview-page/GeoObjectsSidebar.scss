@@ -11,6 +11,9 @@
   align-items: center;
   justify-content: space-between;
   padding: 8px 16px;
+  > :first-child {
+    padding-right: 1em;
+  }
 }
 
 .geo-objects-sidebar__list {

@@ -162,7 +162,7 @@ export default function MapsListPage() {
             </TableHead>
             <TableBody>
               {visibleMaps.map((m) => (
-                <MapRow key={m.uuid} m={m} isAdmin={isAdmin} onReload={reloadMaps} />
+                <MapRow key={m.uuid} map={m} isAdmin={isAdmin} onReload={reloadMaps} />
               ))}
             </TableBody>
           </Table>

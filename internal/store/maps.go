@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strconv"
@@ -14,11 +15,28 @@ import (
 // ErrMapNotFound is returned when a map lookup finds no matching row.
 var ErrMapNotFound = errors.New("map not found")
 
+// ErrMapVersionNotFound is returned when a map has no such version.
+var ErrMapVersionNotFound = errors.New("map version not found")
+
+// ErrMapVersionCurrent is returned when deleting a map's current version.
+var ErrMapVersionCurrent = errors.New("version is the map's current version")
+
+// ErrMapVersionSynced is returned when deleting a version of a map that is
+// mirrored from a sync remote.
+var ErrMapVersionSynced = errors.New("map is synced from a remote")
+
 // MapRecord is the persisted form of a map.
 type MapRecord struct {
-	UUID             uuid.UUID `json:"uuid" gorm:"column:uuid;type:uuid;primaryKey"`
-	Name             string    `json:"name" gorm:"column:name;not null"`
-	CurrentVersion   string    `json:"currentVersion" gorm:"column:current_version;not null;default:''"`
+	UUID           uuid.UUID `json:"uuid" gorm:"column:uuid;type:uuid;primaryKey"`
+	Name           string    `json:"name" gorm:"column:name;not null"`
+	CurrentVersion string    `json:"currentVersion" gorm:"column:current_version;not null;default:''"`
+	// LastVersion is the highest version number ever assigned to this map,
+	// including versions since deleted (see DeleteMapVersion). Uploads
+	// number themselves from it so a deleted version's number is never
+	// reused — tiles are served with an immutable, year-long Cache-Control,
+	// so a reused number would keep showing clients the deleted version's
+	// tiles.
+	LastVersion      int       `json:"-" gorm:"column:last_version;not null;default:0"`
 	VisibleToAll     bool      `json:"visibleToAll" gorm:"column:visible_to_all;not null;default:false"`
 	AnonymousAllowed bool      `json:"anonymousAllowed" gorm:"column:anonymous_allowed;not null;default:false"`
 	CreatedAt        time.Time `json:"createdAt" gorm:"column:created_at;not null;default:now()"`
@@ -303,7 +321,12 @@ func (s *Store) IncrementMapVersion(ctx context.Context, id uuid.UUID, updatedBy
 
 		var lastVersion int
 
-		if err := tx.Raw(`SELECT COALESCE(MAX(version::int), 0) FROM map_versions WHERE map_uuid = ?`, id).Scan(&lastVersion).Error; err != nil {
+		if err := tx.Raw(`
+			SELECT GREATEST(
+				COALESCE(MAX(version::int), 0),
+				(SELECT last_version FROM maps WHERE uuid = ?)
+			) FROM map_versions WHERE map_uuid = ?
+		`, id, id).Scan(&lastVersion).Error; err != nil {
 			return fmt.Errorf("get last map version: %w", err)
 		}
 
@@ -311,6 +334,7 @@ func (s *Store) IncrementMapVersion(ctx context.Context, id uuid.UUID, updatedBy
 
 		res := tx.Model(&MapRecord{}).Where("uuid = ?", id).Updates(map[string]any{
 			"current_version": nextVersion,
+			"last_version":    lastVersion + 1,
 			colUpdatedBy:      updatedBy,
 			colUpdatedAt:      gorm.Expr("now()"),
 		})
@@ -375,6 +399,81 @@ func (s *Store) ListMapVersions(ctx context.Context, id uuid.UUID) ([]MapVersion
 	}
 
 	return versions, nil
+}
+
+// DeleteMapVersion removes one version from id's history, cascading to that
+// version's geo objects and any aliases pointing at it. It returns
+// ErrMapNotFound if id doesn't exist, ErrMapVersionNotFound if the map has no
+// such version, ErrMapVersionCurrent if version is the map's current version
+// (repoint currentVersion first), and ErrMapVersionSynced if the map is
+// mirrored from a sync remote (the next sync would just pull the version
+// back). It does not touch the version's files on disk.
+//
+// The map row lock serializes this against uploads and currentVersion edits
+// for the same map, so the current-version check can't go stale mid-delete.
+func (s *Store) DeleteMapVersion(ctx context.Context, id uuid.UUID, version string) error {
+	number, err := strconv.Atoi(version)
+	if err != nil {
+		// Real versions are always stringified integers, so nothing else can exist.
+		return ErrMapVersionNotFound
+	}
+
+	var aliases []string
+
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var (
+			current      string
+			syncRemoteID uuid.NullUUID
+		)
+
+		err := tx.Raw(`SELECT current_version, sync_remote_id FROM maps WHERE uuid = ? FOR UPDATE`, id).Row().Scan(&current, &syncRemoteID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrMapNotFound
+		}
+
+		if err != nil {
+			return fmt.Errorf("lock map: %w", err)
+		}
+
+		if syncRemoteID.Valid {
+			return ErrMapVersionSynced
+		}
+
+		if current == version {
+			return ErrMapVersionCurrent
+		}
+
+		// Aliases are removed by the foreign key's cascade; remember them so
+		// their cache entries can be dropped afterwards.
+		if err := tx.Raw(`SELECT alias FROM map_version_aliases WHERE map_uuid = ? AND version = ?`, id, version).Scan(&aliases).Error; err != nil {
+			return fmt.Errorf("list version aliases: %w", err)
+		}
+
+		res := tx.Exec(`DELETE FROM map_versions WHERE map_uuid = ? AND version = ?`, id, version)
+		if res.Error != nil {
+			return fmt.Errorf("delete map version: %w", res.Error)
+		}
+
+		if res.RowsAffected == 0 {
+			return ErrMapVersionNotFound
+		}
+
+		// Keep the number retired even if it was the highest one.
+		if err := tx.Exec(`UPDATE maps SET last_version = GREATEST(last_version, ?) WHERE uuid = ?`, number, id).Error; err != nil {
+			return fmt.Errorf("retire map version number: %w", err)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	for _, alias := range aliases {
+		s.mapAliasCache.invalidate(mapAliasKey{mapID: id, alias: alias})
+	}
+
+	return nil
 }
 
 // DeleteMap deletes a map by id (cascading to its versions and permission

@@ -205,6 +205,10 @@ export class ApiClient {
     return this.getJson(`/maps/${mapUuid}/version/${enc(version)}/bounds`);
   }
 
+  deleteMapVersion(mapUuid: string, version: string): Promise<void> {
+    return this.del(`/maps/${mapUuid}/version/${enc(version)}`);
+  }
+
   async downloadMapVersion(mapUuid: string, version: string): Promise<Blob> {
     const res = await this.request(`/maps/${mapUuid}/version/${enc(version)}/download`);
     return res.blob();

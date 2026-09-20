@@ -16,7 +16,7 @@ export default function LocationPickerModal({
   initialLongitude,
   onPick,
 }: {
-  map: MapSummary | null;
+  map: MapSummary | null | undefined;
   /** Tileset version to show; defaults to `map.currentVersion`. */
   version?: string;
   onClose: () => void;

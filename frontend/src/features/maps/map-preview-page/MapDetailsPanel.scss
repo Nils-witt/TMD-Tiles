@@ -1,0 +1,16 @@
+.map-details-panel {
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.map-details-panel__section {
+  padding: 16px;
+}
+
+.map-details-panel__title {
+  margin-bottom: 12px;
+}
+
+.map-details-panel__actions {
+  justify-content: flex-end;
+}

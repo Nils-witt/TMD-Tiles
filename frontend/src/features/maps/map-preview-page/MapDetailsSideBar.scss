@@ -10,3 +10,8 @@
     }
   }
 }
+
+.MapDetailsSideBar__tabs {
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--mui-palette-divider);
+}

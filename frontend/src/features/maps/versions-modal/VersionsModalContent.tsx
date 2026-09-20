@@ -1,13 +1,13 @@
 import { useRef, useState } from 'react';
-import { useApi } from '../../../api/useApi';
+import { useApi } from '../../../hooks/useApi';
 import type { MapSummary } from '../../../api/types';
 import Modal from '../../../components/Modal';
 import ErrorBanner from '../../../components/ErrorBanner';
-import { useConfirm } from '../../../components/confirm/useConfirm';
+import { useConfirm } from '../../../hooks/useConfirm';
 import UploadProgress from './UploadProgress';
 import UploadVersionButton from './UploadVersionButton';
 import VersionsTable from './VersionsTable';
-import { useMap } from '../useMap.ts';
+import { useMap } from '../../../hooks/useMap.ts';
 
 export default function VersionsModalContent({
   map,

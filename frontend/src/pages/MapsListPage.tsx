@@ -17,8 +17,8 @@ import {
   Typography,
 } from '@mui/material';
 import type { MapSummary } from '../api/types.ts';
-import { useMaps } from '../features/maps/useMaps.ts';
-import { useCurrentPermissions } from '../auth/useCurrentPermissions.ts';
+import { useMaps } from '../hooks/useMaps.ts';
+import { useCurrentPermissions } from '../hooks/useCurrentPermissions.ts';
 import MapFormModal from '../features/maps/MapFormModal.tsx';
 import MapRow from './maps-list-page/MapRow.tsx';
 import './MapsListPage.scss';

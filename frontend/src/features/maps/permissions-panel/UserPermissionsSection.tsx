@@ -14,11 +14,11 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
-import { useApi } from '../../../api/useApi';
+import { useApi } from '../../../hooks/useApi';
 import type { MapSummary } from '../../../api/types';
 import ErrorBanner from '../../../components/ErrorBanner';
-import { useUsers } from '../../users/useUsers';
-import { useMapPermissions } from '../useMapPermissions';
+import { useUsers } from '../../../hooks/useUsers';
+import { useMapPermissions } from '../../../hooks/useMapPermissions';
 import GrantCheckboxFields from './GrantCheckboxFields';
 import UserPermRow from './UserPermRow';
 import { defaultGrant, type GrantFormState } from './grantForm';

@@ -31,9 +31,19 @@ If you are developing a production application, we recommend enabling type-aware
 
 See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
 
+## Source layout
+
+- `src/pages/` – one file per route (`XxxPage.tsx`); a page's own parts live in a sibling
+  `xxx-page/` folder.
+- `src/contexts/` – each React context (`XxxContext.ts`) next to its provider (`XxxProvider.tsx`).
+- `src/hooks/` – all hooks: `useX()` accessors for the contexts and the data hooks (`useMaps()`, ...).
+- `src/components/` – shared, page-independent UI.
+- `src/features/` – domain-specific dialogs, panels and tables that pages compose.
+- `src/api/` – `ApiClient`, session handling, query keys and API types (no React state).
+
 ## Conventions
 
-- **Reading data:** one hook per resource (`features/*/use*.ts`, e.g. `useMaps()`), built on
+- **Reading data:** one hook per resource (`src/hooks/use*.ts`, e.g. `useMaps()`), built on
   `useApiQuery` (`src/api/useApiQuery.ts`), which wraps TanStack Query. Every query key lives in
   `src/api/queryKeys.ts`. Hooks return `{ data, error, reload }`-style values; call the returned
   `reloadX()` after a mutation. The cache is cleared when the session ends, so it never outlives
@@ -44,5 +54,5 @@ See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rule
   Don't use `sx`; MUI's own styles are injected first (`StyledEngineProvider injectFirst`) so a
   single-class selector in the component's `.scss` wins.
 - **Paths:** never write `/ui/...` literally; use `ROUTES` from `src/routes.ts`.
-- **Confirmations:** `useConfirm()` (`src/components/confirm`), never `window.confirm/prompt/alert`.
+- **Confirmations:** `useConfirm()` (`src/hooks/useConfirm.ts`), never `window.confirm/prompt/alert`.
 - **Checks before committing:** `npm run build && npm run lint && npm run format:check`.

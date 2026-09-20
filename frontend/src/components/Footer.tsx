@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Box, Link, Typography } from '@mui/material';
-import { useApi } from '../api/useApi';
+import { useApi } from '../hooks/useApi';
 import { fetchBuildInfo } from '../lib/version';
 import './Footer.scss';
 

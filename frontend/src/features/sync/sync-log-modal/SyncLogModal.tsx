@@ -3,7 +3,7 @@ import type { SyncRemote } from '../../../api/types';
 import Modal from '../../../components/Modal';
 import ErrorBanner from '../../../components/ErrorBanner';
 import { fmtDate } from '../../../lib/format';
-import { useSyncLog } from '../useSyncLog';
+import { useSyncLog } from '../../../hooks/useSyncLog';
 import './SyncLogModalContent.scss';
 
 export default function SyncLogModal({

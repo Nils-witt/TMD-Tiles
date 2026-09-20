@@ -12,8 +12,8 @@ import {
   Typography,
 } from '@mui/material';
 import Footer from './Footer.tsx';
-import { useAuth } from '../auth/useAuth.ts';
-import { useCurrentPermissions } from '../auth/useCurrentPermissions.ts';
+import { useAuth } from '../hooks/useAuth.ts';
+import { useCurrentPermissions } from '../hooks/useCurrentPermissions.ts';
 import './BaseLayout.scss';
 import MenuIcon from '@mui/icons-material/Menu';
 import { useState, type MouseEvent } from 'react';

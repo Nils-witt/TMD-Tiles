@@ -5,7 +5,7 @@ import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
 import LocationPickerModal from './LocationPickerModal';
 import './GeoObjectDialog.scss';
-import { useMap } from './useMap.ts';
+import { useMap } from '../../hooks/useMap.ts';
 
 /** A coordinate typed into a number field: undefined while empty or not a finite number. */
 function parseCoordinate(value: string): number | undefined {

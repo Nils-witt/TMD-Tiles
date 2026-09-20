@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { useApi } from '../../../api/useApi';
+import { useApi } from '../../../hooks/useApi';
 import type { MapSummary } from '../../../api/types';
 import ErrorBanner from '../../../components/ErrorBanner';
-import { useAliases } from '../useAliases';
+import { useAliases } from '../../../hooks/useAliases';
 import AliasesTable from './AliasesTable';
 import AddAliasForm from './AddAliasForm';
 

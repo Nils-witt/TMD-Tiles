@@ -9,7 +9,7 @@ import {
   type GeoObjectImportPlan,
   parseGeoObjectsCsv,
 } from './geoObjectsCsv.ts';
-import { useMap } from './useMap.ts';
+import { useMap } from '../../hooks/useMap.ts';
 
 const MAX_LISTED_ERRORS = 10;
 

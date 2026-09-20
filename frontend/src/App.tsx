@@ -2,7 +2,7 @@ import { lazy, Suspense, useMemo, useState } from 'react';
 import { Navigate, Outlet, Route, Routes, useParams } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { CssBaseline, StyledEngineProvider, ThemeProvider, useMediaQuery } from '@mui/material';
-import { AuthProvider } from './auth/AuthContext';
+import { AuthProvider } from './contexts/AuthProvider';
 import ProtectedRoute from './auth/ProtectedRoute';
 import IndexRedirect from './auth/IndexRedirect';
 import AdminOnlyRoute from './auth/AdminOnlyRoute';
@@ -11,21 +11,21 @@ import LoginPage from './pages/LoginPage';
 import NotFoundPage from './pages/NotFoundPage';
 import { createAppTheme } from './theme';
 import BaseLayout from './components/BaseLayout.tsx';
-import { ApiProvider } from './api/ApiContext.tsx';
+import { ApiProvider } from './contexts/ApiProvider.tsx';
 import { createQueryClient } from './api/queryClient.ts';
-import { MapProvider } from './features/maps/MapContext.tsx';
-import { ConfirmProvider } from './components/confirm/ConfirmProvider.tsx';
+import { MapProvider } from './contexts/MapProvider.tsx';
+import { ConfirmProvider } from './contexts/ConfirmProvider.tsx';
 import { ROUTES, ROUTE_SEGMENTS } from './routes.ts';
 
 // Route-level components are code-split so a user only downloads the tabs
 // they actually visit (admin-only tabs, the geo-objects editor) instead of
 // bundling everything into the main chunk.
 const MapsListPage = lazy(() => import('./pages/MapsListPage.tsx'));
-const MapPreviewPage = lazy(() => import('./features/maps/map-preview-page/MapPreviewContent.tsx'));
-const UsersTab = lazy(() => import('./features/users/UsersTab.tsx'));
-const GroupsTab = lazy(() => import('./features/groups/GroupsTab.tsx'));
-const SyncTab = lazy(() => import('./features/sync/sync-tab/SyncTab.tsx'));
-const AuditTab = lazy(() => import('./features/audit/audit-tab/AuditTab.tsx'));
+const MapPreviewPage = lazy(() => import('./pages/MapPreviewPage.tsx'));
+const UsersPage = lazy(() => import('./pages/UsersPage.tsx'));
+const GroupsPage = lazy(() => import('./pages/GroupsPage.tsx'));
+const SyncPage = lazy(() => import('./pages/SyncPage.tsx'));
+const AuditPage = lazy(() => import('./pages/AuditPage.tsx'));
 
 function MapProviderFromRoute() {
   const { uuid } = useParams<{ uuid: string }>();
@@ -75,10 +75,10 @@ export default function App() {
                               </AdminOnlyRoute>
                             }
                           >
-                            <Route path={ROUTE_SEGMENTS.users} element={<UsersTab />} />
-                            <Route path={ROUTE_SEGMENTS.groups} element={<GroupsTab />} />
-                            <Route path={ROUTE_SEGMENTS.sync} element={<SyncTab />} />
-                            <Route path={ROUTE_SEGMENTS.audit} element={<AuditTab />} />
+                            <Route path={ROUTE_SEGMENTS.users} element={<UsersPage />} />
+                            <Route path={ROUTE_SEGMENTS.groups} element={<GroupsPage />} />
+                            <Route path={ROUTE_SEGMENTS.sync} element={<SyncPage />} />
+                            <Route path={ROUTE_SEGMENTS.audit} element={<AuditPage />} />
                           </Route>
                           <Route path="*" element={<NotFoundPage />} />
                         </Route>

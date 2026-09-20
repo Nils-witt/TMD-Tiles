@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { Button } from '@mui/material';
-import { useApi } from '../../../api/useApi';
+import { useApi } from '../../../hooks/useApi';
 import type { SyncRemote } from '../../../api/types';
 import Modal from '../../../components/Modal';
 import ErrorBanner from '../../../components/ErrorBanner';
-import { useSyncRemoteMaps } from '../useSyncRemoteMaps';
+import { useSyncRemoteMaps } from '../../../hooks/useSyncRemoteMaps';
 import SyncModeOptions from './SyncModeOptions';
 import RemoteMapsTable from './RemoteMapsTable';
 

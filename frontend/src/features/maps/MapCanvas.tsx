@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Map as MapLibreMap, Marker } from 'maplibre-gl';
 import { Box } from '@mui/material';
-import { useApi } from '../../api/useApi';
+import { useApi } from '../../hooks/useApi';
 import ErrorBanner from '../../components/ErrorBanner';
 import './MapCanvas.scss';
 

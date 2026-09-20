@@ -12,8 +12,8 @@ import {
   Typography,
 } from '@mui/material';
 import LoginIcon from '@mui/icons-material/Login';
-import { useAuth } from '../auth/useAuth';
-import { useAuthMethods } from '../auth/useAuthMethods';
+import { useAuth } from '../hooks/useAuth';
+import { useAuthMethods } from '../hooks/useAuthMethods';
 import Footer from '../components/Footer';
 import './LoginPage.scss';
 import { ROUTES } from '../routes';

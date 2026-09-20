@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { Typography } from '@mui/material';
-import { useApi } from '../../../api/useApi';
+import { useApi } from '../../../hooks/useApi';
 import type { ApiKey } from '../../../api/types';
 import Modal from '../../../components/Modal';
 import ErrorBanner from '../../../components/ErrorBanner';
-import { useConfirm } from '../../../components/confirm/useConfirm';
-import { useMaps } from '../../maps/useMaps';
-import { useApiKeyScopes } from '../useApiKeyScopes';
+import { useConfirm } from '../../../hooks/useConfirm';
+import { useMaps } from '../../../hooks/useMaps';
+import { useApiKeyScopes } from '../../../hooks/useApiKeyScopes';
 import ScopesTable from './ScopesTable';
 import AddScopeForm from './AddScopeForm';
 import './ScopesModalContent.scss';

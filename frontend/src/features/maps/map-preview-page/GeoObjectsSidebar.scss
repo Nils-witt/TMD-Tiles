@@ -43,3 +43,9 @@
 .geo-objects-sidebar__check.MuiListItemIcon-root {
   min-width: 36px;
 }
+
+.geo-objects-sidebar__header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}

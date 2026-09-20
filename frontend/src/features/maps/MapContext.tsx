@@ -5,6 +5,7 @@ import { useApi } from '../../api/useApi.ts';
 import { queryKeys } from '../../api/queryKeys.ts';
 import { useApiQuery } from '../../api/useApiQuery.ts';
 import { MapContext, type MapData } from './useMap.ts';
+import type { GeoObjectImportItem } from './geoObjectsCsv.ts';
 
 type MapsProviderProps = {
   children: ReactNode;
@@ -105,27 +106,27 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
     [api, mapUuid, selectedVersionId, reloadGeoObjects],
   );
 
-  // Runs `op` for every id, reloads the list even after a partial failure so it
-  // shows what is really left, and reports the failures as one error.
-  // `onSettled` gets the ids whose `op` succeeded, before the reload.
+  // Runs `op` for every item, reloads the list even after a partial failure so
+  // it shows what is really left, and reports the failures as one error.
+  // `onSettled` gets the items whose `op` succeeded, before the reload.
   const runBulk = useCallback(
-    async (
-      ids: string[],
-      op: (id: string) => Promise<unknown>,
+    async <T,>(
+      items: T[],
+      op: (item: T) => Promise<unknown>,
       failureLabel: string,
-      onSettled?: (succeededIds: string[]) => void,
+      onSettled?: (succeeded: T[]) => void,
     ) => {
-      const results = await Promise.allSettled(ids.map(op));
-      onSettled?.(ids.filter((_, i) => results[i].status === 'fulfilled'));
+      const results = await Promise.allSettled(items.map(op));
+      onSettled?.(items.filter((_, i) => results[i].status === 'fulfilled'));
       await reloadGeoObjects();
       const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
       if (failed.length > 0) {
         const reason = failed[0].reason;
         const detail = reason instanceof Error ? reason.message : String(reason);
         throw new Error(
-          ids.length === 1
+          items.length === 1
             ? detail
-            : `${failed.length} of ${ids.length} ${failureLabel} failed: ${detail}`,
+            : `${failed.length} of ${items.length} ${failureLabel} failed: ${detail}`,
         );
       }
     },
@@ -145,22 +146,38 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
     [api, mapUuid, selectedVersionId, runBulk],
   );
 
+  // Updates go out as the current object with `fields` on top, because the API
+  // replaces the whole object.
+  const updateMerged = useCallback(
+    (id: string, fields: Partial<GeoObject>) => {
+      const current = geoObjects.find((o) => o.uuid === id);
+      if (!current) return Promise.reject(new Error('Geo object no longer exists'));
+      return api.updateGeoObject(mapUuid!, selectedVersionId!, id, { ...current, ...fields });
+    },
+    [api, mapUuid, selectedVersionId, geoObjects],
+  );
+
   const patchGeoObjects = useCallback(
     async (geoObjectIds: string[], patch: Partial<GeoObject>) => {
       if (!mapUuid || !selectedVersionId) throw new Error('No map version selected');
-      // The API replaces the whole object, so merge the patch into what is there.
-      const byId = new Map(geoObjects.map((o) => [o.uuid, o]));
+      await runBulk(geoObjectIds, (id) => updateMerged(id, patch), 'updates');
+    },
+    [mapUuid, selectedVersionId, runBulk, updateMerged],
+  );
+
+  const importGeoObjects = useCallback(
+    async (items: GeoObjectImportItem[]) => {
+      if (!mapUuid || !selectedVersionId) throw new Error('No map version selected');
       await runBulk(
-        geoObjectIds,
-        (id) => {
-          const current = byId.get(id);
-          if (!current) return Promise.reject(new Error('Geo object no longer exists'));
-          return api.updateGeoObject(mapUuid, selectedVersionId, id, { ...current, ...patch });
-        },
-        'updates',
+        items,
+        (item) =>
+          item.uuid
+            ? updateMerged(item.uuid, item.fields)
+            : api.createGeoObject(mapUuid, selectedVersionId, item.fields),
+        'rows',
       );
     },
-    [api, mapUuid, selectedVersionId, geoObjects, runBulk],
+    [api, mapUuid, selectedVersionId, runBulk, updateMerged],
   );
 
   const error = versionsError ?? geoObjectsError;
@@ -179,6 +196,7 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
       saveGeoObject,
       deleteGeoObjects,
       patchGeoObjects,
+      importGeoObjects,
       reloadVersions,
       error,
     }),
@@ -195,6 +213,7 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
       saveGeoObject,
       deleteGeoObjects,
       patchGeoObjects,
+      importGeoObjects,
       reloadVersions,
       error,
     ],

@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { GeoObject, MapSummary, MapVersion } from '../../api/types.ts';
+import type { GeoObjectImportItem } from './geoObjectsCsv.ts';
 
 export interface MapData {
   uuid: string | null;
@@ -23,6 +24,9 @@ export interface MapData {
   /** Applies `patch` on top of each geo object's current data, then reloads the
    * list. Rejects like `deleteGeoObjects` on (partial) failure. */
   patchGeoObjects: (geoObjectIds: string[], patch: Partial<GeoObject>) => Promise<void>;
+  /** Creates or updates one geo object per item (see `GeoObjectImportItem`), then
+   * reloads the list. Rejects like `deleteGeoObjects` on (partial) failure. */
+  importGeoObjects: (items: GeoObjectImportItem[]) => Promise<void>;
   reloadVersions: () => void;
   /** Last load error for the versions or geo-object list, if any. */
   error: string | null;

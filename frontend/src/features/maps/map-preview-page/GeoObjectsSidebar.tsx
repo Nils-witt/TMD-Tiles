@@ -8,6 +8,8 @@ import {
   ListItemButton,
   ListItemIcon,
   ListItemText,
+  Menu,
+  MenuItem,
   Paper,
   TextField,
 } from '@mui/material';
@@ -16,9 +18,12 @@ import './GeoObjectsSidebar.scss';
 import AddLocationAltIcon from '@mui/icons-material/AddLocationAlt';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
+import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { useMap } from '../useMap.ts';
 import GeoObjectDialog from '../GeoObjectDialog.tsx';
 import GeoObjectsAddressDialog from '../GeoObjectsAddressDialog.tsx';
+import GeoObjectsImportDialog from '../GeoObjectsImportDialog.tsx';
+import { geoObjectsToCsv } from '../geoObjectsCsv.ts';
 import ErrorBanner from '../../../components/ErrorBanner.tsx';
 import { useConfirm } from '../../../components/confirm/useConfirm.ts';
 
@@ -36,6 +41,9 @@ export default function GeoObjectsSidebar() {
     saveGeoObject,
     deleteGeoObjects,
     patchGeoObjects,
+    importGeoObjects,
+    map,
+    selectedVersion,
   } = useMap();
   const confirm = useConfirm();
 
@@ -44,6 +52,8 @@ export default function GeoObjectsSidebar() {
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [editingObject, setEditingObject] = useState<Partial<GeoObject> | null>(null);
   const [addressDialogOpen, setAddressDialogOpen] = useState(false);
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
 
   const filteredObjects = useMemo(() => {
     return geoObjects.filter((o) => {
@@ -76,6 +86,23 @@ export default function GeoObjectsSidebar() {
       }
       return next;
     });
+
+  // The ticked objects, or everything in this version when none are ticked.
+  const exportObjects = checkedObjects.length > 0 ? checkedObjects : geoObjects;
+
+  const onExportCsv = () => {
+    setMenuAnchor(null);
+    const blob = new Blob([geoObjectsToCsv(exportObjects)], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const base = (map?.name ?? 'map').replace(/[^\w.-]+/g, '_');
+    a.download = `${base}-v${selectedVersion?.version ?? ''}-geo-objects.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
 
   const onCreateObject = () => {
     setEditingObject({});
@@ -111,14 +138,39 @@ export default function GeoObjectsSidebar() {
             onChange={(e) => setSearchTerm(e.target.value)}
             size={'small'}
           />
-          <Button
-            size="small"
-            variant="contained"
-            startIcon={<AddLocationAltIcon />}
-            onClick={onCreateObject}
-          >
-            New
-          </Button>
+          <div className="geo-objects-sidebar__header-actions">
+            <Button
+              size="small"
+              variant="contained"
+              startIcon={<AddLocationAltIcon />}
+              onClick={onCreateObject}
+            >
+              New
+            </Button>
+            <IconButton
+              size="small"
+              aria-label="More actions"
+              aria-haspopup="menu"
+              onClick={(e) => setMenuAnchor(e.currentTarget)}
+            >
+              <MoreVertIcon />
+            </IconButton>
+          </div>
+          <Menu anchorEl={menuAnchor} open={menuAnchor != null} onClose={() => setMenuAnchor(null)}>
+            <MenuItem
+              onClick={() => {
+                setMenuAnchor(null);
+                setImportDialogOpen(true);
+              }}
+            >
+              Import CSV…
+            </MenuItem>
+            <MenuItem onClick={onExportCsv} disabled={exportObjects.length === 0}>
+              {checkedObjects.length > 0
+                ? `Export ${checkedObjects.length} selected as CSV`
+                : `Export all (${geoObjects.length}) as CSV`}
+            </MenuItem>
+          </Menu>
         </div>
         <div className="geo-objects-sidebar__selection">
           <Checkbox
@@ -227,6 +279,11 @@ export default function GeoObjectsSidebar() {
           )}
         </List>
       </Paper>
+      <GeoObjectsImportDialog
+        open={importDialogOpen}
+        onClose={() => setImportDialogOpen(false)}
+        onSubmit={importGeoObjects}
+      />
       <GeoObjectsAddressDialog
         open={addressDialogOpen}
         count={checkedObjects.length}

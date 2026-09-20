@@ -14,6 +14,7 @@ type MapsProviderProps = {
 
 const NO_VERSIONS: MapVersion[] = [];
 const NO_GEO_OBJECTS: GeoObject[] = [];
+const NO_SELECTION: string[] = [];
 
 // Versions and geo objects are queries keyed by map (and version), so
 // switching map or version shows nothing stale and a late response can't land
@@ -89,12 +90,38 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
     return geoObjects.filter((o) => o.name.toLowerCase().includes(term));
   }, [geoObjects, geoObjectFilter]);
 
+  const [showGeoObjectsOnMap, setShowGeoObjectsOnMap] = useState(false);
+
   const geoKey = mapUuid && selectedVersionId ? `${mapUuid}/${selectedVersionId}` : null;
-  const [geoSelection, setGeoSelection] = useState<{ key: string; uuid: string } | null>(null);
-  const selectedGeoObject = geoSelection?.key === geoKey ? geoSelection.uuid : null;
-  const setSelectedGeoObject = useCallback(
-    (geoObjectId: string | null) =>
-      setGeoSelection(geoKey && geoObjectId ? { key: geoKey, uuid: geoObjectId } : null),
+  // In selection order, so the last entry is the one the map centers on.
+  const [geoSelection, setGeoSelection] = useState<{ key: string; uuids: string[] } | null>(null);
+  const selectedGeoObjects = useMemo(() => {
+    if (geoSelection?.key !== geoKey) return NO_SELECTION;
+    // Ids of objects that no longer exist (deleted elsewhere) are not selected.
+    const existing = new Set(geoObjects.map((o) => o.uuid));
+    const ids = geoSelection.uuids.filter((id) => existing.has(id));
+    return ids.length > 0 ? ids : NO_SELECTION;
+  }, [geoSelection, geoKey, geoObjects]);
+  const setSelectedGeoObjects = useCallback(
+    (geoObjectIds: string[]) =>
+      setGeoSelection(
+        geoKey && geoObjectIds.length > 0
+          ? { key: geoKey, uuids: [...new Set(geoObjectIds)] }
+          : null,
+      ),
+    [geoKey],
+  );
+  const toggleSelectedGeoObject = useCallback(
+    (geoObjectId: string) => {
+      if (!geoKey) return;
+      setGeoSelection((sel) => {
+        const current = sel?.key === geoKey ? sel.uuids : [];
+        const uuids = current.includes(geoObjectId)
+          ? current.filter((id) => id !== geoObjectId)
+          : [...current, geoObjectId];
+        return uuids.length > 0 ? { key: geoKey, uuids } : null;
+      });
+    },
     [geoKey],
   );
 
@@ -146,7 +173,12 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
         geoObjectIds,
         (id) => api.deleteGeoObject(mapUuid, selectedVersionId, id),
         'deletions',
-        (deleted) => setGeoSelection((sel) => (sel && deleted.includes(sel.uuid) ? null : sel)),
+        (deleted) =>
+          setGeoSelection((sel) => {
+            if (!sel) return sel;
+            const uuids = sel.uuids.filter((id) => !deleted.includes(id));
+            return uuids.length > 0 ? { ...sel, uuids } : null;
+          }),
       );
     },
     [api, mapUuid, selectedVersionId, runBulk],
@@ -200,8 +232,11 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
       geoObjectFilter,
       setGeoObjectFilter,
       filteredGeoObjects,
-      selectedGeoObject,
-      setSelectedGeoObject,
+      showGeoObjectsOnMap,
+      setShowGeoObjectsOnMap,
+      selectedGeoObjects,
+      setSelectedGeoObjects,
+      toggleSelectedGeoObject,
       saveGeoObject,
       deleteGeoObjects,
       patchGeoObjects,
@@ -219,8 +254,10 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
       geoObjects,
       geoObjectFilter,
       filteredGeoObjects,
-      selectedGeoObject,
-      setSelectedGeoObject,
+      showGeoObjectsOnMap,
+      selectedGeoObjects,
+      setSelectedGeoObjects,
+      toggleSelectedGeoObject,
       saveGeoObject,
       deleteGeoObjects,
       patchGeoObjects,

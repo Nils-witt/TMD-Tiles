@@ -17,12 +17,20 @@ export interface MapData {
   setGeoObjectFilter: (filter: string) => void;
   /** `geoObjects` narrowed down by `geoObjectFilter`. */
   filteredGeoObjects: GeoObject[];
-  selectedGeoObject: string | null;
-  setSelectedGeoObject: (geoObjectId: string | null) => void;
+  /** Whether the (filtered) geo objects are drawn on the map, not just the selected one. */
+  showGeoObjectsOnMap: boolean;
+  setShowGeoObjectsOnMap: (show: boolean) => void;
+  /** Ids of the selected geo objects, in the order they were selected (the last
+   * one is the map's focus). Only ids of existing objects in the selected version. */
+  selectedGeoObjects: string[];
+  /** Replaces the selection; an empty list clears it. */
+  setSelectedGeoObjects: (geoObjectIds: string[]) => void;
+  /** Adds the geo object to the selection, or removes it when already selected. */
+  toggleSelectedGeoObject: (geoObjectId: string) => void;
   /** Creates (no `uuid`) or updates a geo object, then reloads the list.
    * Rejects with the API error so the caller can show it. */
   saveGeoObject: (geoObject: Partial<GeoObject>) => Promise<void>;
-  /** Deletes geo objects, clears the map selection if it was deleted and reloads
+  /** Deletes geo objects, drops them from the selection and reloads
    * the list. Rejects with the API error (also on partial failure, after the
    * reload) so the caller can show it. */
   deleteGeoObjects: (geoObjectIds: string[]) => Promise<void>;

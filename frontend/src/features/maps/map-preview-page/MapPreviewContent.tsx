@@ -10,14 +10,39 @@ import { useMap } from '../useMap.ts';
 import MapDetailsSideBar from './MapDetailsSideBar.tsx';
 
 export default function MapPreviewPage() {
-  const { map, loading, selectedVersion, geoObjects, selectedGeoObject, error } = useMap();
+  const {
+    map,
+    loading,
+    selectedVersion,
+    geoObjects,
+    filteredGeoObjects,
+    showGeoObjectsOnMap,
+    selectedGeoObjects,
+    setSelectedGeoObjects,
+    error,
+  } = useMap();
 
   // A new object each time the selection or the list changes, which is what
-  // makes MapCanvas re-center on the selected geo object.
+  // makes MapCanvas re-center on the (last) selected geo object.
   const focus = useMemo(() => {
-    const obj = geoObjects.find((o) => o.uuid === selectedGeoObject);
+    const focusId = selectedGeoObjects[selectedGeoObjects.length - 1];
+    const obj = geoObjects.find((o) => o.uuid === focusId);
     return obj ? { latitude: obj.latitude, longitude: obj.longitude } : null;
-  }, [selectedGeoObject, geoObjects]);
+  }, [selectedGeoObjects, geoObjects]);
+
+  // Positions of every geo object shown in the sidebar list, or none when the
+  // toggle is off. Memoized so MapCanvas only redraws when they really change.
+  const points = useMemo(
+    () =>
+      showGeoObjectsOnMap
+        ? filteredGeoObjects.map((o) => ({
+            id: o.uuid,
+            latitude: o.latitude,
+            longitude: o.longitude,
+          }))
+        : [],
+    [showGeoObjectsOnMap, filteredGeoObjects],
+  );
 
   if (loading) return <RouteFallback />;
   if (!map) {
@@ -37,6 +62,8 @@ export default function MapPreviewPage() {
           mapUuid={map.uuid}
           version={selectedVersion.version}
           focus={focus}
+          points={points}
+          onPointClick={(id) => setSelectedGeoObjects([id])}
           initialView={loadMapView(map.uuid)}
           onViewChange={(view) => saveMapView(map.uuid, view)}
         />

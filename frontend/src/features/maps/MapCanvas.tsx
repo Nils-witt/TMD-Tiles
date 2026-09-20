@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Map as MapLibreMap, Marker } from 'maplibre-gl';
 import { Box } from '@mui/material';
 import { useApi } from '../../api/useApi';
@@ -10,8 +10,41 @@ export interface MapFocus {
   longitude: number;
 }
 
+export interface MapPoint extends MapFocus {
+  id: string;
+}
+
 export interface MapView extends MapFocus {
   zoom: number;
+}
+
+const POINT_MARKER_COLOR = '#d32f2f';
+
+/** Replaces `markers` with one marker per point and returns the new ones.
+ * Draws nothing while the map isn't created yet; init then calls this again.
+ * `onClick` gets the id of the point whose marker was clicked. */
+function applyPoints(
+  instance: MapLibreMap | undefined,
+  MarkerCtor: typeof Marker | undefined,
+  markers: readonly Marker[],
+  points: readonly MapPoint[],
+  onClick: (id: string) => void,
+): Marker[] {
+  for (const m of markers) m.remove();
+  if (!instance || !MarkerCtor) return [];
+  return points.map((p) => {
+    const marker = new MarkerCtor({ color: POINT_MARKER_COLOR, scale: 0.7 })
+      .setLngLat([p.longitude, p.latitude])
+      .addTo(instance);
+    const el = marker.getElement();
+    el.style.cursor = 'pointer';
+    el.addEventListener('click', (e) => {
+      // Not a click on the map itself, which `MapCanvas`'s `onClick` reports.
+      e.stopPropagation();
+      onClick(p.id);
+    });
+    return marker;
+  });
 }
 
 /** Shows (or, when `focus` is null, hides) the focus marker and centers the map on it. */
@@ -41,6 +74,9 @@ function applyFocus(
  * `focus` centers the map on a position and shows a marker there; pass a new
  * object to re-center on the same position.
  *
+ * `points` are drawn as markers, below the focus marker; clicking one calls
+ * `onPointClick` with its id.
+ *
  * `initialView` overrides the default view (the map's bounds) when the map is
  * created; `onViewChange` reports the view whenever the user stops moving it. */
 export default function MapCanvas({
@@ -49,6 +85,8 @@ export default function MapCanvas({
   initialLatitude,
   initialLongitude,
   focus,
+  points,
+  onPointClick,
   onClick,
   initialView,
   onViewChange,
@@ -58,6 +96,8 @@ export default function MapCanvas({
   initialLatitude?: number;
   initialLongitude?: number;
   focus?: MapFocus | null;
+  points?: readonly MapPoint[];
+  onPointClick?: (id: string) => void;
   onClick?: (latitude: number, longitude: number) => void;
   initialView?: MapView;
   onViewChange?: (view: MapView) => void;
@@ -68,18 +108,26 @@ export default function MapCanvas({
   const [error, setError] = useState<string | null>(null);
   const initialRef = useRef({ initialLatitude, initialLongitude });
   const focusRef = useRef(focus);
+  const pointsRef = useRef(points);
+  const onPointClickRef = useRef(onPointClick);
   const mapRef = useRef<MapLibreMap | undefined>(undefined);
   const focusMarkerRef = useRef<Marker | undefined>(undefined);
+  const markerCtorRef = useRef<typeof Marker | undefined>(undefined);
+  const pointMarkersRef = useRef<Marker[]>([]);
   const onClickRef = useRef(onClick);
   const initialViewRef = useRef(initialView);
   const onViewChangeRef = useRef(onViewChange);
   useEffect(() => {
     initialRef.current = { initialLatitude, initialLongitude };
     focusRef.current = focus;
+    pointsRef.current = points;
+    onPointClickRef.current = onPointClick;
     onClickRef.current = onClick;
     initialViewRef.current = initialView;
     onViewChangeRef.current = onViewChange;
   });
+
+  const handlePointClick = useCallback((id: string) => onPointClickRef.current?.(id), []);
 
   useEffect(() => {
     const node = containerRef.current;
@@ -137,7 +185,17 @@ export default function MapCanvas({
       });
       instance.addControl(new maplibregl.NavigationControl());
       mapRef.current = instance;
+      markerCtorRef.current = maplibregl.Marker;
+      pointMarkersRef.current = applyPoints(
+        instance,
+        maplibregl.Marker,
+        pointMarkersRef.current,
+        pointsRef.current ?? [],
+        handlePointClick,
+      );
       const focusMarker = new maplibregl.Marker();
+      // Stays visible above the point marker at the same position.
+      focusMarker.getElement().style.zIndex = '1';
       focusMarkerRef.current = focusMarker;
       applyFocus(instance, focusMarker, focusRef.current, false);
       instance.on('click', (e) => {
@@ -166,15 +224,33 @@ export default function MapCanvas({
 
     return () => {
       cancelled = true;
+      pointMarkersRef.current = applyPoints(
+        undefined,
+        undefined,
+        pointMarkersRef.current,
+        [],
+        handlePointClick,
+      );
       instance?.remove();
       mapRef.current = undefined;
       focusMarkerRef.current = undefined;
+      markerCtorRef.current = undefined;
     };
-  }, [api, mapUuid, version]);
+  }, [api, mapUuid, version, handlePointClick]);
 
   useEffect(() => {
     applyFocus(mapRef.current, focusMarkerRef.current, focus, true);
   }, [focus]);
+
+  useEffect(() => {
+    pointMarkersRef.current = applyPoints(
+      mapRef.current,
+      markerCtorRef.current,
+      pointMarkersRef.current,
+      points ?? [],
+      handlePointClick,
+    );
+  }, [points, handlePointClick]);
 
   return (
     <>

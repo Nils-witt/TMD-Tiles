@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
   Checkbox,
@@ -12,6 +12,7 @@ import {
   MenuItem,
   Paper,
   TextField,
+  Tooltip,
 } from '@mui/material';
 import type { GeoObject } from '../../../api/types';
 import './GeoObjectsSidebar.scss';
@@ -19,6 +20,8 @@ import AddLocationAltIcon from '@mui/icons-material/AddLocationAlt';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
+import VisibilityIcon from '@mui/icons-material/Visibility';
+import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import { useMap } from '../useMap.ts';
 import GeoObjectDialog from '../GeoObjectDialog.tsx';
 import GeoObjectsAddressDialog from '../GeoObjectsAddressDialog.tsx';
@@ -39,8 +42,11 @@ export default function GeoObjectsSidebar() {
     geoObjectFilter,
     setGeoObjectFilter,
     filteredGeoObjects,
-    selectedGeoObject,
-    setSelectedGeoObject,
+    showGeoObjectsOnMap,
+    setShowGeoObjectsOnMap,
+    selectedGeoObjects,
+    setSelectedGeoObjects,
+    toggleSelectedGeoObject,
     saveGeoObject,
     deleteGeoObjects,
     patchGeoObjects,
@@ -51,37 +57,36 @@ export default function GeoObjectsSidebar() {
   const confirm = useConfirm();
 
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [editingObject, setEditingObject] = useState<Partial<GeoObject> | null>(null);
   const [addressDialogOpen, setAddressDialogOpen] = useState(false);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
 
+  // A marker click selects an object that may be scrolled out of the list.
+  const selectedSet = useMemo(() => new Set(selectedGeoObjects), [selectedGeoObjects]);
+  const focusedId = selectedGeoObjects[selectedGeoObjects.length - 1];
+  const focusedItemRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    focusedItemRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [focusedId]);
+
   // Checked ids of objects that still exist, so a reload or version switch
   // never leaves stale ids behind. Filtering keeps the check: it's hidden, not dropped.
   const checkedObjects = useMemo(
-    () => geoObjects.filter((o) => checked.has(o.uuid)),
-    [geoObjects, checked],
+    () => geoObjects.filter((o) => selectedSet.has(o.uuid)),
+    [geoObjects, selectedSet],
   );
-  const checkedVisible = filteredGeoObjects.filter((o) => checked.has(o.uuid)).length;
-  const allVisibleChecked = filteredGeoObjects.length > 0 && checkedVisible === filteredGeoObjects.length;
+  const checkedVisible = filteredGeoObjects.filter((o) => selectedSet.has(o.uuid)).length;
+  const allVisibleChecked =
+    filteredGeoObjects.length > 0 && checkedVisible === filteredGeoObjects.length;
 
-  const toggleChecked = (uuid: string) =>
-    setChecked((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(uuid)) next.add(uuid);
-      return next;
-    });
-
-  const toggleAllVisible = () =>
-    setChecked((prev) => {
-      const next = new Set(prev);
-      for (const o of filteredGeoObjects) {
-        if (allVisibleChecked) next.delete(o.uuid);
-        else next.add(o.uuid);
-      }
-      return next;
-    });
+  const toggleAllVisible = () => {
+    if (allVisibleChecked) {
+      setSelectedGeoObjects([]);
+    } else {
+      setSelectedGeoObjects(filteredGeoObjects.map((o) => o.uuid));
+    }
+  };
 
   // The ticked objects, or everything in this version when none are ticked.
   const exportObjects = checkedObjects.length > 0 ? checkedObjects : geoObjects;
@@ -143,6 +148,21 @@ export default function GeoObjectsSidebar() {
             >
               New
             </Button>
+            <Tooltip
+              title={
+                showGeoObjectsOnMap ? 'Hide geo objects on map' : 'Show all geo objects on map'
+              }
+            >
+              <IconButton
+                size="small"
+                aria-label="Show all geo objects on map"
+                aria-pressed={showGeoObjectsOnMap}
+                color={showGeoObjectsOnMap ? 'primary' : 'default'}
+                onClick={() => setShowGeoObjectsOnMap(!showGeoObjectsOnMap)}
+              >
+                {showGeoObjectsOnMap ? <VisibilityIcon /> : <VisibilityOffIcon />}
+              </IconButton>
+            </Tooltip>
             <IconButton
               size="small"
               aria-label="More actions"
@@ -183,7 +203,7 @@ export default function GeoObjectsSidebar() {
           </span>
           {checkedObjects.length > 0 && (
             <>
-              <Button size="small" onClick={() => setChecked(new Set())}>
+              <Button size="small" onClick={() => setSelectedGeoObjects([])}>
                 Clear
               </Button>
               <Button
@@ -233,18 +253,23 @@ export default function GeoObjectsSidebar() {
             >
               <ListItemButton
                 className="geo-objects-sidebar__item"
-                selected={o.uuid === selectedGeoObject}
-                onClick={() => setSelectedGeoObject(o.uuid)}
+                selected={selectedSet.has(o.uuid)}
+                ref={o.uuid === focusedId ? focusedItemRef : undefined}
+                onClick={(e) => {
+                  // Ctrl/Cmd-click builds up a multi-selection, a plain click replaces it.
+                  if (e.ctrlKey || e.metaKey) toggleSelectedGeoObject(o.uuid);
+                  else setSelectedGeoObjects([o.uuid]);
+                }}
               >
                 <ListItemIcon className="geo-objects-sidebar__check">
                   <Checkbox
                     size="small"
                     edge="start"
-                    checked={checked.has(o.uuid)}
+                    checked={selectedSet.has(o.uuid)}
                     tabIndex={-1}
                     disableRipple
                     onClick={(e) => e.stopPropagation()}
-                    onChange={() => toggleChecked(o.uuid)}
+                    onChange={() => toggleSelectedGeoObject(o.uuid)}
                     slotProps={{ input: { 'aria-label': `Select ${o.name}` } }}
                   />
                 </ListItemIcon>

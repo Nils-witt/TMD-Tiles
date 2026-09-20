@@ -18,6 +18,7 @@ import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import { useMap } from '../useMap.ts';
 import GeoObjectDialog from '../GeoObjectDialog.tsx';
+import GeoObjectsAddressDialog from '../GeoObjectsAddressDialog.tsx';
 import ErrorBanner from '../../../components/ErrorBanner.tsx';
 import { useConfirm } from '../../../components/confirm/useConfirm.ts';
 
@@ -28,14 +29,21 @@ function addressLine(o: GeoObject): string {
 }
 
 export default function GeoObjectsSidebar() {
-  const { geoObjects, selectedGeoObject, setSelectedGeoObject, saveGeoObject, deleteGeoObjects } =
-    useMap();
+  const {
+    geoObjects,
+    selectedGeoObject,
+    setSelectedGeoObject,
+    saveGeoObject,
+    deleteGeoObjects,
+    patchGeoObjects,
+  } = useMap();
   const confirm = useConfirm();
 
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [editingObject, setEditingObject] = useState<Partial<GeoObject> | null>(null);
+  const [addressDialogOpen, setAddressDialogOpen] = useState(false);
 
   const filteredObjects = useMemo(() => {
     return geoObjects.filter((o) => {
@@ -132,6 +140,14 @@ export default function GeoObjectsSidebar() {
               </Button>
               <Button
                 size="small"
+                color="warning"
+                startIcon={<EditIcon />}
+                onClick={() => setAddressDialogOpen(true)}
+              >
+                Address
+              </Button>
+              <Button
+                size="small"
                 color="error"
                 startIcon={<DeleteIcon />}
                 onClick={() => void onDeleteObjects(checkedObjects)}
@@ -211,6 +227,17 @@ export default function GeoObjectsSidebar() {
           )}
         </List>
       </Paper>
+      <GeoObjectsAddressDialog
+        open={addressDialogOpen}
+        count={checkedObjects.length}
+        onClose={() => setAddressDialogOpen(false)}
+        onSubmit={(patch) =>
+          patchGeoObjects(
+            checkedObjects.map((o) => o.uuid),
+            patch,
+          )
+        }
+      />
       <GeoObjectDialog
         open={editingObject != null}
         onClose={() => setEditingObject(null)}

@@ -20,6 +20,9 @@ export interface MapData {
    * the list. Rejects with the API error (also on partial failure, after the
    * reload) so the caller can show it. */
   deleteGeoObjects: (geoObjectIds: string[]) => Promise<void>;
+  /** Applies `patch` on top of each geo object's current data, then reloads the
+   * list. Rejects like `deleteGeoObjects` on (partial) failure. */
+  patchGeoObjects: (geoObjectIds: string[], patch: Partial<GeoObject>) => Promise<void>;
   reloadVersions: () => void;
   /** Last load error for the versions or geo-object list, if any. */
   error: string | null;

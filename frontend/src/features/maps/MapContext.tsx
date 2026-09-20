@@ -105,33 +105,62 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
     [api, mapUuid, selectedVersionId, reloadGeoObjects],
   );
 
-  const deleteGeoObjects = useCallback(
-    async (geoObjectIds: string[]) => {
-      if (!mapUuid || !selectedVersionId) throw new Error('No map version selected');
-      const results = await Promise.allSettled(
-        geoObjectIds.map((id) => api.deleteGeoObject(mapUuid, selectedVersionId, id)),
-      );
-      setGeoSelection((sel) =>
-        sel &&
-        geoObjectIds.includes(sel.uuid) &&
-        results[geoObjectIds.indexOf(sel.uuid)].status === 'fulfilled'
-          ? null
-          : sel,
-      );
-      // Reload even after partial failure, so the list shows what is really left.
+  // Runs `op` for every id, reloads the list even after a partial failure so it
+  // shows what is really left, and reports the failures as one error.
+  // `onSettled` gets the ids whose `op` succeeded, before the reload.
+  const runBulk = useCallback(
+    async (
+      ids: string[],
+      op: (id: string) => Promise<unknown>,
+      failureLabel: string,
+      onSettled?: (succeededIds: string[]) => void,
+    ) => {
+      const results = await Promise.allSettled(ids.map(op));
+      onSettled?.(ids.filter((_, i) => results[i].status === 'fulfilled'));
       await reloadGeoObjects();
       const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
       if (failed.length > 0) {
         const reason = failed[0].reason;
         const detail = reason instanceof Error ? reason.message : String(reason);
         throw new Error(
-          geoObjectIds.length === 1
+          ids.length === 1
             ? detail
-            : `${failed.length} of ${geoObjectIds.length} deletions failed: ${detail}`,
+            : `${failed.length} of ${ids.length} ${failureLabel} failed: ${detail}`,
         );
       }
     },
-    [api, mapUuid, selectedVersionId, reloadGeoObjects],
+    [reloadGeoObjects],
+  );
+
+  const deleteGeoObjects = useCallback(
+    async (geoObjectIds: string[]) => {
+      if (!mapUuid || !selectedVersionId) throw new Error('No map version selected');
+      await runBulk(
+        geoObjectIds,
+        (id) => api.deleteGeoObject(mapUuid, selectedVersionId, id),
+        'deletions',
+        (deleted) => setGeoSelection((sel) => (sel && deleted.includes(sel.uuid) ? null : sel)),
+      );
+    },
+    [api, mapUuid, selectedVersionId, runBulk],
+  );
+
+  const patchGeoObjects = useCallback(
+    async (geoObjectIds: string[], patch: Partial<GeoObject>) => {
+      if (!mapUuid || !selectedVersionId) throw new Error('No map version selected');
+      // The API replaces the whole object, so merge the patch into what is there.
+      const byId = new Map(geoObjects.map((o) => [o.uuid, o]));
+      await runBulk(
+        geoObjectIds,
+        (id) => {
+          const current = byId.get(id);
+          if (!current) return Promise.reject(new Error('Geo object no longer exists'));
+          return api.updateGeoObject(mapUuid, selectedVersionId, id, { ...current, ...patch });
+        },
+        'updates',
+      );
+    },
+    [api, mapUuid, selectedVersionId, geoObjects, runBulk],
   );
 
   const error = versionsError ?? geoObjectsError;
@@ -149,6 +178,7 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
       setSelectedGeoObject,
       saveGeoObject,
       deleteGeoObjects,
+      patchGeoObjects,
       reloadVersions,
       error,
     }),
@@ -164,6 +194,7 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
       setSelectedGeoObject,
       saveGeoObject,
       deleteGeoObjects,
+      patchGeoObjects,
       reloadVersions,
       error,
     ],

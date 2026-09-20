@@ -21,3 +21,25 @@
   min-height: 0;
   overflow-y: auto;
 }
+
+// Room for the edit and delete buttons overlaid on the right.
+.geo-objects-sidebar__item.MuiListItemButton-root {
+  padding-right: 96px;
+}
+
+.geo-objects-sidebar__selection {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--mui-palette-divider);
+}
+
+.geo-objects-sidebar__selection-label {
+  flex: 1;
+  font-size: 0.875rem;
+}
+
+.geo-objects-sidebar__check.MuiListItemIcon-root {
+  min-width: 36px;
+}

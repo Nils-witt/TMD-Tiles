@@ -105,6 +105,35 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
     [api, mapUuid, selectedVersionId, reloadGeoObjects],
   );
 
+  const deleteGeoObjects = useCallback(
+    async (geoObjectIds: string[]) => {
+      if (!mapUuid || !selectedVersionId) throw new Error('No map version selected');
+      const results = await Promise.allSettled(
+        geoObjectIds.map((id) => api.deleteGeoObject(mapUuid, selectedVersionId, id)),
+      );
+      setGeoSelection((sel) =>
+        sel &&
+        geoObjectIds.includes(sel.uuid) &&
+        results[geoObjectIds.indexOf(sel.uuid)].status === 'fulfilled'
+          ? null
+          : sel,
+      );
+      // Reload even after partial failure, so the list shows what is really left.
+      await reloadGeoObjects();
+      const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+      if (failed.length > 0) {
+        const reason = failed[0].reason;
+        const detail = reason instanceof Error ? reason.message : String(reason);
+        throw new Error(
+          geoObjectIds.length === 1
+            ? detail
+            : `${failed.length} of ${geoObjectIds.length} deletions failed: ${detail}`,
+        );
+      }
+    },
+    [api, mapUuid, selectedVersionId, reloadGeoObjects],
+  );
+
   const error = versionsError ?? geoObjectsError;
 
   const value = useMemo<MapData>(
@@ -119,6 +148,7 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
       selectedGeoObject,
       setSelectedGeoObject,
       saveGeoObject,
+      deleteGeoObjects,
       reloadVersions,
       error,
     }),
@@ -133,6 +163,7 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
       selectedGeoObject,
       setSelectedGeoObject,
       saveGeoObject,
+      deleteGeoObjects,
       reloadVersions,
       error,
     ],

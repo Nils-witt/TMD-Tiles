@@ -16,6 +16,10 @@ export interface MapData {
   /** Creates (no `uuid`) or updates a geo object, then reloads the list.
    * Rejects with the API error so the caller can show it. */
   saveGeoObject: (geoObject: Partial<GeoObject>) => Promise<void>;
+  /** Deletes geo objects, clears the map selection if it was deleted and reloads
+   * the list. Rejects with the API error (also on partial failure, after the
+   * reload) so the caller can show it. */
+  deleteGeoObjects: (geoObjectIds: string[]) => Promise<void>;
   reloadVersions: () => void;
   /** Last load error for the versions or geo-object list, if any. */
   error: string | null;

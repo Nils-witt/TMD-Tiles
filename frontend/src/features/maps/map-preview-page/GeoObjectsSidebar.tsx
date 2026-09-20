@@ -36,6 +36,9 @@ function addressLine(o: GeoObject): string {
 export default function GeoObjectsSidebar() {
   const {
     geoObjects,
+    geoObjectFilter,
+    setGeoObjectFilter,
+    filteredGeoObjects,
     selectedGeoObject,
     setSelectedGeoObject,
     saveGeoObject,
@@ -48,18 +51,11 @@ export default function GeoObjectsSidebar() {
   const confirm = useConfirm();
 
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [searchTerm, setSearchTerm] = useState('');
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [editingObject, setEditingObject] = useState<Partial<GeoObject> | null>(null);
   const [addressDialogOpen, setAddressDialogOpen] = useState(false);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
-
-  const filteredObjects = useMemo(() => {
-    return geoObjects.filter((o) => {
-      return o.name.toLowerCase().includes(searchTerm.toLowerCase());
-    });
-  }, [geoObjects, searchTerm]);
 
   // Checked ids of objects that still exist, so a reload or version switch
   // never leaves stale ids behind. Filtering keeps the check: it's hidden, not dropped.
@@ -67,8 +63,8 @@ export default function GeoObjectsSidebar() {
     () => geoObjects.filter((o) => checked.has(o.uuid)),
     [geoObjects, checked],
   );
-  const checkedVisible = filteredObjects.filter((o) => checked.has(o.uuid)).length;
-  const allVisibleChecked = filteredObjects.length > 0 && checkedVisible === filteredObjects.length;
+  const checkedVisible = filteredGeoObjects.filter((o) => checked.has(o.uuid)).length;
+  const allVisibleChecked = filteredGeoObjects.length > 0 && checkedVisible === filteredGeoObjects.length;
 
   const toggleChecked = (uuid: string) =>
     setChecked((prev) => {
@@ -80,7 +76,7 @@ export default function GeoObjectsSidebar() {
   const toggleAllVisible = () =>
     setChecked((prev) => {
       const next = new Set(prev);
-      for (const o of filteredObjects) {
+      for (const o of filteredGeoObjects) {
         if (allVisibleChecked) next.delete(o.uuid);
         else next.add(o.uuid);
       }
@@ -134,8 +130,8 @@ export default function GeoObjectsSidebar() {
         <div className="geo-objects-sidebar__header">
           <TextField
             label="Search"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            value={geoObjectFilter}
+            onChange={(e) => setGeoObjectFilter(e.target.value)}
             size={'small'}
           />
           <div className="geo-objects-sidebar__header-actions">
@@ -178,7 +174,7 @@ export default function GeoObjectsSidebar() {
             edge="start"
             checked={allVisibleChecked}
             indeterminate={checkedVisible > 0 && !allVisibleChecked}
-            disabled={filteredObjects.length === 0}
+            disabled={filteredGeoObjects.length === 0}
             onChange={toggleAllVisible}
             slotProps={{ input: { 'aria-label': 'Select all shown geo objects' } }}
           />
@@ -211,7 +207,7 @@ export default function GeoObjectsSidebar() {
         </div>
         <ErrorBanner message={deleteError} />
         <List dense disablePadding className="geo-objects-sidebar__list">
-          {filteredObjects.map((o) => (
+          {filteredGeoObjects.map((o) => (
             <ListItem
               key={o.uuid}
               divider
@@ -269,7 +265,7 @@ export default function GeoObjectsSidebar() {
               </ListItemButton>
             </ListItem>
           ))}
-          {filteredObjects.length === 0 && (
+          {filteredGeoObjects.length === 0 && (
             <ListItem>
               <ListItemText
                 secondary="No geo objects for this version or filter"

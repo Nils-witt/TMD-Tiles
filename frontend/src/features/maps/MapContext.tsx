@@ -83,6 +83,12 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
     NO_GEO_OBJECTS,
   );
 
+  const [geoObjectFilter, setGeoObjectFilter] = useState('');
+  const filteredGeoObjects = useMemo(() => {
+    const term = geoObjectFilter.toLowerCase();
+    return geoObjects.filter((o) => o.name.toLowerCase().includes(term));
+  }, [geoObjects, geoObjectFilter]);
+
   const geoKey = mapUuid && selectedVersionId ? `${mapUuid}/${selectedVersionId}` : null;
   const [geoSelection, setGeoSelection] = useState<{ key: string; uuid: string } | null>(null);
   const selectedGeoObject = geoSelection?.key === geoKey ? geoSelection.uuid : null;
@@ -191,6 +197,9 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
       selectedVersion,
       setSelectedVersion,
       geoObjects,
+      geoObjectFilter,
+      setGeoObjectFilter,
+      filteredGeoObjects,
       selectedGeoObject,
       setSelectedGeoObject,
       saveGeoObject,
@@ -208,6 +217,8 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
       selectedVersion,
       setSelectedVersion,
       geoObjects,
+      geoObjectFilter,
+      filteredGeoObjects,
       selectedGeoObject,
       setSelectedGeoObject,
       saveGeoObject,

@@ -12,6 +12,11 @@ export interface MapData {
   selectedVersion: MapVersion | null;
   setSelectedVersion: (version: MapVersion | null) => void;
   geoObjects: GeoObject[];
+  /** Text the geo-object list is filtered by (matched against the name). */
+  geoObjectFilter: string;
+  setGeoObjectFilter: (filter: string) => void;
+  /** `geoObjects` narrowed down by `geoObjectFilter`. */
+  filteredGeoObjects: GeoObject[];
   selectedGeoObject: string | null;
   setSelectedGeoObject: (geoObjectId: string | null) => void;
   /** Creates (no `uuid`) or updates a geo object, then reloads the list.

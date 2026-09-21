@@ -6,48 +6,69 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TableSortLabel,
   Typography,
 } from '@mui/material';
-import ErrorBanner from '../../components/ErrorBanner';
-import { useGroups } from '../../hooks/useGroups';
+import type { Group } from '../../api/types';
+import type { SortDirection } from '../../lib/sort';
 import GroupRow from './GroupRow';
+import type { GroupSortKey } from './groupSort';
 import './GroupsListCard.scss';
 
-export default function GroupsListCard({ error }: { error: string | null }) {
-  const { groups, reloadGroups } = useGroups();
+export default function GroupsListCard({
+  groups,
+  totalCount,
+  sortKey,
+  sortDirection,
+  onSort,
+  onEdit,
+  onDelete,
+}: {
+  groups: Group[];
+  /** Groups before filtering, to tell "none yet" from "none match". */
+  totalCount: number;
+  sortKey: GroupSortKey;
+  sortDirection: SortDirection;
+  onSort: (key: GroupSortKey) => void;
+  onEdit: (g: Group) => void;
+  onDelete: (g: Group) => void;
+}) {
+  const sortCell = (key: GroupSortKey, label: string) => (
+    <TableCell sortDirection={sortKey === key ? sortDirection : false}>
+      <TableSortLabel
+        active={sortKey === key}
+        direction={sortKey === key ? sortDirection : 'asc'}
+        onClick={() => onSort(key)}
+      >
+        {label}
+      </TableSortLabel>
+    </TableCell>
+  );
 
   return (
     <Paper className="groups-list-card">
-      <ErrorBanner message={error} />
       <TableContainer>
         <Table size="small">
           <TableHead>
             <TableRow>
-              <TableCell>Name</TableCell>
-              <TableCell align="center">Create</TableCell>
-              <TableCell align="center">Edit</TableCell>
-              <TableCell align="center">Delete</TableCell>
-              <TableCell align="center">Geo edit</TableCell>
-              <TableCell align="center">Geo delete</TableCell>
-              <TableCell align="center">View all</TableCell>
-              <TableCell align="center">All versions</TableCell>
-              <TableCell align="center">Admin</TableCell>
+              {sortCell('name', 'Name')}
+              <TableCell>Permissions</TableCell>
               <TableCell>LDAP group DN</TableCell>
               <TableCell>OIDC groups claim value</TableCell>
-              <TableCell>Created</TableCell>
+              {sortCell('createdAt', 'Created')}
               <TableCell>Actions</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {groups.map((g) => (
-              <GroupRow key={g.id} g={g} onReload={reloadGroups} />
+              <GroupRow key={g.id} g={g} onEdit={() => onEdit(g)} onDelete={() => onDelete(g)} />
             ))}
           </TableBody>
         </Table>
       </TableContainer>
       {groups.length === 0 && (
         <Typography variant="body2" color="text.secondary" className="groups-list-card__empty">
-          No groups yet.
+          {totalCount === 0 ? 'No groups yet.' : 'No groups match your search.'}
         </Typography>
       )}
       <Typography variant="body2" color="text.secondary" className="groups-list-card__note">

@@ -1,7 +1,7 @@
 import type { GeoObject } from '../../api/types';
+import { naturalCollator as collator, type SortDirection } from '../../lib/sort';
 
 export type GeoObjectSortKey = 'name' | 'street' | 'createdAt' | 'updatedAt';
-export type SortDirection = 'asc' | 'desc';
 
 export const GEO_OBJECT_SORT_OPTIONS: { key: GeoObjectSortKey; label: string }[] = [
   { key: 'name', label: 'Name' },
@@ -9,9 +9,6 @@ export const GEO_OBJECT_SORT_OPTIONS: { key: GeoObjectSortKey; label: string }[]
   { key: 'createdAt', label: 'Created' },
   { key: 'updatedAt', label: 'Updated' },
 ];
-
-// Case-insensitive, and "Object 2" sorts before "Object 10".
-const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 function timestamp(value: string | undefined): number {
   return value ? Date.parse(value) : NaN;

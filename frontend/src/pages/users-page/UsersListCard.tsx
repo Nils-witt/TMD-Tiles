@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import {
   Paper,
   Table,
@@ -7,57 +6,78 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TableSortLabel,
 } from '@mui/material';
-import { useAuth } from '../../hooks/useAuth';
-import ErrorBanner from '../../components/ErrorBanner';
-import { useUsers } from '../../hooks/useUsers';
-import ApiKeysModal from '../../features/users/api-keys-modal/ApiKeysModal';
+import type { User } from '../../api/types';
+import type { SortDirection } from '../../lib/sort';
 import UserRow from './UserRow';
+import type { UserSortKey } from './userSort';
 import './UsersListCard.scss';
 
-export default function UsersListCard({ error }: { error: string | null }) {
-  const { users, reloadUsers } = useUsers();
-  const { username: currentUsername } = useAuth();
-  const [apiKeysUser, setApiKeysUser] = useState<string | null>(null);
+export default function UsersListCard({
+  users,
+  currentUsername,
+  sortKey,
+  sortDirection,
+  onSort,
+  onEdit,
+  onOpenApiKeys,
+  onDelete,
+}: {
+  users: User[];
+  currentUsername: string | null;
+  sortKey: UserSortKey;
+  sortDirection: SortDirection;
+  onSort: (key: UserSortKey) => void;
+  onEdit: (u: User) => void;
+  onOpenApiKeys: (u: User) => void;
+  onDelete: (u: User) => void;
+}) {
+  const sortCell = (key: UserSortKey, label: string) => (
+    <TableCell sortDirection={sortKey === key ? sortDirection : false}>
+      <TableSortLabel
+        active={sortKey === key}
+        direction={sortKey === key ? sortDirection : 'asc'}
+        onClick={() => onSort(key)}
+      >
+        {label}
+      </TableSortLabel>
+    </TableCell>
+  );
 
   return (
-    <>
-      <Paper className="users-list-card">
-        <ErrorBanner message={error} />
-        <TableContainer>
-          <Table size="small">
-            <TableHead>
+    <Paper className="users-list-card">
+      <TableContainer>
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              {sortCell('username', 'Username')}
+              <TableCell>Permissions</TableCell>
+              {sortCell('createdAt', 'Created')}
+              <TableCell>Actions</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {users.map((u) => (
+              <UserRow
+                key={u.username}
+                u={u}
+                self={u.username === currentUsername}
+                onEdit={() => onEdit(u)}
+                onOpenApiKeys={() => onOpenApiKeys(u)}
+                onDelete={() => onDelete(u)}
+              />
+            ))}
+            {users.length === 0 && (
               <TableRow>
-                <TableCell>Username</TableCell>
-                <TableCell align="center">Create</TableCell>
-                <TableCell align="center">Edit</TableCell>
-                <TableCell align="center">Delete</TableCell>
-                <TableCell align="center">Geo edit</TableCell>
-                <TableCell align="center">Geo delete</TableCell>
-                <TableCell align="center">View all</TableCell>
-                <TableCell align="center">All versions</TableCell>
-                <TableCell align="center">Admin</TableCell>
-                <TableCell>New password</TableCell>
-                <TableCell>Created</TableCell>
-                <TableCell>Actions</TableCell>
+                <TableCell colSpan={4} align="center">
+                  No users found
+                </TableCell>
               </TableRow>
-            </TableHead>
-            <TableBody>
-              {users.map((u) => (
-                <UserRow
-                  key={u.username}
-                  u={u}
-                  self={u.username === currentUsername}
-                  onReload={reloadUsers}
-                  onOpenApiKeys={() => setApiKeysUser(u.username)}
-                />
-              ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
-      </Paper>
-
-      <ApiKeysModal username={apiKeysUser} onClose={() => setApiKeysUser(null)} />
-    </>
+            )}
+          </TableBody>
+        </Table>
+      </TableContainer>
+    </Paper>
   );
 }

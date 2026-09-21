@@ -1,15 +1,6 @@
-export interface UserPermState {
-  canCreate: boolean;
-  canEdit: boolean;
-  canDelete: boolean;
-  canEditGeoObjects: boolean;
-  canDeleteGeoObjects: boolean;
-  canViewAll: boolean;
-  canViewAllVersions: boolean;
-  isAdmin: boolean;
-}
+import type { AccountPermissions } from '../../api/types';
 
-export const defaultCreatePerms: UserPermState = {
+export const defaultCreatePerms: AccountPermissions = {
   canCreate: true,
   canEdit: true,
   canDelete: true,

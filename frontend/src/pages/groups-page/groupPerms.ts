@@ -1,15 +1,6 @@
-export interface GroupPermState {
-  canCreate: boolean;
-  canEdit: boolean;
-  canDelete: boolean;
-  canEditGeoObjects: boolean;
-  canDeleteGeoObjects: boolean;
-  canViewAll: boolean;
-  canViewAllVersions: boolean;
-  isAdmin: boolean;
-}
+import type { AccountPermissions } from '../../api/types';
 
-export const defaultPerms: GroupPermState = {
+export const defaultPerms: AccountPermissions = {
   canCreate: false,
   canEdit: false,
   canDelete: false,

@@ -33,8 +33,8 @@ import {
   GEO_OBJECT_SORT_OPTIONS,
   sortGeoObjects,
   type GeoObjectSortKey,
-  type SortDirection,
 } from '../../features/maps/geoObjectSort.ts';
+import type { SortDirection } from '../../lib/sort.ts';
 import ErrorBanner from '../../components/ErrorBanner.tsx';
 import { useConfirm } from '../../hooks/useConfirm.ts';
 

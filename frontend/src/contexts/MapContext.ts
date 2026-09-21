@@ -58,18 +58,23 @@ export interface MapData {
   /** The GeoJSON of every visible layer that has loaded, ready for the map. */
   layerData: MapLayerData[];
   /** Creates the layer or replaces its GeoJSON (`geoJson` is the document as text)
-   * and shows it on the map in `color`. Rejects with the API error so the caller
+   * and shows it on the map. `color` is the layer's new color; without it a
+   * replaced layer keeps its color. Rejects with the API error so the caller
    * can show it. */
-  saveLayer: (name: string, geoJson: string, color: string) => Promise<void>;
+  saveLayer: (name: string, geoJson: string, color?: string) => Promise<void>;
   /** Deletes the layer. Rejects with the API error so the caller can show it. */
   deleteLayer: (name: string) => Promise<void>;
-  /** The layer being drawn on the map, and how to draw it. Drawn shapes only
-   * exist in the browser until `saveLayerDraft` saves them as a layer. */
+  /** The layer being drawn or edited on the map, and how to change it. Changes
+   * only exist in the browser until `saveLayerDraft` saves them. */
   layerDraft: LayerDraftControls;
+  /** Loads the layer's current GeoJSON into `layerDraft` for editing. Rejects
+   * with the API error so the caller can show it. */
+  editLayer: (name: string) => Promise<void>;
   /** Saves the drawing (a shape in progress is completed first) as the layer
-   * `name` in `color`, shows it on the map and ends the drawing. Rejects with the API
-   * error, keeping the drawing, so the caller can show it. */
-  saveLayerDraft: (name: string, color: string) => Promise<void>;
+   * `name`, shows it on the map and ends the drawing. `color` is the layer's
+   * new color; without it an existing layer keeps its color. Rejects with the
+   * API error, keeping the drawing, so the caller can show it. */
+  saveLayerDraft: (name: string, color?: string) => Promise<void>;
   reloadVersions: () => void;
   /** Last load error for the versions, geo-object or layer lists, or a visible layer's data, if any. */
   error: string | null;

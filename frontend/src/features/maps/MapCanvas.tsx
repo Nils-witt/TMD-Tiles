@@ -16,6 +16,13 @@ export interface MapPoint extends MapFocus {
   id: string;
 }
 
+/** A handle the user can drag, for editing a shape: a `vertex` moves, a
+ * `midpoint` (between two vertices) adds a vertex where it is dropped. */
+export interface MapHandle extends MapFocus {
+  id: string;
+  kind: 'vertex' | 'midpoint';
+}
+
 export interface MapView extends MapFocus {
   zoom: number;
 }
@@ -108,6 +115,63 @@ function applyLayers(
   }
 }
 
+/** Replaces `markers` with one draggable marker per handle and returns the new
+ * ones. `onMove` gets the id of a handle and the position it is dropped at;
+ * `onRemove` the id of a vertex handle that was right-clicked. */
+function applyHandles(
+  instance: MapLibreMap | undefined,
+  MarkerCtor: typeof Marker | undefined,
+  markers: readonly Marker[],
+  handles: readonly MapHandle[],
+  onMove: (id: string, latitude: number, longitude: number) => void,
+  onRemove: (id: string) => void,
+): Marker[] {
+  for (const m of markers) m.remove();
+  if (!instance || !MarkerCtor) return [];
+  return handles.map((h) => {
+    const element = document.createElement('div');
+    element.className = `map-handle map-handle--${h.kind}`;
+    const marker = new MarkerCtor({ element, draggable: true })
+      .setLngLat([h.longitude, h.latitude])
+      .addTo(instance);
+    marker.on('dragend', () => {
+      const { lat, lng } = marker.getLngLat();
+      onMove(h.id, lat, lng);
+    });
+    // Not a click on the map itself, which would pick a shape.
+    element.addEventListener('click', (e) => e.stopPropagation());
+    if (h.kind === 'vertex') {
+      element.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onRemove(h.id);
+      });
+    }
+    return marker;
+  });
+}
+
+/** The index (see `draftPreview`) of the draft shape at `point`, if any. */
+function pickDraftShape(instance: MapLibreMap, point: { x: number; y: number }): number | null {
+  const layers = [
+    layerCircleId(DRAFT_LAYER_NAME),
+    layerLineId(DRAFT_LAYER_NAME),
+    layerFillId(DRAFT_LAYER_NAME),
+  ].filter((id) => instance.getLayer(id));
+  if (layers.length === 0) return null;
+  // A few pixels around the click, so thin lines and points can be hit.
+  const reach = 5;
+  const hits = instance.queryRenderedFeatures(
+    [
+      [point.x - reach, point.y - reach],
+      [point.x + reach, point.y + reach],
+    ],
+    { layers },
+  );
+  const index = hits.find((f) => typeof f.properties?.index === 'number')?.properties.index;
+  return typeof index === 'number' ? index : null;
+}
+
 /** Lets the user draw on the map: the cursor becomes a crosshair, and a
  * double click no longer zooms since it finishes a shape. */
 function applyDrawing(instance: MapLibreMap, drawing: boolean) {
@@ -175,9 +239,16 @@ function applyFocus(
  *
  * `layers` are GeoJSON documents drawn over the tiles, below the markers.
  *
- * `draft` is a GeoJSON document being drawn, shown over the layers. While
- * `drawing`, the map shows a crosshair and a double click calls `onDoubleClick`
- * instead of zooming; the position of every click is reported by `onClick`.
+ * `draft` is a GeoJSON document being drawn, shown over the layers in
+ * `draftColor`. While `drawing`, the map shows a crosshair and a double click
+ * calls `onDoubleClick` instead of zooming; the position of every click is
+ * reported by `onClick`. When `onDraftShapeClick` is given, a click reports
+ * the shape of the draft it hit (the `index` property of its features), or
+ * null when it hit none.
+ *
+ * `handles` are markers to drag, shown above the points; `onHandleMove` gets
+ * a handle's id and where it was dropped, `onHandleRemove` the id of a
+ * vertex handle that was right-clicked.
  *
  * `initialView` overrides the default view (the map's bounds) when the map is
  * created; `onViewChange` reports the view whenever the user stops moving it. */
@@ -190,10 +261,15 @@ export default function MapCanvas({
   points,
   layers,
   draft,
+  draftColor,
   drawing,
+  handles,
   onPointClick,
   onClick,
   onDoubleClick,
+  onDraftShapeClick,
+  onHandleMove,
+  onHandleRemove,
   initialView,
   onViewChange,
 }: {
@@ -205,10 +281,15 @@ export default function MapCanvas({
   points?: readonly MapPoint[];
   layers?: readonly MapLayerData[];
   draft?: GeoJSON;
+  draftColor?: string;
   drawing?: boolean;
+  handles?: readonly MapHandle[];
   onPointClick?: (id: string) => void;
   onClick?: (latitude: number, longitude: number) => void;
   onDoubleClick?: () => void;
+  onDraftShapeClick?: (index: number | null) => void;
+  onHandleMove?: (id: string, latitude: number, longitude: number) => void;
+  onHandleRemove?: (id: string) => void;
   initialView?: MapView;
   onViewChange?: (view: MapView) => void;
 }) {
@@ -224,9 +305,12 @@ export default function MapCanvas({
   const shownLayers = useMemo<readonly MapLayerData[] | undefined>(
     () =>
       draft
-        ? [...(layers ?? []), { name: DRAFT_LAYER_NAME, data: draft, color: DRAFT_COLOR }]
+        ? [
+            ...(layers ?? []),
+            { name: DRAFT_LAYER_NAME, data: draft, color: draftColor ?? DRAFT_COLOR },
+          ]
         : layers,
-    [layers, draft],
+    [layers, draft, draftColor],
   );
   const shownLayersRef = useRef(shownLayers);
   const drawingRef = useRef(drawing);
@@ -241,6 +325,11 @@ export default function MapCanvas({
   const pointMarkersRef = useRef<Marker[]>([]);
   const onClickRef = useRef(onClick);
   const onDoubleClickRef = useRef(onDoubleClick);
+  const onDraftShapeClickRef = useRef(onDraftShapeClick);
+  const onHandleMoveRef = useRef(onHandleMove);
+  const onHandleRemoveRef = useRef(onHandleRemove);
+  const handlesRef = useRef(handles);
+  const handleMarkersRef = useRef<Marker[]>([]);
   const initialViewRef = useRef(initialView);
   const onViewChangeRef = useRef(onViewChange);
   useEffect(() => {
@@ -252,11 +341,21 @@ export default function MapCanvas({
     onPointClickRef.current = onPointClick;
     onClickRef.current = onClick;
     onDoubleClickRef.current = onDoubleClick;
+    onDraftShapeClickRef.current = onDraftShapeClick;
+    onHandleMoveRef.current = onHandleMove;
+    onHandleRemoveRef.current = onHandleRemove;
+    handlesRef.current = handles;
     initialViewRef.current = initialView;
     onViewChangeRef.current = onViewChange;
   });
 
   const handlePointClick = useCallback((id: string) => onPointClickRef.current?.(id), []);
+  const handleMove = useCallback(
+    (id: string, latitude: number, longitude: number) =>
+      onHandleMoveRef.current?.(id, latitude, longitude),
+    [],
+  );
+  const handleRemove = useCallback((id: string) => onHandleRemoveRef.current?.(id), []);
 
   useEffect(() => {
     const node = containerRef.current;
@@ -333,6 +432,14 @@ export default function MapCanvas({
         pointsRef.current ?? [],
         handlePointClick,
       );
+      handleMarkersRef.current = applyHandles(
+        instance,
+        maplibregl.Marker,
+        handleMarkersRef.current,
+        handlesRef.current ?? [],
+        handleMove,
+        handleRemove,
+      );
       const focusMarker = new maplibregl.Marker();
       // Stays visible above the point marker at the same position.
       focusMarker.getElement().style.zIndex = '1';
@@ -340,6 +447,9 @@ export default function MapCanvas({
       applyFocus(instance, focusMarker, focusRef.current, false);
       instance.on('click', (e) => {
         if (onClickRef.current) onClickRef.current(e.lngLat.lat, e.lngLat.lng);
+        if (instance && onDraftShapeClickRef.current) {
+          onDraftShapeClickRef.current(pickDraftShape(instance, e.point));
+        }
       });
       instance.on('dblclick', () => onDoubleClickRef.current?.());
       instance.on('moveend', () => {
@@ -372,6 +482,14 @@ export default function MapCanvas({
         [],
         handlePointClick,
       );
+      handleMarkersRef.current = applyHandles(
+        undefined,
+        undefined,
+        handleMarkersRef.current,
+        [],
+        handleMove,
+        handleRemove,
+      );
       instance?.remove();
       styleReadyRef.current = false;
       appliedLayersRef.current = new Map();
@@ -379,7 +497,7 @@ export default function MapCanvas({
       focusMarkerRef.current = undefined;
       markerCtorRef.current = undefined;
     };
-  }, [api, mapUuid, version, handlePointClick]);
+  }, [api, mapUuid, version, handlePointClick, handleMove, handleRemove]);
 
   useEffect(() => {
     applyFocus(mapRef.current, focusMarkerRef.current, focus, true);
@@ -394,6 +512,17 @@ export default function MapCanvas({
       handlePointClick,
     );
   }, [points, handlePointClick]);
+
+  useEffect(() => {
+    handleMarkersRef.current = applyHandles(
+      mapRef.current,
+      markerCtorRef.current,
+      handleMarkersRef.current,
+      handles ?? [],
+      handleMove,
+      handleRemove,
+    );
+  }, [handles, handleMove, handleRemove]);
 
   useEffect(() => {
     const instance = mapRef.current;

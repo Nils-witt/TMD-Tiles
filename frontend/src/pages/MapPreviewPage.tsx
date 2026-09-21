@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
 import { Box, Paper } from '@mui/material';
 import MapCanvas from '../features/maps/MapCanvas';
-import { draftPreview } from '../features/maps/layerDraft';
+import { draftHandles, draftPreview } from '../features/maps/layerDraft';
+import type { MapHandle } from '../features/maps/MapCanvas';
 import { loadMapView, saveMapView } from '../features/maps/mapViewStorage';
 import './MapPreviewPage.scss';
 
@@ -9,6 +10,8 @@ import PageNotice from '../components/PageNotice.tsx';
 import RouteFallback from '../components/RouteFallback.tsx';
 import { useMap } from '../hooks/useMap.ts';
 import MapDetailsSideBar from './map-preview-page/MapDetailsSideBar.tsx';
+
+const NO_HANDLES: MapHandle[] = [];
 
 export default function MapPreviewPage() {
   const {
@@ -21,6 +24,7 @@ export default function MapPreviewPage() {
     selectedGeoObjects,
     setSelectedGeoObjects,
     layerData,
+    layerColors,
     layerDraft,
     error,
   } = useMap();
@@ -47,8 +51,41 @@ export default function MapPreviewPage() {
     [showGeoObjectsOnMap, filteredGeoObjects],
   );
 
-  const { draft, click: drawClick, finishShape } = layerDraft;
-  const draftShapes = useMemo(() => (draft ? draftPreview(draft) : undefined), [draft]);
+  const { draft, click: drawClick, finishShape, select, moveHandle, removeVertex } = layerDraft;
+  const selecting = draft?.tool === 'select';
+
+  // What is drawn only changes with the shapes, not with the selection.
+  const draftTool = draft?.tool;
+  const draftFeatures = draft?.features;
+  const draftVertices = draft?.vertices;
+  const draftShapes = useMemo(
+    () =>
+      draftTool && draftFeatures && draftVertices
+        ? draftPreview({ tool: draftTool, features: draftFeatures, vertices: draftVertices })
+        : undefined,
+    [draftTool, draftFeatures, draftVertices],
+  );
+
+  const handles = useMemo(
+    () =>
+      draft
+        ? draftHandles(draft).map(({ id, kind, position }): MapHandle => ({
+            id,
+            kind,
+            longitude: position[0],
+            latitude: position[1],
+          }))
+        : NO_HANDLES,
+    [draft],
+  );
+
+  // The layer being edited is drawn as part of the draft instead.
+  const editedLayer = draft?.editing?.name;
+  const shownLayers = useMemo(
+    () => (editedLayer ? layerData.filter((l) => l.name !== editedLayer) : layerData),
+    [layerData, editedLayer],
+  );
+  const draftColor = editedLayer ? layerColors[editedLayer] : undefined;
 
   if (loading) return <RouteFallback />;
   if (!map) {
@@ -69,12 +106,17 @@ export default function MapPreviewPage() {
           version={selectedVersion.version}
           focus={focus}
           points={points}
-          layers={layerData}
+          layers={shownLayers}
           draft={draftShapes}
-          drawing={!!draft}
+          draftColor={draftColor}
+          drawing={!!draft && !selecting}
+          handles={handles}
           onPointClick={(id) => setSelectedGeoObjects([id])}
-          onClick={draft ? drawClick : undefined}
-          onDoubleClick={draft ? finishShape : undefined}
+          onClick={draft && !selecting ? drawClick : undefined}
+          onDoubleClick={draft && !selecting ? finishShape : undefined}
+          onDraftShapeClick={selecting ? select : undefined}
+          onHandleMove={moveHandle}
+          onHandleRemove={removeVertex}
           initialView={loadMapView(map.uuid)}
           onViewChange={(view) => saveMapView(map.uuid, view)}
         />

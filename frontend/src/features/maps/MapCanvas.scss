@@ -3,3 +3,23 @@
   min-height: 0;
   width: 100%;
 }
+
+// A handle to drag on a shape being edited (see MapCanvas's `handles`). Its
+// position comes from MapLibre's transform, so it must not set its own.
+.map-handle {
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 2px solid #e91e63;
+  border-radius: 50%;
+  background: #fff;
+  cursor: move;
+  z-index: 2;
+}
+
+// Between two vertices: dragging it adds a vertex there.
+.map-handle--midpoint {
+  width: 10px;
+  height: 10px;
+  opacity: 0.7;
+}

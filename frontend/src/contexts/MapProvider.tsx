@@ -230,7 +230,7 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
   );
 
   const saveLayer = useCallback(
-    async (name: string, geoJson: string, color: string) => {
+    async (name: string, geoJson: string, color?: string) => {
       if (!mapUuid || !selectedVersionId || !geoKey) throw new Error('No map version selected');
       await api.putMapLayer(mapUuid, selectedVersionId, name, geoJson, color);
       // Replaced content must not be served from the cache when the layer is shown.
@@ -257,10 +257,19 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
   );
 
   const layerDraft = useLayerDraft(geoKey);
-  const { draft, discard: discardLayerDraft } = layerDraft;
+  const { draft, edit: startEditingLayer, discard: discardLayerDraft } = layerDraft;
+
+  const editLayer = useCallback(
+    async (name: string) => {
+      if (!mapUuid || !selectedVersionId) throw new Error('No map version selected');
+      // Straight from the server, not from what may be cached: edits start from the latest.
+      startEditingLayer(name, await api.getMapLayer(mapUuid, selectedVersionId, name));
+    },
+    [api, mapUuid, selectedVersionId, startEditingLayer],
+  );
 
   const saveLayerDraft = useCallback(
-    async (name: string, color: string) => {
+    async (name: string, color?: string) => {
       if (!draft) throw new Error('Nothing is being drawn');
       await saveLayer(name, JSON.stringify(draftDocument(draft)), color);
       discardLayerDraft();
@@ -398,6 +407,7 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
       saveLayer,
       deleteLayer,
       layerDraft,
+      editLayer,
       saveLayerDraft,
       reloadVersions,
       error,
@@ -430,6 +440,7 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
       saveLayer,
       deleteLayer,
       layerDraft,
+      editLayer,
       saveLayerDraft,
       reloadVersions,
       error,

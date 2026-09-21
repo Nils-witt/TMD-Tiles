@@ -13,6 +13,7 @@ import {
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
 import DrawIcon from '@mui/icons-material/Draw';
+import EditIcon from '@mui/icons-material/Edit';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import ErrorBanner from '../../components/ErrorBanner.tsx';
@@ -34,9 +35,11 @@ export default function LayersSidebar() {
     setLayerColor,
     suggestLayerColor,
     saveLayer,
+    editLayer,
     deleteLayer,
     layerDraft,
   } = useMap();
+  const drafting = layerDraft.draft != null;
   const confirm = useConfirm();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -70,6 +73,15 @@ export default function LayersSidebar() {
     }
   };
 
+  const onEdit = async (name: string) => {
+    setError(null);
+    try {
+      await editLayer(name);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const onDelete = async (name: string) => {
     const ok = await confirm({
       title: 'Delete layer',
@@ -95,7 +107,7 @@ export default function LayersSidebar() {
             <Button
               size="small"
               startIcon={<DrawIcon />}
-              disabled={layerDraft.draft != null}
+              disabled={drafting}
               onClick={() => layerDraft.start('point')}
             >
               Draw
@@ -137,9 +149,18 @@ export default function LayersSidebar() {
                       onSave={(color) => onColor(l.name, color)}
                     />
                     <IconButton
+                      onClick={() => void onEdit(l.name)}
+                      aria-label={`Edit ${l.name}`}
+                      color="warning"
+                      disabled={drafting}
+                    >
+                      <EditIcon />
+                    </IconButton>
+                    <IconButton
                       onClick={() => void onDelete(l.name)}
                       aria-label={`Delete ${l.name}`}
                       color="error"
+                      disabled={layerDraft.draft?.editing?.name === l.name}
                     >
                       <DeleteIcon />
                     </IconButton>

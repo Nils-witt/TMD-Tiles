@@ -115,6 +115,8 @@ export interface GeoObject {
   postcode?: string;
   city?: string;
   cityDistrict?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface ApiKey {

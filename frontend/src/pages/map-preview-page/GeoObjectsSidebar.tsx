@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
   Checkbox,
+  Divider,
   IconButton,
   List,
   ListItem,
@@ -20,6 +21,7 @@ import AddLocationAltIcon from '@mui/icons-material/AddLocationAlt';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
+import SortIcon from '@mui/icons-material/Sort';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import { useMap } from '../../hooks/useMap.ts';
@@ -27,6 +29,12 @@ import GeoObjectDialog from '../../features/maps/GeoObjectDialog.tsx';
 import GeoObjectsAddressDialog from '../../features/maps/GeoObjectsAddressDialog.tsx';
 import GeoObjectsImportDialog from '../../features/maps/GeoObjectsImportDialog.tsx';
 import { geoObjectsToCsv } from '../../features/maps/geoObjectsCsv.ts';
+import {
+  GEO_OBJECT_SORT_OPTIONS,
+  sortGeoObjects,
+  type GeoObjectSortKey,
+  type SortDirection,
+} from '../../features/maps/geoObjectSort.ts';
 import ErrorBanner from '../../components/ErrorBanner.tsx';
 import { useConfirm } from '../../hooks/useConfirm.ts';
 
@@ -61,13 +69,13 @@ export default function GeoObjectsSidebar() {
   const [addressDialogOpen, setAddressDialogOpen] = useState(false);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
+  const [sortAnchor, setSortAnchor] = useState<HTMLElement | null>(null);
+  const [sortKey, setSortKey] = useState<GeoObjectSortKey>('name');
+  const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
 
   const sortedGeoObjects = useMemo(
-    () =>
-      [...filteredGeoObjects].sort((a, b) =>
-        a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
-      ),
-    [filteredGeoObjects],
+    () => sortGeoObjects(filteredGeoObjects, sortKey, sortDirection),
+    [filteredGeoObjects, sortKey, sortDirection],
   );
 
   // A marker click selects an object that may be scrolled out of the list.
@@ -171,6 +179,16 @@ export default function GeoObjectsSidebar() {
                 {showGeoObjectsOnMap ? <VisibilityIcon /> : <VisibilityOffIcon />}
               </IconButton>
             </Tooltip>
+            <Tooltip title="Sort">
+              <IconButton
+                size="small"
+                aria-label="Sort geo objects"
+                aria-haspopup="menu"
+                onClick={(e) => setSortAnchor(e.currentTarget)}
+              >
+                <SortIcon />
+              </IconButton>
+            </Tooltip>
             <IconButton
               size="small"
               aria-label="More actions"
@@ -180,6 +198,39 @@ export default function GeoObjectsSidebar() {
               <MoreVertIcon />
             </IconButton>
           </div>
+          <Menu anchorEl={sortAnchor} open={sortAnchor != null} onClose={() => setSortAnchor(null)}>
+            {GEO_OBJECT_SORT_OPTIONS.map(({ key, label }) => (
+              <MenuItem
+                key={key}
+                selected={sortKey === key}
+                onClick={() => {
+                  setSortKey(key);
+                  setSortAnchor(null);
+                }}
+              >
+                {label}
+              </MenuItem>
+            ))}
+            <Divider />
+            <MenuItem
+              selected={sortDirection === 'asc'}
+              onClick={() => {
+                setSortDirection('asc');
+                setSortAnchor(null);
+              }}
+            >
+              Ascending
+            </MenuItem>
+            <MenuItem
+              selected={sortDirection === 'desc'}
+              onClick={() => {
+                setSortDirection('desc');
+                setSortAnchor(null);
+              }}
+            >
+              Descending
+            </MenuItem>
+          </Menu>
           <Menu anchorEl={menuAnchor} open={menuAnchor != null} onClose={() => setMenuAnchor(null)}>
             <MenuItem
               onClick={() => {

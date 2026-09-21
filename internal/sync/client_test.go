@@ -70,7 +70,7 @@ func TestClientListMaps(t *testing.T) {
 	t.Parallel()
 
 	mapID := uuid.New()
-	want := []store.MapRecord{{UUID: mapID, Name: "test-map", CurrentVersion: "3"}}
+	want := []store.MapRecord{{UUID: mapID, Name: "test-map", Description: "a test map", CurrentVersion: "3"}}
 
 	key := testKeyPair(t)
 	keyID := uuid.New()
@@ -94,7 +94,7 @@ func TestClientListMaps(t *testing.T) {
 		t.Fatalf("ListMaps: %v", err)
 	}
 
-	if len(got) != 1 || got[0].UUID != mapID || got[0].CurrentVersion != "3" {
+	if len(got) != 1 || got[0].UUID != mapID || got[0].Description != "a test map" || got[0].CurrentVersion != "3" {
 		t.Fatalf("ListMaps() = %+v, want %+v", got, want)
 	}
 }

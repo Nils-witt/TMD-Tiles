@@ -26,6 +26,7 @@ export default function MapFormModal({
   const api = useApi();
   const [tab, setTab] = useState<TabKey>('details');
   const [name, setName] = useState(map?.name ?? '');
+  const [description, setDescription] = useState(map?.description ?? '');
   const [currentVersion, setCurrentVersion] = useState(map?.currentVersion ?? '');
   const [visibleToAll, setVisibleToAll] = useState(map?.visibleToAll ?? false);
   const [anonymousAllowed, setAnonymousAllowed] = useState(map?.anonymousAllowed ?? false);
@@ -42,6 +43,7 @@ export default function MapFormModal({
       setTab('details');
       setError(null);
       setName(map?.name ?? '');
+      setDescription(map?.description ?? '');
       setCurrentVersion(map?.currentVersion ?? '');
       setVisibleToAll(map?.visibleToAll ?? false);
       setAnonymousAllowed(map?.anonymousAllowed ?? false);
@@ -53,7 +55,7 @@ export default function MapFormModal({
     setError(null);
     setSaving(true);
     try {
-      const input = { name, currentVersion, visibleToAll, anonymousAllowed };
+      const input = { name, description, currentVersion, visibleToAll, anonymousAllowed };
       if (map) await api.updateMap(map.uuid, input);
       else await api.createMap(input);
       await onSaved();
@@ -85,6 +87,16 @@ export default function MapFormModal({
             size="small"
             value={name}
             onChange={(e) => setName(e.target.value)}
+          />
+          <TextField
+            label="Description (optional)"
+            size="small"
+            multiline
+            minRows={2}
+            maxRows={6}
+            slotProps={{ htmlInput: { maxLength: 4000 } }}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
           />
           <TextField
             label="Current version (optional)"

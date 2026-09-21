@@ -144,7 +144,7 @@ type MapPermissionEntry struct {
 func (s *Store) ListAllMapPermissions(ctx context.Context) ([]MapPermissionEntry, error) {
 	rows, err := s.db.WithContext(ctx).Raw(`
 		SELECT
-			m.uuid, m.name, m.current_version, m.visible_to_all, m.anonymous_allowed, m.created_at, m.updated_at, m.created_by, m.updated_by, owner_user.username,
+			m.uuid, m.name, m.description, m.current_version, m.visible_to_all, m.anonymous_allowed, m.created_at, m.updated_at, m.created_by, m.updated_by, owner_user.username,
 			mp.username, mp.can_view, mp.can_edit, mp.can_delete, mp.can_edit_geo_objects, mp.can_delete_geo_objects, mp.can_view_all_versions, mp.granted_at, mp.granted_by
 		FROM map_permissions mp
 		JOIN maps m ON m.uuid = mp.map_uuid
@@ -162,7 +162,7 @@ func (s *Store) ListAllMapPermissions(ctx context.Context) ([]MapPermissionEntry
 		var e MapPermissionEntry
 
 		err := rows.Scan(
-			&e.Map.UUID, &e.Map.Name, &e.Map.CurrentVersion, &e.Map.VisibleToAll, &e.Map.AnonymousAllowed, &e.Map.CreatedAt, &e.Map.UpdatedAt, &e.Map.CreatedBy, &e.Map.UpdatedBy, &e.Map.Owner,
+			&e.Map.UUID, &e.Map.Name, &e.Map.Description, &e.Map.CurrentVersion, &e.Map.VisibleToAll, &e.Map.AnonymousAllowed, &e.Map.CreatedAt, &e.Map.UpdatedAt, &e.Map.CreatedBy, &e.Map.UpdatedBy, &e.Map.Owner,
 			&e.Permission.Username, &e.Permission.CanView, &e.Permission.CanEdit, &e.Permission.CanDelete, &e.Permission.CanEditGeoObjects, &e.Permission.CanDeleteGeoObjects, &e.Permission.CanViewAllVersions, &e.Permission.GrantedAt, &e.Permission.GrantedBy,
 		)
 		if err != nil {

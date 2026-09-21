@@ -2274,6 +2274,10 @@ components:
       properties:
         name:
           type: string
+        description:
+          type: string
+          maxLength: 4000
+          description: Free-text description of the map. Optional; omitting it on update clears it.
         currentVersion:
           type: string
         visibleToAll:
@@ -2296,6 +2300,9 @@ components:
           format: uuid
         name:
           type: string
+        description:
+          type: string
+          description: Free-text description of the map. Empty if none was set.
         currentVersion:
           type: string
         visibleToAll:

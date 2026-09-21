@@ -12,21 +12,22 @@ import (
 // UpsertSyncedMap creates or overwrites a locally-mirrored map under the
 // remote's own UUID (never a fresh uuid.New(), unlike CreateMap) — the
 // simplest possible full mirror, with no separate ID-mapping table needed.
-// Every sync tick re-applies name/visibility from the remote, so a synced
-// map's visibility is not independently editable locally. current_version
-// is deliberately left untouched here; see SetSyncedCurrentVersion.
-func (s *Store) UpsertSyncedMap(ctx context.Context, id uuid.UUID, name string, visibleToAll, anonymousAllowed bool, syncRemoteID uuid.UUID, actor string) (MapRecord, error) {
+// Every sync tick re-applies name/description/visibility from the remote, so
+// a synced map's visibility is not independently editable locally.
+// current_version is deliberately left untouched here; see
+// SetSyncedCurrentVersion.
+func (s *Store) UpsertSyncedMap(ctx context.Context, id uuid.UUID, name, description string, visibleToAll, anonymousAllowed bool, syncRemoteID uuid.UUID, actor string) (MapRecord, error) {
 	// owner_id is deliberately absent from the ON CONFLICT SET list: it's
 	// resolved from actor on first insert only, so a later local ownership
 	// transfer (see UpdateMapOwner) survives subsequent sync ticks
-	// re-applying name/visibility from the remote.
+	// re-applying name/description/visibility from the remote.
 	err := s.db.WithContext(ctx).Exec(`
-		INSERT INTO maps (uuid, name, current_version, visible_to_all, anonymous_allowed, sync_remote_id, created_by, updated_by, owner_id)
-		VALUES (?, ?, '', ?, ?, ?, ?, ?, (SELECT id FROM users WHERE username = ?))
+		INSERT INTO maps (uuid, name, description, current_version, visible_to_all, anonymous_allowed, sync_remote_id, created_by, updated_by, owner_id)
+		VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, (SELECT id FROM users WHERE username = ?))
 		ON CONFLICT (uuid) DO UPDATE
-		SET name = ?, visible_to_all = ?, anonymous_allowed = ?, sync_remote_id = ?, updated_by = ?, updated_at = now()
-	`, id, name, visibleToAll, anonymousAllowed, syncRemoteID, actor, actor, actor,
-		name, visibleToAll, anonymousAllowed, syncRemoteID, actor).Error
+		SET name = ?, description = ?, visible_to_all = ?, anonymous_allowed = ?, sync_remote_id = ?, updated_by = ?, updated_at = now()
+	`, id, name, description, visibleToAll, anonymousAllowed, syncRemoteID, actor, actor, actor,
+		name, description, visibleToAll, anonymousAllowed, syncRemoteID, actor).Error
 	if err != nil {
 		return MapRecord{}, fmt.Errorf("upsert synced map: %w", err)
 	}

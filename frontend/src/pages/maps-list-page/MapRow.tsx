@@ -50,24 +50,34 @@ export default function MapRow({
     <>
       <TableRow>
         <TableCell>
-          {map.name}
-
-          {isSyncedMap(map) && (
-            <Chip
-              size="small"
-              variant="outlined"
-              icon={<SyncIcon />}
-              sx={{ ml: 1 }}
-              label={`Synced from ${syncSourceLabel(map)}`}
-            />
-          )}
-          <br />
-          {map.visibleToAll && <VisibilityIcon fontSize="small" />}
-          {map.anonymousAllowed && <VpnKeyOffIcon fontSize="small" />}
-          <br />
-          <Typography variant="caption" color="text.secondary">
-            {map.uuid}
-          </Typography>
+          <Stack direction={'column'} spacing={1}>
+            <Typography>{map.name}</Typography>
+            <Stack direction={'row'}>
+            {isSyncedMap(map) && (
+                <Chip
+                    size="small"
+                    variant="outlined"
+                    icon={<SyncIcon />}
+                    label={`Synced from ${syncSourceLabel(map)}`}
+                />
+            )}
+              {map.visibleToAll && <Tooltip title="Visible to all"><VisibilityIcon fontSize="small" /></Tooltip>}
+              {map.anonymousAllowed && <Tooltip title="Anonymous access allowed"><VpnKeyOffIcon fontSize="small" /></Tooltip>}
+            </Stack>
+            <Typography
+                variant="body2"
+                color="text.secondary"
+                sx={{
+                  display: '-webkit-box',
+                  WebkitLineClamp: 2,
+                  WebkitBoxOrient: 'vertical',
+                  overflow: 'hidden',
+                  whiteSpace: 'pre-line',
+                }}
+            >
+              {map.description}
+            </Typography>
+          </Stack>
         </TableCell>
         <TableCell>{map.currentVersion || '-'}</TableCell>
         <TableCell>{map.owner}</TableCell>

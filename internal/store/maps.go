@@ -29,6 +29,7 @@ var ErrMapVersionSynced = errors.New("map is synced from a remote")
 type MapRecord struct {
 	UUID           uuid.UUID `json:"uuid" gorm:"column:uuid;type:uuid;primaryKey"`
 	Name           string    `json:"name" gorm:"column:name;not null"`
+	Description    string    `json:"description" gorm:"column:description;not null;default:''"`
 	CurrentVersion string    `json:"currentVersion" gorm:"column:current_version;not null;default:''"`
 	// LastVersion is the highest version number ever assigned to this map,
 	// including versions since deleted (see DeleteMapVersion). Uploads
@@ -124,7 +125,7 @@ func lookupUserID(ctx context.Context, db *gorm.DB, username string) (int64, err
 
 // CreateMap inserts a new map row with a fresh UUID, created by and owned by
 // createdBy.
-func (s *Store) CreateMap(ctx context.Context, name, currentVersion string, visibleToAll, anonymousAllowed bool, createdBy string) (MapRecord, error) {
+func (s *Store) CreateMap(ctx context.Context, name, description, currentVersion string, visibleToAll, anonymousAllowed bool, createdBy string) (MapRecord, error) {
 	ownerID, err := lookupUserID(ctx, s.db, createdBy)
 	if err != nil {
 		return MapRecord{}, fmt.Errorf("create map: %w", err)
@@ -133,6 +134,7 @@ func (s *Store) CreateMap(ctx context.Context, name, currentVersion string, visi
 	m := MapRecord{
 		UUID:             uuid.New(),
 		Name:             name,
+		Description:      description,
 		CurrentVersion:   currentVersion,
 		VisibleToAll:     visibleToAll,
 		AnonymousAllowed: anonymousAllowed,
@@ -258,11 +260,12 @@ func (s *Store) GetCurrentVersion(ctx context.Context, id uuid.UUID) (string, er
 	return version, nil
 }
 
-// UpdateMap overwrites a map's name, currentVersion, and visibility flags.
-// It returns ErrMapNotFound if id doesn't exist.
-func (s *Store) UpdateMap(ctx context.Context, id uuid.UUID, name, currentVersion string, visibleToAll, anonymousAllowed bool, updatedBy string) (MapRecord, error) {
+// UpdateMap overwrites a map's name, description, currentVersion, and
+// visibility flags. It returns ErrMapNotFound if id doesn't exist.
+func (s *Store) UpdateMap(ctx context.Context, id uuid.UUID, name, description, currentVersion string, visibleToAll, anonymousAllowed bool, updatedBy string) (MapRecord, error) {
 	res := s.db.WithContext(ctx).Model(&MapRecord{}).Where("uuid = ?", id).Updates(map[string]any{
 		colName:             name,
+		"description":       description,
 		"current_version":   currentVersion,
 		"visible_to_all":    visibleToAll,
 		"anonymous_allowed": anonymousAllowed,

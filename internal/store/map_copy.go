@@ -80,6 +80,7 @@ func (s *Store) CopyMap(ctx context.Context, m MapCopy) (MapRecord, error) {
 		record := MapRecord{
 			UUID:             m.NewID,
 			Name:             m.Name,
+			Description:      src.Description,
 			CurrentVersion:   current,
 			LastVersion:      lastVersion,
 			VisibleToAll:     src.VisibleToAll,

@@ -63,6 +63,7 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
   const api = useApi();
   const { reloadMaps } = useMaps();
   const [name, setName] = useState(map.name);
+  const [description, setDescription] = useState(map.description);
   const [currentVersion, setCurrentVersion] = useState(map.currentVersion);
   const [visibleToAll, setVisibleToAll] = useState(map.visibleToAll);
   const [anonymousAllowed, setAnonymousAllowed] = useState(map.anonymousAllowed);
@@ -78,12 +79,14 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
 
   const dirty =
     name !== map.name ||
+    description !== map.description ||
     currentVersion !== map.currentVersion ||
     visibleToAll !== map.visibleToAll ||
     anonymousAllowed !== map.anonymousAllowed;
 
   const reset = () => {
     setName(map.name);
+    setDescription(map.description);
     setCurrentVersion(map.currentVersion);
     setVisibleToAll(map.visibleToAll);
     setAnonymousAllowed(map.anonymousAllowed);
@@ -95,7 +98,13 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
     setError(null);
     setSaving(true);
     try {
-      await api.updateMap(map.uuid, { name, currentVersion, visibleToAll, anonymousAllowed });
+      await api.updateMap(map.uuid, {
+        name,
+        description,
+        currentVersion,
+        visibleToAll,
+        anonymousAllowed,
+      });
       await reloadMaps();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -116,6 +125,17 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
           disabled={readOnly}
           value={name}
           onChange={(e) => setName(e.target.value)}
+        />
+        <TextField
+          label="Description (optional)"
+          size="small"
+          multiline
+          minRows={2}
+          maxRows={6}
+          slotProps={{ htmlInput: { maxLength: 4000 } }}
+          disabled={readOnly}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
         />
         <TextField
           label="Current version (optional)"

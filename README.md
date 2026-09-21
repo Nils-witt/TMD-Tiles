@@ -66,12 +66,12 @@ query parameter.
 
 ### Maps API
 
-Authenticated CRUD for a `maps` table (`uuid`, `name`, `currentVersion`, `visibleToAll`, `anonymousAllowed`,
+Authenticated CRUD for a `maps` table (`uuid`, `name`, `description`, `currentVersion`, `visibleToAll`, `anonymousAllowed`,
 `createdAt`, `updatedAt`, `createdBy`, `updatedBy`). `createdBy`/`updatedBy` are set from the JWT subject.
 
 ```sh
 # create (private by default; add "visibleToAll":true to make it visible to every authenticated user)
-curl -X POST localhost:8085/maps -H "Authorization: Bearer <token>" -d '{"name":"world","currentVersion":"1"}'
+curl -X POST localhost:8085/maps -H "Authorization: Bearer <token>" -d '{"name":"world","description":"World basemap","currentVersion":"1"}'
 
 # list (only maps the acting user can see — see "Map visibility" below)
 curl localhost:8085/maps -H "Authorization: Bearer <token>"
@@ -79,8 +79,8 @@ curl localhost:8085/maps -H "Authorization: Bearer <token>"
 # get one
 curl localhost:8085/maps/<uuid> -H "Authorization: Bearer <token>"
 
-# update (replaces name/currentVersion/visibleToAll)
-curl -X PUT localhost:8085/maps/<uuid> -H "Authorization: Bearer <token>" -d '{"name":"world","currentVersion":"2"}'
+# update (replaces name/description/currentVersion/visibleToAll)
+curl -X PUT localhost:8085/maps/<uuid> -H "Authorization: Bearer <token>" -d '{"name":"world","description":"World basemap","currentVersion":"2"}'
 
 # delete
 curl -X DELETE localhost:8085/maps/<uuid> -H "Authorization: Bearer <token>"

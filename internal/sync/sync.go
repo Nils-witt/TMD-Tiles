@@ -302,7 +302,7 @@ func syncRemoteOnce(ctx context.Context, st *store.Store, dataRoot string, clien
 // remote's current_version or an alias races ahead of what's been pulled,
 // that's picked up on a later tick rather than treated as an error now.
 func syncMap(ctx context.Context, st *store.Store, dataRoot string, client *Client, remote store.SyncRemote, rm store.MapRecord, actor string, logs *LogStore) error {
-	if _, err := st.UpsertSyncedMap(ctx, rm.UUID, rm.Name, rm.VisibleToAll, rm.AnonymousAllowed, remote.ID, actor); err != nil {
+	if _, err := st.UpsertSyncedMap(ctx, rm.UUID, rm.Name, rm.Description, rm.VisibleToAll, rm.AnonymousAllowed, remote.ID, actor); err != nil {
 		logs.errf(remote.ID, "sync map %s (%s): upsert local map: %v", rm.Name, rm.UUID, err)
 		return fmt.Errorf("upsert local map: %w", err)
 	}

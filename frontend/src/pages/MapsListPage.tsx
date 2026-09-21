@@ -90,9 +90,15 @@ export default function MapsListPage() {
       if (versionFilter === 'uploaded' && !m.currentVersion) return false;
       if (versionFilter === 'none' && m.currentVersion) return false;
       if (!term) return true;
-      return [m.name, m.uuid, m.owner, m.currentVersion, m.createdBy, m.updatedBy].some((v) =>
-        v?.toLowerCase().includes(term),
-      );
+      return [
+        m.name,
+        m.description,
+        m.uuid,
+        m.owner,
+        m.currentVersion,
+        m.createdBy,
+        m.updatedBy,
+      ].some((v) => v?.toLowerCase().includes(term));
     });
     const sign = sortDirection === 'asc' ? 1 : -1;
     return [...filtered].sort(
@@ -128,7 +134,7 @@ export default function MapsListPage() {
           <TextField
             size="small"
             label="Search"
-            placeholder="Name, UUID, owner, version…"
+            placeholder="Name, description, UUID, owner, version…"
             value={searchTerm}
             onChange={(e) => {
               setSearchTerm(e.target.value);

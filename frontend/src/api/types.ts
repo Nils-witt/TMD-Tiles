@@ -6,6 +6,7 @@ import type { GeoJSON } from 'geojson';
 export interface MapSummary {
   uuid: string;
   name: string;
+  description: string;
   currentVersion: string;
   visibleToAll: boolean;
   anonymousAllowed: boolean;
@@ -201,6 +202,7 @@ export interface LoginResponse {
 
 export interface MapInput {
   name: string;
+  description: string;
   currentVersion: string;
   visibleToAll: boolean;
   anonymousAllowed: boolean;

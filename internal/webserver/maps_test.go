@@ -9,6 +9,31 @@ import (
 	"testing"
 )
 
+func TestValidMapDescription(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		description string
+		want        bool
+	}{
+		{"empty", "", true},
+		{"at the cap", strings.Repeat("a", maxMapDescriptionLen), true},
+		{"over the cap", strings.Repeat("a", maxMapDescriptionLen+1), false},
+		{"multi-byte runes count once", strings.Repeat("ü", maxMapDescriptionLen), true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := validMapDescription(tt.description); got != tt.want {
+				t.Errorf("validMapDescription(%d runes) = %v, want %v", len([]rune(tt.description)), got, tt.want)
+			}
+		})
+	}
+}
+
 func TestWriteStoreError(t *testing.T) {
 	t.Parallel()
 

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"nilswitt.dev/tileserve-go/internal/auth"
@@ -23,11 +24,21 @@ import (
 // resolves to the map's MapRecord.CurrentVersion.
 const currentVersionKeyword = "current"
 
+// maxMapDescriptionLen caps a map description, in runes.
+const maxMapDescriptionLen = 4000
+
 type mapRequest struct {
 	Name             string `json:"name"`
+	Description      string `json:"description"`
 	CurrentVersion   string `json:"currentVersion"`
 	VisibleToAll     bool   `json:"visibleToAll"`
 	AnonymousAllowed bool   `json:"anonymousAllowed"`
+}
+
+// validMapDescription reports whether description is within
+// maxMapDescriptionLen runes. An empty description is valid.
+func validMapDescription(description string) bool {
+	return utf8.RuneCountInString(description) <= maxMapDescriptionLen
 }
 
 // writeStoreError maps a Store error to an HTTP response: sentinel maps to
@@ -585,7 +596,12 @@ func MapCreateHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		m, err := st.CreateMap(r.Context(), req.Name, req.CurrentVersion, req.VisibleToAll, req.AnonymousAllowed, auth.UsernameFromContext(r.Context()))
+		if !validMapDescription(req.Description) {
+			http.Error(w, "description is too long", http.StatusBadRequest)
+			return
+		}
+
+		m, err := st.CreateMap(r.Context(), req.Name, req.Description, req.CurrentVersion, req.VisibleToAll, req.AnonymousAllowed, auth.UsernameFromContext(r.Context()))
 		if err != nil {
 			http.Error(w, "failed to create map", http.StatusInternalServerError)
 			return
@@ -662,7 +678,12 @@ func updateMapItem(w http.ResponseWriter, r *http.Request, st *store.Store, id u
 		return
 	}
 
-	m, err := st.UpdateMap(r.Context(), id, req.Name, req.CurrentVersion, req.VisibleToAll, req.AnonymousAllowed, auth.UsernameFromContext(r.Context()))
+	if !validMapDescription(req.Description) {
+		http.Error(w, "description is too long", http.StatusBadRequest)
+		return
+	}
+
+	m, err := st.UpdateMap(r.Context(), id, req.Name, req.Description, req.CurrentVersion, req.VisibleToAll, req.AnonymousAllowed, auth.UsernameFromContext(r.Context()))
 	if err != nil {
 		writeStoreError(w, err, store.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to update map")
 		return

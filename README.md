@@ -91,6 +91,9 @@ curl -X DELETE localhost:8085/maps/<uuid> -H "Authorization: Bearer <token>"
 # is the updated map, with the new current version.
 curl -X POST localhost:8085/maps/<uuid>/upload -H "Authorization: Bearer <token>" --data-binary @version.zip
 
+# copy a map: versions, geo objects, layers, aliases (and permissions, see "Copying a map"); the name is optional
+curl -X POST localhost:8085/maps/<uuid>/copy -H "Authorization: Bearer <token>" -d '{"name":"world (draft)"}'
+
 # list upload history for a map (most recent first)
 curl localhost:8085/maps/<uuid>/versions -H "Authorization: Bearer <token>"
 
@@ -193,6 +196,29 @@ configured, and `-anonymous-allowed-subnets`/`ANONYMOUS_ALLOWED_SUBNETS` (a comm
 means unrestricted. The client IP is taken from `X-Forwarded-For`/`X-Real-IP` when present, falling back to the
 connection's remote address, so only run behind a reverse proxy that sets one of those headers itself and doesn't
 forward a client-supplied value unchanged.
+
+#### Copying a map
+
+`POST /maps/<uuid>/copy` creates a copy of a map that the acting user owns. It needs global `can_create` (like creating
+a map) and view access to the original. The copy gets the original's `visibleToAll`/`anonymousAllowed` flags and a
+new UUID, plus everything attached to the versions the user may see: their tiles (copied on disk, so the copy is
+independent of the original), geo objects (with new UUIDs), layers and the aliases pointing at them. Versions keep
+their numbers, timestamps and authors, so uploads to the copy carry on numbering from there. **Which versions are copied
+follows version visibility**: someone who may view all versions gets all of them, everyone else only the current
+one. The original's per-user and per-group permission grants are copied only if the acting user could list them
+(an admin or the original's owner); for anyone else they're left out rather than revealed. A synced map can be copied —
+the copy is a plain local map that can be edited. The optional body's `name` defaults to the original's name plus
+` (copy)`.
+
+#### Synced maps
+
+A map mirrored from a sync remote carries `syncRemoteId` (and `syncRemoteName`, for display) in its JSON; both are
+absent on a map that only lives on this server. The next sync would overwrite any local change, so such a map is
+**read-only**: updating it, uploading versions, changing its aliases, geo objects, layers or versions, and deleting it
+all return `409 Conflict`. Its permissions (per-user and per-group grants) and its owner stay manageable. A synced map
+is only ever deleted by the sync itself: once the remote no longer lists it (deleted there, or no longer visible to the
+sync API key), the next sync pass deletes the local copy along with its versions and files. A map that is merely
+deselected from the remote's map selection is still listed upstream and stays.
 
 #### Per-map permissions
 

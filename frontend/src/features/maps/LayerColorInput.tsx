@@ -11,11 +11,13 @@ export default function LayerColorInput({
   label,
   color,
   className,
+  disabled = false,
   onSave,
 }: {
   label: string;
   color: string;
   className?: string;
+  disabled?: boolean;
   onSave: (color: string) => Promise<void>;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
@@ -40,6 +42,7 @@ export default function LayerColorInput({
       className={className}
       value={picked ?? color}
       aria-label={label}
+      disabled={disabled}
       onChange={(e) => onChange(e.target.value)}
     />
   );

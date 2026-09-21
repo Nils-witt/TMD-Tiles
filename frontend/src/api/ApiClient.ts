@@ -234,6 +234,12 @@ export class ApiClient {
     await this.sendJson('/maps', 'POST', input);
   }
 
+  /** Copies a map with its versions, geo objects, layers, aliases and (where the
+   * caller may see them) permissions; returns the new map. */
+  copyMap(mapUuid: string, name: string): Promise<MapSummary> {
+    return this.sendJsonForJson(`/maps/${mapUuid}/copy`, 'POST', { name });
+  }
+
   async updateMap(mapUuid: string, input: MapInput): Promise<void> {
     await this.sendJson(`/maps/${mapUuid}`, 'PUT', input);
   }

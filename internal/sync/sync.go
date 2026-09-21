@@ -94,6 +94,29 @@ func mapsToSync(maps []store.MapRecord, syncNewMaps bool, selected, knownLocally
 	return toSync
 }
 
+// vanishedMaps returns the ids in mirrored (the maps already mirrored from
+// this remote) that remote no longer lists, i.e. maps deleted upstream or no
+// longer visible to the sync API key. remote must be the remote's complete
+// map list, not the subset selected for syncing: a map merely deselected
+// from the selection is still on the remote and stays mirrored. Pure and
+// DB-free so it's directly unit-testable.
+func vanishedMaps(mirrored []uuid.UUID, remote []store.MapRecord) []uuid.UUID {
+	onRemote := make(map[uuid.UUID]bool, len(remote))
+	for _, m := range remote {
+		onRemote[m.UUID] = true
+	}
+
+	var gone []uuid.UUID
+
+	for _, id := range mirrored {
+		if !onRemote[id] {
+			gone = append(gone, id)
+		}
+	}
+
+	return gone
+}
+
 // reconcileGeoObjects compares local against remote geo-object state for one
 // map version and reports what's needed to make local match: objects to
 // create or overwrite (toUpsert — new, or whose UpdatedAt differs from the
@@ -164,41 +187,79 @@ func knownLocallyMapSet(ctx context.Context, st *store.Store, maps []store.MapRe
 // mapsForRemote returns the maps client's remote wants mirrored, applying
 // remote's selective-sync policy (see mapsToSync) unless SyncAllMaps is
 // set, in which case every map visible to the API key is returned
-// unfiltered and no extra store lookups are made.
-func mapsForRemote(ctx context.Context, st *store.Store, client *Client, remote store.SyncRemote, logs *LogStore) ([]store.MapRecord, error) {
-	maps, err := client.ListMaps(ctx)
+// unfiltered and no extra store lookups are made. It also returns the
+// remote's complete, unfiltered map list, for removeVanishedMaps.
+func mapsForRemote(ctx context.Context, st *store.Store, client *Client, remote store.SyncRemote, logs *LogStore) (toSync, all []store.MapRecord, err error) {
+	all, err = client.ListMaps(ctx)
 	if err != nil {
 		logs.errf(remote.ID, "sync remote %s (%s): list remote maps: %v", remote.Name, remote.ID, err)
-		return nil, fmt.Errorf("list remote maps: %w", err)
+		return nil, nil, fmt.Errorf("list remote maps: %w", err)
 	}
 
 	if remote.SyncAllMaps {
-		return maps, nil
+		return all, all, nil
 	}
 
 	selected, err := selectedMapSet(ctx, st, remote.ID)
 	if err != nil {
 		logs.errf(remote.ID, "sync remote %s (%s): %v", remote.Name, remote.ID, err)
-		return nil, err
+		return nil, nil, err
 	}
 
-	known, err := knownLocallyMapSet(ctx, st, maps)
+	known, err := knownLocallyMapSet(ctx, st, all)
 	if err != nil {
 		logs.errf(remote.ID, "sync remote %s (%s): %v", remote.Name, remote.ID, err)
-		return nil, err
+		return nil, nil, err
 	}
 
-	return mapsToSync(maps, remote.SyncNewMaps, selected, known), nil
+	return mapsToSync(all, remote.SyncNewMaps, selected, known), all, nil
+}
+
+// removeVanishedMaps deletes every local map mirrored from remote that the
+// remote no longer lists (see vanishedMaps), along with its files on disk.
+// A synced map can't be deleted by users, so this is the only way one goes
+// away. Callers must only pass a remoteMaps that came from a successful
+// listing — an error there aborts the pass before this is reached, so a
+// failed request can't be mistaken for "every map is gone".
+func removeVanishedMaps(ctx context.Context, st *store.Store, dataRoot string, remote store.SyncRemote, remoteMaps []store.MapRecord, logs *LogStore) error {
+	mirrored, err := st.ListSyncedMapIDs(ctx, remote.ID)
+	if err != nil {
+		logs.errf(remote.ID, "sync remote %s (%s): %v", remote.Name, remote.ID, err)
+		return err
+	}
+
+	for _, id := range vanishedMaps(mirrored, remoteMaps) {
+		logs.logf(remote.ID, "sync remote %s (%s): map %s is gone from the remote, deleting it locally", remote.Name, remote.ID, id)
+
+		if err := st.DeleteMap(ctx, id); err != nil && !errors.Is(err, store.ErrMapNotFound) {
+			err = fmt.Errorf("delete vanished map %s: %w", id, err)
+			logs.errf(remote.ID, "sync remote %s (%s): %v", remote.Name, remote.ID, err)
+
+			return err
+		}
+
+		if err := os.RemoveAll(tilearchive.MapDir(dataRoot, id)); err != nil {
+			// The row is already gone; a leftover directory is only wasted disk.
+			logs.errf(remote.ID, "sync remote %s (%s): remove files of map %s: %v", remote.Name, remote.ID, id, err)
+		}
+	}
+
+	return nil
 }
 
 // syncRemoteOnce performs one sync pass against remote: every map its
 // selective-sync policy selects (see mapsForRemote) is mirrored locally
 // (see store.UpsertSyncedMap), including every version and alias not yet
-// present locally. Maps are synced concurrently, bounded by
+// present locally, and every mirrored map the remote no longer lists is
+// deleted (see removeVanishedMaps). Maps are synced concurrently, bounded by
 // maxConcurrentMapSyncs.
 func syncRemoteOnce(ctx context.Context, st *store.Store, dataRoot string, client *Client, remote store.SyncRemote, logs *LogStore) error {
-	maps, err := mapsForRemote(ctx, st, client, remote, logs)
+	maps, remoteMaps, err := mapsForRemote(ctx, st, client, remote, logs)
 	if err != nil {
+		return err
+	}
+
+	if err := removeVanishedMaps(ctx, st, dataRoot, remote, remoteMaps, logs); err != nil {
 		return err
 	}
 

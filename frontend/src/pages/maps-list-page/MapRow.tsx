@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { IconButton, Stack, TableCell, TableRow, Tooltip, Typography } from '@mui/material';
+import { Chip, IconButton, Stack, TableCell, TableRow, Tooltip, Typography } from '@mui/material';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import SyncIcon from '@mui/icons-material/Sync';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VpnKeyOffIcon from '@mui/icons-material/VpnKeyOff';
 import { useApi } from '../../hooks/useApi.ts';
@@ -11,6 +13,8 @@ import { fmtDate } from '../../lib/format.ts';
 import './MapRow.scss';
 import DeleteIcon from '@mui/icons-material/Delete';
 import { ROUTES } from '../../routes.ts';
+import CopyMapDialog from '../../features/maps/CopyMapDialog.tsx';
+import { isSyncedMap, syncSourceLabel } from '../../features/maps/syncedMap.ts';
 
 export default function MapRow({
   map,
@@ -23,6 +27,7 @@ export default function MapRow({
   const api = useApi();
   const confirm = useConfirm();
   const [error, setError] = useState<string | null>(null);
+  const [copyOpen, setCopyOpen] = useState(false);
 
   const deleteMap = async () => {
     const ok = await confirm({
@@ -47,6 +52,14 @@ export default function MapRow({
         <TableCell>
           {map.name}
           <br />
+          {isSyncedMap(map) && (
+            <Chip
+              size="small"
+              variant="outlined"
+              icon={<SyncIcon />}
+              label={`Synced from ${syncSourceLabel(map)}`}
+            />
+          )}
           {map.visibleToAll && <VisibilityIcon fontSize="small" />}
           {map.anonymousAllowed && <VpnKeyOffIcon fontSize="small" />}
           <br />
@@ -83,15 +96,38 @@ export default function MapRow({
                 <VisibilityIcon fontSize="inherit" />
               </IconButton>
             </Tooltip>
-            <Tooltip title="Delete">
-              <IconButton color={'error'} size="small" onClick={deleteMap}>
-                <DeleteIcon fontSize="inherit" />
+            <Tooltip title="Copy">
+              <IconButton
+                size="small"
+                aria-label={`Copy ${map.name}`}
+                onClick={() => setCopyOpen(true)}
+              >
+                <ContentCopyIcon fontSize="inherit" />
               </IconButton>
+            </Tooltip>
+            <Tooltip
+              title={
+                isSyncedMap(map) ? 'A synced map is removed when its remote drops it' : 'Delete'
+              }
+            >
+              <span>
+                <IconButton
+                  color={'error'}
+                  size="small"
+                  disabled={isSyncedMap(map)}
+                  onClick={deleteMap}
+                >
+                  <DeleteIcon fontSize="inherit" />
+                </IconButton>
+              </span>
             </Tooltip>
           </Stack>
           <ErrorBanner message={error} />
         </TableCell>
       </TableRow>
+      {copyOpen && (
+        <CopyMapDialog map={map} onClose={() => setCopyOpen(false)} onCopied={onReload} />
+      )}
     </>
   );
 }

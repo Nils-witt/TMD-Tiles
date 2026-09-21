@@ -106,6 +106,10 @@ func MapAliasSetHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
+		if !requireNotSynced(w, r, st, id) {
+			return
+		}
+
 		alias := r.PathValue("alias")
 		if !validateAliasName(w, alias) {
 			return
@@ -146,6 +150,10 @@ func MapAliasDeleteHandler(st *store.Store) http.HandlerFunc {
 			func(p store.Permissions) bool { return p.CanEdit },
 			func(mp store.MapPermission) bool { return mp.CanEdit },
 		) {
+			return
+		}
+
+		if !requireNotSynced(w, r, st, id) {
 			return
 		}
 

@@ -137,7 +137,9 @@ func GeoObjectsListHandler(st *store.Store) http.HandlerFunc {
 // creates a new geo object (requires the can_edit_geo_objects permission,
 // global or per-map — a permission separate from the map's own can_edit, so
 // it can be granted without also granting the ability to edit the map
-// itself. It implies view access, so no separate check is needed).
+// itself. It implies view access, so no separate check is needed). Geo
+// objects of synced maps are refused with 409, as by the update and delete
+// handlers below (see requireNotSynced).
 func GeoObjectCreateHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		mapID, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -149,6 +151,10 @@ func GeoObjectCreateHandler(st *store.Store) http.HandlerFunc {
 			func(p store.Permissions) bool { return p.CanEditGeoObjects },
 			func(mp store.MapPermission) bool { return mp.CanEditGeoObjects },
 		) {
+			return
+		}
+
+		if !requireNotSynced(w, r, st, mapID) {
 			return
 		}
 
@@ -245,6 +251,10 @@ func GeoObjectUpdateHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
+		if !requireNotSynced(w, r, st, mapID) {
+			return
+		}
+
 		version, ok := resolveVersionSegment(w, r, st, mapID, r.PathValue("version"))
 		if !ok {
 			return
@@ -288,6 +298,10 @@ func GeoObjectDeleteHandler(st *store.Store) http.HandlerFunc {
 			func(p store.Permissions) bool { return p.CanDeleteGeoObjects },
 			func(mp store.MapPermission) bool { return mp.CanDeleteGeoObjects },
 		) {
+			return
+		}
+
+		if !requireNotSynced(w, r, st, mapID) {
 			return
 		}
 

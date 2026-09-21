@@ -37,6 +37,23 @@ func (s *Store) UpsertSyncedMap(ctx context.Context, id uuid.UUID, name string, 
 	return loadMapWithOwner(ctx, s.db, id)
 }
 
+// ListSyncedMapIDs returns the UUIDs of every local map mirrored from
+// remoteID (see UpsertSyncedMap) — including ones the remote's map
+// selection no longer covers, since they stay mirrored until the remote
+// itself stops listing them.
+func (s *Store) ListSyncedMapIDs(ctx context.Context, remoteID uuid.UUID) ([]uuid.UUID, error) {
+	ids := []uuid.UUID{}
+
+	err := s.db.WithContext(ctx).Model(&MapRecord{}).
+		Where("sync_remote_id = ?", remoteID).
+		Pluck("uuid", &ids).Error
+	if err != nil {
+		return nil, fmt.Errorf("list synced map ids: %w", err)
+	}
+
+	return ids, nil
+}
+
 // HasMapVersion reports whether version is already recorded locally for id.
 // Checked BEFORE downloading a version's archive, so a sync resumed after a
 // crash or restart never redundantly re-pulls an already-synced version.

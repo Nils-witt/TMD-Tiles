@@ -369,13 +369,20 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: The map is mirrored from a sync remote, which makes it read-only apart from its permissions and owner
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
     delete:
       tags: [maps]
       summary: Delete a map
       description: >-
         Requires the acting user's `can_delete` permission, or being the
         map's owner. Cascades and deletes the map's version
-        history.
+        history. A map mirrored from a sync remote can't be deleted this
+        way (409); the sync deletes it once the remote no longer lists it.
       responses:
         "204":
           description: Map deleted
@@ -385,6 +392,12 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: The map is mirrored from a sync remote
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
 
   /maps/{id}/versions:
     parameters:
@@ -462,8 +475,69 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: The map is mirrored from a sync remote, which makes it read-only apart from its permissions and owner
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
         "413":
           description: Upload exceeds the 1 GiB limit
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+  /maps/{id}/copy:
+    parameters:
+      - $ref: "#/components/parameters/MapId"
+    post:
+      tags: [maps]
+      summary: Copy a map
+      description: >-
+        Creates a copy of the map, owned by the acting user. Requires the
+        acting user's global `can_create` permission and view access to the
+        original. The copy keeps the original's `visibleToAll` and
+        `anonymousAllowed` flags and gets every version the acting user may
+        see (all of them for someone who may view all versions, otherwise
+        only the current one) with its tiles, geo objects, layers and the
+        aliases pointing at it. Versions keep their numbers, timestamps and
+        authors; geo objects get new UUIDs. The original's per-user and
+        per-group permission grants are copied too, but only if the acting
+        user could list them (an admin or the original's owner); for anyone
+        else they are left out. A map mirrored from a sync remote can be
+        copied; the copy is a plain local map. The request body is optional.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: The copy's name; defaults to the original's name followed by " (copy)".
+      responses:
+        "201":
+          description: The new map
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Map"
+        "400":
+          description: Invalid request body
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: A version was deleted while the map was being copied; try again
           content:
             text/plain:
               schema:
@@ -715,6 +789,12 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          description: The map is mirrored from a sync remote, which makes it read-only apart from its permissions and owner
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
     delete:
       tags: [maps]
       summary: Delete a version alias
@@ -728,6 +808,12 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          description: The map is mirrored from a sync remote, which makes it read-only apart from its permissions and owner
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
 
   /maps/{id}/owner:
     parameters:
@@ -1698,6 +1784,12 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: The map is mirrored from a sync remote, which makes it read-only apart from its permissions and owner
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
 
   /maps/{id}/version/{version}/geo-objects/{geoObjectId}:
     parameters:
@@ -1772,6 +1864,12 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: The map is mirrored from a sync remote, which makes it read-only apart from its permissions and owner
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
     delete:
       tags: [geo-objects]
       summary: Delete a geo object
@@ -1787,6 +1885,12 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: The map is mirrored from a sync remote, which makes it read-only apart from its permissions and owner
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
 
   /maps/{id}/version/{version}/layers:
     parameters:
@@ -2223,6 +2327,21 @@ components:
             global or per-map grants. Starts out equal to `createdBy` but,
             unlike it, can be transferred to another user later via
             `PUT /maps/{id}/owner`.
+        syncRemoteId:
+          type: string
+          format: uuid
+          description: >-
+            The sync remote this map is mirrored from; absent for a map that
+            lives only on this server. A synced map is read-only: changing
+            its details, uploading versions, and changing its aliases, geo
+            objects or layers, and deleting it, are refused with 409. Its
+            permissions and owner can still be managed. The sync itself
+            deletes the map once the remote no longer lists it.
+        syncRemoteName:
+          type: string
+          description: >-
+            The name of the sync remote in `syncRemoteId`, for display;
+            absent for a map that isn't synced.
 
     MapOwner:
       type: object

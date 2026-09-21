@@ -22,12 +22,15 @@ import LayerDialog from '../../features/maps/LayerDialog.tsx';
 import { layerNameFromFile } from '../../features/maps/layerName.ts';
 import { useConfirm } from '../../hooks/useConfirm.ts';
 import { useMap } from '../../hooks/useMap.ts';
+import SyncedMapNotice from '../../features/maps/SyncedMapNotice.tsx';
+import { isSyncedMap } from '../../features/maps/syncedMap.ts';
 import './LayersSidebar.scss';
 
 /** The GeoJSON layers of the selected version: each can be shown on the map,
  * and new ones are added from a GeoJSON file or drawn on the map. */
 export default function LayersSidebar() {
   const {
+    map,
     layers,
     visibleLayers,
     toggleLayerVisible,
@@ -40,6 +43,8 @@ export default function LayersSidebar() {
     layerDraft,
   } = useMap();
   const drafting = layerDraft.draft != null;
+  // A synced map's layers come from its remote, so they can't be changed here.
+  const readOnly = isSyncedMap(map);
   const confirm = useConfirm();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -107,7 +112,7 @@ export default function LayersSidebar() {
             <Button
               size="small"
               startIcon={<DrawIcon />}
-              disabled={drafting}
+              disabled={drafting || readOnly}
               onClick={() => layerDraft.start('point')}
             >
               Draw
@@ -116,6 +121,7 @@ export default function LayersSidebar() {
               size="small"
               variant="contained"
               startIcon={<AddIcon />}
+              disabled={readOnly}
               onClick={() => fileInputRef.current?.click()}
             >
               Add layer
@@ -131,6 +137,7 @@ export default function LayersSidebar() {
             onChange={(e) => void onFilePicked(e)}
           />
         </div>
+        {map && <SyncedMapNotice map={map} />}
         <ErrorBanner message={error} />
         <List dense disablePadding className="layers-sidebar__list">
           {layers.map((l) => {
@@ -146,13 +153,14 @@ export default function LayersSidebar() {
                       className="layers-sidebar__color"
                       label={`Color of ${l.name}`}
                       color={layerColors[l.name]}
+                      disabled={readOnly}
                       onSave={(color) => onColor(l.name, color)}
                     />
                     <IconButton
                       onClick={() => void onEdit(l.name)}
                       aria-label={`Edit ${l.name}`}
                       color="warning"
-                      disabled={drafting}
+                      disabled={drafting || readOnly}
                     >
                       <EditIcon />
                     </IconButton>
@@ -160,7 +168,7 @@ export default function LayersSidebar() {
                       onClick={() => void onDelete(l.name)}
                       aria-label={`Delete ${l.name}`}
                       color="error"
-                      disabled={layerDraft.draft?.editing?.name === l.name}
+                      disabled={readOnly || layerDraft.draft?.editing?.name === l.name}
                     >
                       <DeleteIcon />
                     </IconButton>

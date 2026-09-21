@@ -17,7 +17,8 @@ import (
 
 const maxUploadSize = 1 << 30 // 1 GiB
 
-// UploadMapVersionHandler serves POST /maps/{id}/upload.
+// UploadMapVersionHandler serves POST /maps/{id}/upload. Synced maps are
+// refused with 409 (see requireNotSynced).
 func UploadMapVersionHandler(st *store.Store, dataRoot string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -29,6 +30,10 @@ func UploadMapVersionHandler(st *store.Store, dataRoot string) http.HandlerFunc 
 			func(p store.Permissions) bool { return p.CanCreate },
 			func(mp store.MapPermission) bool { return mp.CanEdit },
 		) {
+			return
+		}
+
+		if !requireNotSynced(w, r, st, id) {
 			return
 		}
 

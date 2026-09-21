@@ -350,6 +350,7 @@ func registerRoutes(st *store.Store, config *ApplicationConfig, secret []byte, l
 	mux.Handle("DELETE /maps/{id}", guardAuth(webserver.DeleteMapHandler(st, config.DataRoot)))
 
 	mux.Handle("POST /maps/{id}/upload", guardAuth(webserver.UploadMapVersionHandler(st, config.DataRoot)))
+	mux.Handle("POST /maps/{id}/copy", guardAuth(webserver.MapCopyHandler(st, config.DataRoot)))
 	mux.Handle("GET /maps/{id}/versions", guardAuth(webserver.MapVersionsHandler(st)))
 
 	mux.Handle("GET /maps/{id}/permissions", guardAuth(webserver.MapPermissionsListHandler(st)))

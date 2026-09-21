@@ -100,14 +100,7 @@ func requireLayerWrite(w http.ResponseWriter, r *http.Request, st *store.Store) 
 		return layerPath{}, false
 	}
 
-	m, err := st.GetMap(r.Context(), mapID)
-	if err != nil {
-		writeStoreError(w, err, store.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to get map")
-		return layerPath{}, false
-	}
-
-	if m.SyncRemoteID != nil {
-		http.Error(w, "cannot change layers of a synced map; the next sync would overwrite them", http.StatusConflict)
+	if !requireNotSynced(w, r, st, mapID) {
 		return layerPath{}, false
 	}
 

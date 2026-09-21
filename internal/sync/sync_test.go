@@ -331,3 +331,26 @@ func TestReconcileLayersEmptyBothSides(t *testing.T) {
 		t.Fatalf("reconcileLayers(nil, nil) = (%+v, %+v), want (nil, nil)", toUpsert, toDelete)
 	}
 }
+
+func TestVanishedMaps(t *testing.T) {
+	t.Parallel()
+
+	kept, gone1, gone2 := uuid.New(), uuid.New(), uuid.New()
+
+	// The remote lists kept and a map that was never mirrored; gone1/gone2 are missing.
+	remote := []store.MapRecord{{UUID: kept}, {UUID: uuid.New()}}
+
+	got := vanishedMaps([]uuid.UUID{gone1, kept, gone2}, remote)
+
+	if len(got) != 2 || got[0] != gone1 || got[1] != gone2 {
+		t.Fatalf("vanishedMaps() = %v, want [%v %v]", got, gone1, gone2)
+	}
+}
+
+func TestVanishedMapsNothingMirrored(t *testing.T) {
+	t.Parallel()
+
+	if got := vanishedMaps(nil, []store.MapRecord{{UUID: uuid.New()}}); len(got) != 0 {
+		t.Fatalf("vanishedMaps() = %v, want empty when nothing is mirrored", got)
+	}
+}

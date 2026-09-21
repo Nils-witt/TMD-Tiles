@@ -37,6 +37,8 @@ import {
 import type { SortDirection } from '../../lib/sort.ts';
 import ErrorBanner from '../../components/ErrorBanner.tsx';
 import { useConfirm } from '../../hooks/useConfirm.ts';
+import SyncedMapNotice from '../../features/maps/SyncedMapNotice.tsx';
+import { isSyncedMap } from '../../features/maps/syncedMap.ts';
 
 function addressLine(o: GeoObject): string {
   const street = [o.street, o.housenumber].filter(Boolean).join(' ');
@@ -63,6 +65,8 @@ export default function GeoObjectsSidebar() {
     selectedVersion,
   } = useMap();
   const confirm = useConfirm();
+  // A synced map's geo objects come from its remote, so they can't be changed here.
+  const readOnly = isSyncedMap(map);
 
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [editingObject, setEditingObject] = useState<Partial<GeoObject> | null>(null);
@@ -160,6 +164,7 @@ export default function GeoObjectsSidebar() {
               size="small"
               variant="contained"
               startIcon={<AddLocationAltIcon />}
+              disabled={readOnly}
               onClick={onCreateObject}
             >
               New
@@ -233,6 +238,7 @@ export default function GeoObjectsSidebar() {
           </Menu>
           <Menu anchorEl={menuAnchor} open={menuAnchor != null} onClose={() => setMenuAnchor(null)}>
             <MenuItem
+              disabled={readOnly}
               onClick={() => {
                 setMenuAnchor(null);
                 setImportDialogOpen(true);
@@ -269,6 +275,7 @@ export default function GeoObjectsSidebar() {
                 size="small"
                 color="warning"
                 startIcon={<EditIcon />}
+                disabled={readOnly}
                 onClick={() => setAddressDialogOpen(true)}
               >
                 Address
@@ -277,6 +284,7 @@ export default function GeoObjectsSidebar() {
                 size="small"
                 color="error"
                 startIcon={<DeleteIcon />}
+                disabled={readOnly}
                 onClick={() => void onDeleteObjects(checkedObjects)}
               >
                 Delete
@@ -284,6 +292,7 @@ export default function GeoObjectsSidebar() {
             </>
           )}
         </div>
+        {map && <SyncedMapNotice map={map} />}
         <ErrorBanner message={deleteError} />
         <List dense disablePadding className="geo-objects-sidebar__list">
           {sortedGeoObjects.map((o) => (
@@ -297,6 +306,7 @@ export default function GeoObjectsSidebar() {
                     onClick={() => setEditingObject(o)}
                     aria-label="Edit"
                     color={'warning'}
+                    disabled={readOnly}
                   >
                     <EditIcon />
                   </IconButton>
@@ -304,6 +314,7 @@ export default function GeoObjectsSidebar() {
                     onClick={() => void onDeleteObjects([o])}
                     aria-label="Delete"
                     color={'error'}
+                    disabled={readOnly}
                   >
                     <DeleteIcon />
                   </IconButton>

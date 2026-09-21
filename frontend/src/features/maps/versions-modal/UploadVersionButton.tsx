@@ -4,16 +4,23 @@ import './UploadVersionButton.scss';
 
 export default function UploadVersionButton({
   uploading,
+  disabled = false,
   onFile,
 }: {
   uploading: boolean;
+  /** Set for a map whose versions can't be uploaded (a synced map). */
+  disabled?: boolean;
   onFile: (file: File | undefined) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
 
   return (
     <>
-      <Button size="small" disabled={uploading} onClick={() => inputRef.current?.click()}>
+      <Button
+        size="small"
+        disabled={uploading || disabled}
+        onClick={() => inputRef.current?.click()}
+      >
         Upload version
       </Button>
       <input

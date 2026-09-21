@@ -17,6 +17,8 @@ import { useAuth } from '../../hooks/useAuth.ts';
 import { useCurrentPermissions } from '../../hooks/useCurrentPermissions.ts';
 import { useMap } from '../../hooks/useMap.ts';
 import { useMaps } from '../../hooks/useMaps.ts';
+import SyncedMapNotice from '../../features/maps/SyncedMapNotice.tsx';
+import { isSyncedMap } from '../../features/maps/syncedMap.ts';
 
 import './MapDetailsPanel.scss';
 
@@ -63,6 +65,8 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
   const [anonymousAllowed, setAnonymousAllowed] = useState(map.anonymousAllowed);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // A synced map is overwritten by its next sync, so its details are read-only.
+  const readOnly = isSyncedMap(map);
 
   const dirty =
     name !== map.name ||
@@ -95,23 +99,30 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
   return (
     <Section title="Details">
       <Stack component="form" spacing={2} onSubmit={save}>
+        <SyncedMapNotice map={map} />
         <ErrorBanner message={error} />
         <TextField
           label="Name"
           required
           size="small"
+          disabled={readOnly}
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
         <TextField
           label="Current version (optional)"
           size="small"
+          disabled={readOnly}
           value={currentVersion}
           onChange={(e) => setCurrentVersion(e.target.value)}
         />
         <FormControlLabel
           control={
-            <Checkbox checked={visibleToAll} onChange={(e) => setVisibleToAll(e.target.checked)} />
+            <Checkbox
+              checked={visibleToAll}
+              disabled={readOnly}
+              onChange={(e) => setVisibleToAll(e.target.checked)}
+            />
           }
           label="Visible to all"
         />
@@ -119,16 +130,17 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
           control={
             <Checkbox
               checked={anonymousAllowed}
+              disabled={readOnly}
               onChange={(e) => setAnonymousAllowed(e.target.checked)}
             />
           }
           label="Anonymous tile access"
         />
         <Stack direction="row" spacing={1} className="map-details-panel__actions">
-          <Button onClick={reset} disabled={!dirty || saving}>
+          <Button onClick={reset} disabled={readOnly || !dirty || saving}>
             Reset
           </Button>
-          <Button type="submit" variant="contained" disabled={!dirty || saving}>
+          <Button type="submit" variant="contained" disabled={readOnly || !dirty || saving}>
             Save
           </Button>
         </Stack>

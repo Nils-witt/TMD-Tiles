@@ -17,12 +17,15 @@ export default function VersionsTable({
   versions,
   currentVersion,
   isAdmin,
+  canDelete = true,
   onDownload,
   onDelete,
 }: {
   versions: MapVersion[];
   currentVersion: string;
   isAdmin: boolean;
+  /** False for a map whose versions can't be deleted (a synced map). */
+  canDelete?: boolean;
   onDownload: (version: string) => void;
   onDelete: (version: string) => void;
 }) {
@@ -55,14 +58,18 @@ export default function VersionsTable({
                     </Button>
                     <Tooltip
                       title={
-                        v.version === currentVersion ? 'The current version cannot be deleted' : ''
+                        !canDelete
+                          ? 'Versions of a synced map cannot be deleted'
+                          : v.version === currentVersion
+                            ? 'The current version cannot be deleted'
+                            : ''
                       }
                     >
                       <span>
                         <Button
                           size="small"
                           color="error"
-                          disabled={v.version === currentVersion}
+                          disabled={!canDelete || v.version === currentVersion}
                           onClick={() => onDelete(v.version)}
                         >
                           Delete

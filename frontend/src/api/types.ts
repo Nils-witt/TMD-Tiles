@@ -10,6 +10,10 @@ export interface MapSummary {
   visibleToAll: boolean;
   anonymousAllowed: boolean;
   owner: string;
+  /** The sync remote this map is mirrored from; absent for a map that only lives on this server. */
+  syncRemoteId?: string;
+  /** The name of that sync remote. */
+  syncRemoteName?: string;
   createdAt: string;
   createdBy: string;
   updatedAt: string;

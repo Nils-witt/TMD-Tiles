@@ -44,12 +44,20 @@ type MapRecord struct {
 	CreatedBy        string    `json:"createdBy" gorm:"column:created_by;not null"`
 	UpdatedBy        string    `json:"updatedBy" gorm:"column:updated_by;not null"`
 	// OwnerID and SyncRemoteID back Owner/the sync_remote_id column; neither
-	// is read/written through GORM's struct API directly (owner_id is
-	// resolved to/from Owner below, sync_remote_id is only ever touched by
-	// the raw SQL in sync_maps.go), but both must exist as real fields for
+	// is written through GORM's struct API directly (owner_id is resolved
+	// to/from Owner below, sync_remote_id is only ever written by the raw
+	// SQL in sync_maps.go), but both must exist as real fields for
 	// AutoMigrate to create the columns.
-	OwnerID      int64      `json:"-" gorm:"column:owner_id;not null"`
-	SyncRemoteID *uuid.UUID `json:"-" gorm:"column:sync_remote_id;type:uuid"`
+	OwnerID int64 `json:"-" gorm:"column:owner_id;not null"`
+	// SyncRemoteID is the sync remote this map is mirrored from, or nil for
+	// a map that lives only on this server. A synced map is read-only apart
+	// from its permissions and owner: every sync tick would overwrite any
+	// other local change (see the webserver's requireNotSynced).
+	SyncRemoteID *uuid.UUID `json:"syncRemoteId,omitempty" gorm:"column:sync_remote_id;type:uuid"`
+	// SyncRemoteName is the name of that remote, for display. Like Owner it
+	// is a read-only, scan-only field, populated by the subquery in
+	// mapOwnerJoin; it is empty for a map that isn't synced.
+	SyncRemoteName string `json:"syncRemoteName,omitempty" gorm:"->;-:migration;column:sync_remote_name"`
 	// Owner is the username of the user who can do everything with this
 	// map (see isMapOwner in internal/webserver), regardless of global or
 	// per-map grants. It starts out equal to CreatedBy but, unlike it, can
@@ -69,11 +77,15 @@ func (MapRecord) TableName() string { return "maps" }
 
 // mapOwnerJoin joins maps to the users row its owner_id points at, aliased
 // owner_user, and selects that owner's username as the synthetic "owner"
-// column MapRecord.Owner scans from. Shared by every read that needs a full
-// MapRecord including its owner.
+// column MapRecord.Owner scans from, plus the name of the sync remote the
+// map is mirrored from (if any) as "sync_remote_name". The remote's name is
+// a subquery rather than a join so the sync_remotes columns can't make the
+// unqualified ones in MapFilter ambiguous. Shared by every read that needs a
+// full MapRecord including its owner.
 func mapOwnerJoin(db *gorm.DB) *gorm.DB {
 	return db.Joins("JOIN users owner_user ON owner_user.id = maps.owner_id").
-		Select("maps.*, owner_user.username AS owner")
+		Select("maps.*, owner_user.username AS owner, " +
+			"COALESCE((SELECT sr.name FROM sync_remotes sr WHERE sr.id = maps.sync_remote_id), '') AS sync_remote_name")
 }
 
 // loadMapWithOwner fetches map id via db (either s.db or a transaction),

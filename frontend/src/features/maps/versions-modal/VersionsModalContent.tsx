@@ -8,6 +8,8 @@ import UploadProgress from './UploadProgress';
 import UploadVersionButton from './UploadVersionButton';
 import VersionsTable from './VersionsTable';
 import { useMap } from '../../../hooks/useMap.ts';
+import SyncedMapNotice from '../SyncedMapNotice';
+import { isSyncedMap } from '../syncedMap';
 
 export default function VersionsModalContent({
   map,
@@ -27,6 +29,9 @@ export default function VersionsModalContent({
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState<{ loaded: number; total: number } | null>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
+  // A synced map's versions come from its remote: uploading one or deleting
+  // one is refused, since the next sync would undo it.
+  const synced = isSyncedMap(map);
 
   const handleUpload = async (file: File | undefined) => {
     if (!file || !map) return;
@@ -89,8 +94,11 @@ export default function VersionsModalContent({
       open={!!map}
       title={map ? `Versions — ${map.name}` : 'Versions'}
       onClose={onClose}
-      headerExtra={<UploadVersionButton uploading={uploading} onFile={handleUpload} />}
+      headerExtra={
+        <UploadVersionButton uploading={uploading} disabled={synced} onFile={handleUpload} />
+      }
     >
+      {map && <SyncedMapNotice map={map} />}
       <ErrorBanner message={error} />
       {progress && (
         <UploadProgress
@@ -103,6 +111,7 @@ export default function VersionsModalContent({
         versions={versions}
         currentVersion={map?.currentVersion ?? ''}
         isAdmin={isAdmin}
+        canDelete={!synced}
         onDownload={download}
         onDelete={remove}
       />

@@ -129,6 +129,28 @@ func requireMapPermission(w http.ResponseWriter, r *http.Request, st *store.Stor
 	return true
 }
 
+// requireNotSynced refuses, with a 409, a change to a map that is mirrored
+// from a sync remote: the next sync tick would overwrite it. Only a map's
+// permissions and its owner stay changeable locally. Call it
+// after the permission check, so a caller who couldn't change the map anyway
+// gets the same 403 whether or not it is synced. It writes the error
+// response (404 for an unknown map, 409, 500) and returns false if the
+// caller should stop.
+func requireNotSynced(w http.ResponseWriter, r *http.Request, st *store.Store, mapID uuid.UUID) bool {
+	m, err := st.GetMap(r.Context(), mapID)
+	if err != nil {
+		writeStoreError(w, err, store.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to get map")
+		return false
+	}
+
+	if m.SyncRemoteID != nil {
+		http.Error(w, "map is synced from a remote and read-only; only its permissions and owner can be changed", http.StatusConflict)
+		return false
+	}
+
+	return true
+}
+
 // ownerOrMapAllowed reports whether username may proceed on mapID because
 // they own it (see isMapOwner) or, failing that, because their per-map grant
 // satisfies mapAllowed.
@@ -591,7 +613,8 @@ func GetMapHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// UpdateMapHandler serves PUT /maps/{id}: update the map itself.
+// UpdateMapHandler serves PUT /maps/{id}: update the map itself. Synced maps
+// are refused with 409 (see requireNotSynced).
 func UpdateMapHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -603,7 +626,9 @@ func UpdateMapHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// DeleteMapHandler serves DELETE /maps/{id}: delete the map itself.
+// DeleteMapHandler serves DELETE /maps/{id}: delete the map itself. Synced
+// maps are refused with 409 (see requireNotSynced); the sync deletes them
+// itself once their remote stops listing them.
 func DeleteMapHandler(st *store.Store, dataRoot string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -620,6 +645,10 @@ func updateMapItem(w http.ResponseWriter, r *http.Request, st *store.Store, id u
 		func(p store.Permissions) bool { return p.CanEdit },
 		func(mp store.MapPermission) bool { return mp.CanEdit },
 	) {
+		return
+	}
+
+	if !requireNotSynced(w, r, st, id) {
 		return
 	}
 
@@ -649,6 +678,11 @@ func deleteMapItem(w http.ResponseWriter, r *http.Request, st *store.Store, data
 		func(p store.Permissions) bool { return p.CanDelete },
 		func(mp store.MapPermission) bool { return mp.CanDelete },
 	) {
+		return
+	}
+
+	// Only the sync removes a synced map, once its remote no longer lists it.
+	if !requireNotSynced(w, r, st, id) {
 		return
 	}
 
@@ -684,34 +718,48 @@ func MapVersionsHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		versions, err := st.ListMapVersions(r.Context(), id)
+		versions, err := viewableMapVersions(r.Context(), st, m)
 		if err != nil {
 			writeStoreError(w, err, store.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to list map versions")
 			return
 		}
 
-		versions, err = onlyViewableVersions(r.Context(), st, m, versions)
-		if err != nil {
-			http.Error(w, "failed to check permissions", http.StatusInternalServerError)
-			return
-		}
-
-		if apiKeyID, ok := auth.APIKeyIDFromContext(r.Context()); ok {
-			allowed, restricted, err := st.APIKeyScopedVersions(r.Context(), apiKeyID, id)
-			if err != nil {
-				http.Error(w, "failed to list map versions", http.StatusInternalServerError)
-				return
-			}
-
-			if restricted {
-				versions = slices.DeleteFunc(versions, func(v store.MapVersionRecord) bool {
-					return !slices.Contains(allowed, v.Version)
-				})
-			}
-		}
-
 		httputil.WriteJSON(w, http.StatusOK, versions)
 	}
+}
+
+// viewableMapVersions lists m's versions, most recent first, narrowed to the
+// ones the acting user may see: all of them for someone who may view all
+// versions, otherwise just the map's current version (see
+// onlyViewableVersions), and, if the request is authenticated by a scoped
+// API key that carries a version whitelist for m, only those versions (see
+// store.APIKeyScopedVersions). The caller must already have checked that the
+// user may view m itself. It returns store.ErrMapNotFound if m is gone.
+func viewableMapVersions(ctx context.Context, st *store.Store, m store.MapRecord) ([]store.MapVersionRecord, error) {
+	versions, err := st.ListMapVersions(ctx, m.UUID)
+	if err != nil {
+		return nil, err
+	}
+
+	versions, err = onlyViewableVersions(ctx, st, m, versions)
+	if err != nil {
+		return nil, fmt.Errorf("check version permissions: %w", err)
+	}
+
+	if apiKeyID, ok := auth.APIKeyIDFromContext(ctx); ok {
+		allowed, restricted, err := st.APIKeyScopedVersions(ctx, apiKeyID, m.UUID)
+		if err != nil {
+			return nil, fmt.Errorf("check api key version scope: %w", err)
+		}
+
+		if restricted {
+			versions = slices.DeleteFunc(versions, func(v store.MapVersionRecord) bool {
+				return !slices.Contains(allowed, v.Version)
+			})
+		}
+	}
+
+	return versions, nil
 }
 
 // onlyViewableVersions narrows versions to the ones the acting user may see:

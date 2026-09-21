@@ -242,3 +242,7 @@ $RECYCLE.BIN/
 
 # Node (Husky git hooks toolchain only — no JS runtime code in this repo)
 node_modules/
+/ca.pem
+/http-client.private.env.json
+
+/.claude

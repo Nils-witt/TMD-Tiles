@@ -105,6 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       username,
       isAuthenticated: !!username && !!token,
+      token,
       sessionMessage,
       login,
       logout,

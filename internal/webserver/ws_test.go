@@ -1,0 +1,294 @@
+package webserver
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+	"github.com/google/uuid"
+
+	"nilswitt.dev/tileserve-go/internal/auth"
+	"nilswitt.dev/tileserve-go/internal/events"
+)
+
+const (
+	wsTestAdmin  = "admin"
+	wsTestAlice  = "alice"
+	wsTestBob    = "bob"
+	wsTestUpdate = "update"
+)
+
+// fakeAccess is an eventAccess with fixed answers.
+type fakeAccess struct {
+	admins  map[string]bool
+	viewers map[string]bool // "user|mapID"
+	members map[string]bool // "user|groupID"
+	err     error
+}
+
+func (f fakeAccess) isAdmin(_ context.Context, username string) (bool, error) {
+	return f.admins[username], f.err
+}
+
+func (f fakeAccess) canViewMap(_ context.Context, mapID uuid.UUID, username string) (bool, error) {
+	return f.viewers[username+"|"+mapID.String()], f.err
+}
+
+func (f fakeAccess) isGroupMember(_ context.Context, groupID uuid.UUID, username string) (bool, error) {
+	return f.members[username+"|"+groupID.String()], f.err
+}
+
+func TestMayReceive(t *testing.T) {
+	t.Parallel()
+
+	mapA := uuid.NewString()
+	group := uuid.NewString()
+
+	access := fakeAccess{
+		admins:  map[string]bool{wsTestAdmin: true},
+		viewers: map[string]bool{"alice|" + mapA: true},
+		members: map[string]bool{"carol|" + group: true},
+	}
+
+	change := func(entity, action string) events.Event {
+		return events.Event{Type: events.TypeChange, Entity: entity, Action: action, MapID: mapA}
+	}
+
+	tests := []struct {
+		name string
+		user string
+		ev   events.Event
+		want bool
+	}{
+		{"viewer gets a geo object change", wsTestAlice, change(events.EntityGeoObject, wsTestUpdate), true},
+		{"non-viewer does not", wsTestBob, change(events.EntityGeoObject, wsTestUpdate), false},
+		{"viewer gets a map change", wsTestAlice, change(events.EntityMap, wsTestUpdate), true},
+		{"non-viewer does not get a map change", wsTestBob, change(events.EntityMap, wsTestUpdate), false},
+		{"everyone hears a map deletion", wsTestBob, change(events.EntityMap, events.ActionDelete), true},
+		{
+			"revoked user still hears their own revocation", wsTestBob,
+			events.Event{Type: events.TypeChange, Entity: events.EntityMapPermission, Action: "revoke", MapID: mapA, Username: wsTestBob},
+			true,
+		},
+		{
+			"other users don't hear someone else's grant", "dave",
+			events.Event{Type: events.TypeChange, Entity: events.EntityMapPermission, Action: "grant", MapID: mapA, Username: wsTestBob},
+			false,
+		},
+		{
+			"viewer hears someone else's grant", wsTestAlice,
+			events.Event{Type: events.TypeChange, Entity: events.EntityMapPermission, Action: "grant", MapID: mapA, Username: wsTestBob},
+			true,
+		},
+		{
+			"group member hears the group's revocation", "carol",
+			events.Event{Type: events.TypeChange, Entity: events.EntityGroupMapPermission, Action: "revoke", MapID: mapA, GroupID: group},
+			true,
+		},
+		{
+			"non-member does not", "dave",
+			events.Event{Type: events.TypeChange, Entity: events.EntityGroupMapPermission, Action: "revoke", MapID: mapA, GroupID: group},
+			false,
+		},
+		{"admin gets user changes", wsTestAdmin, events.Event{Type: events.TypeChange, Entity: events.EntityUser, Action: "create"}, true},
+		{"non-admin doesn't get user changes", wsTestAlice, events.Event{Type: events.TypeChange, Entity: events.EntityUser, Action: "create"}, false},
+		{"non-admin doesn't get audit changes", wsTestAlice, events.Event{Type: events.TypeChange, Entity: events.EntityAuditLog, Action: "create"}, false},
+		{"non-admin doesn't get sync remote changes", wsTestAlice, events.Event{Type: events.TypeChange, Entity: events.EntitySyncRemote, Action: wsTestUpdate}, false},
+		{"unattributable map event is admin only (admin)", wsTestAdmin, events.Event{Type: events.TypeChange, Entity: events.EntityGeoObject}, true},
+		{"unattributable map event is admin only (viewer)", wsTestAlice, events.Event{Type: events.TypeChange, Entity: events.EntityGeoObject}, false},
+		{"non-change types are never delivered", wsTestAdmin, events.Event{Type: "bogus", Entity: events.EntityUser}, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := mayReceive(context.Background(), access, tt.user, tt.ev); got != tt.want {
+				t.Errorf("mayReceive(%s, %+v) = %v, want %v", tt.user, tt.ev, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMayReceiveFailsClosedOnLookupError(t *testing.T) {
+	t.Parallel()
+
+	access := fakeAccess{
+		admins:  map[string]bool{wsTestAdmin: true},
+		viewers: map[string]bool{"alice|" + uuid.NewString(): true},
+		err:     errors.New("db down"),
+	}
+
+	for _, ev := range []events.Event{
+		{Type: events.TypeChange, Entity: events.EntityUser},
+		{Type: events.TypeChange, Entity: events.EntityMap, Action: wsTestUpdate, MapID: uuid.NewString()},
+	} {
+		if mayReceive(context.Background(), access, wsTestAdmin, ev) {
+			t.Errorf("mayReceive(%+v) delivered despite a lookup error", ev)
+		}
+	}
+}
+
+// wsTestServer serves the handler with the caller identified as username
+// ("" simulates a request that got past no authentication).
+func wsTestServer(t *testing.T, access eventAccess, hub *events.Hub, username string) *httptest.Server {
+	t.Helper()
+
+	h := serveWebSocket(access, hub)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if username != "" {
+			r = r.WithContext(auth.ContextWithUsername(r.Context(), username))
+		}
+
+		h(w, r)
+	}))
+	t.Cleanup(srv.Close)
+
+	return srv
+}
+
+// closeBody closes resp's body if there is one: a completed WebSocket
+// handshake leaves none to close.
+func closeBody(resp *http.Response) {
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+}
+
+func dial(t *testing.T, srv *httptest.Server) *websocket.Conn {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	c, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/ws", nil)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+
+	closeBody(resp)
+
+	t.Cleanup(func() { _ = c.CloseNow() })
+
+	return c
+}
+
+func readEvent(t *testing.T, c *websocket.Conn) events.Event {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	var ev events.Event
+	if err := wsjson.Read(ctx, c, &ev); err != nil {
+		t.Fatalf("read: %v", err)
+	}
+
+	return ev
+}
+
+// waitForSubscriber blocks until the handler has subscribed, so events
+// published afterwards can't be missed.
+func waitForSubscriber(t *testing.T, hub *events.Hub) {
+	t.Helper()
+
+	deadline := time.Now().Add(5 * time.Second)
+
+	for hub.Subscribers() == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("handler never subscribed")
+		}
+
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestWebSocketDeliversOnlyPermittedEvents(t *testing.T) {
+	t.Parallel()
+
+	visible, hidden := uuid.NewString(), uuid.NewString()
+	access := fakeAccess{viewers: map[string]bool{"alice|" + visible: true}}
+	hub := events.NewHub()
+
+	defer hub.Close()
+
+	c := dial(t, wsTestServer(t, access, hub, wsTestAlice))
+
+	waitForSubscriber(t, hub)
+
+	hub.Publish(events.Event{Entity: events.EntityGeoObject, Action: wsTestUpdate, ID: "x", MapID: hidden})
+	hub.Publish(events.Event{Entity: events.EntityUser, Action: wsTestUpdate, ID: wsTestBob})
+	hub.Publish(events.Event{Entity: events.EntityGeoObject, Action: wsTestUpdate, ID: "y", MapID: visible, Version: "3"})
+
+	ev := readEvent(t, c)
+	if ev.Type != events.TypeChange || ev.ID != "y" || ev.MapID != visible || ev.Version != "3" {
+		t.Errorf("first delivered event = %+v, want the visible geo object change", ev)
+	}
+}
+
+func TestWebSocketRejectsUnauthenticated(t *testing.T) {
+	t.Parallel()
+
+	srv := wsTestServer(t, fakeAccess{}, events.NewHub(), "")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	_, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/ws", nil)
+	if err == nil {
+		t.Fatal("dial succeeded without authentication")
+	}
+
+	defer closeBody(resp)
+
+	if resp == nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("response = %v, want 401", resp)
+	}
+}
+
+func TestWebSocketRejectsCrossOrigin(t *testing.T) {
+	t.Parallel()
+
+	srv := wsTestServer(t, fakeAccess{}, events.NewHub(), wsTestAlice)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	_, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/ws", &websocket.DialOptions{
+		HTTPHeader: http.Header{"Origin": {"https://evil.example"}},
+	})
+	if err == nil {
+		t.Fatal("dial succeeded from a foreign origin")
+	}
+
+	defer closeBody(resp)
+
+	if resp == nil || resp.StatusCode != http.StatusForbidden {
+		t.Errorf("response = %v, want 403", resp)
+	}
+}
+
+func TestWebSocketClosesWhenHubCloses(t *testing.T) {
+	t.Parallel()
+
+	hub := events.NewHub()
+	c := dial(t, wsTestServer(t, fakeAccess{}, hub, wsTestAlice))
+
+	waitForSubscriber(t, hub)
+	hub.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	_, _, err := c.Read(ctx)
+	if got := websocket.CloseStatus(err); got != websocket.StatusGoingAway {
+		t.Errorf("close status = %v (err %v), want StatusGoingAway", got, err)
+	}
+}

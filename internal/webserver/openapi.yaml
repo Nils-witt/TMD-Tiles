@@ -31,6 +31,8 @@ tags:
     description: Serving extracted map/tile files
   - name: ui
     description: Browser-based management UI
+  - name: realtime
+    description: WebSocket that pushes entity-change notices to clients
   - name: health
     description: Health check
 
@@ -239,6 +241,51 @@ paths:
           description: HTML management UI
           content:
             text/html:
+              schema:
+                type: string
+
+  /ws:
+    get:
+      tags: [realtime]
+      summary: Entity-change notices (WebSocket)
+      description: >-
+        Upgrades to a WebSocket over which the server pushes a JSON message
+        whenever an entity changes. The socket is send-only; a client that
+        sends data is disconnected. Browsers can't set an Authorization
+        header on a WebSocket, so authenticate with the `token` query
+        parameter. The token is checked once, when the connection opens.
+        The request must be same-origin (its `Origin`, if any, must match its
+        `Host`).
+
+
+        Messages carry identifiers only; fetch the data through the normal
+        endpoints. Map-related messages reach only users who can view the
+        map; `user`, `group`, `api_key`, `api_key_scope`, `sync_remote` and
+        `audit_log` messages reach admins only. A `resync` message means
+        messages were dropped because the client fell behind; refetch
+        everything. Messages sent while disconnected are not replayed.
+      security:
+        - bearerAuth: []
+        - tokenQuery: []
+      responses:
+        "101":
+          description: >-
+            Switching Protocols. Every server-to-client text frame is a
+            RealtimeMessage.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RealtimeMessage"
+        "401":
+          description: Missing or invalid token
+          content:
+            text/plain:
+              schema:
+                type: string
+        "403":
+          description: Cross-origin WebSocket request
+          content:
+            text/plain:
               schema:
                 type: string
 
@@ -2232,6 +2279,59 @@ components:
             $ref: "#/components/schemas/ErrorMessage"
 
   schemas:
+    RealtimeMessage:
+      type: object
+      required: [type]
+      description: >-
+        One message pushed over GET /ws. A `change` names the changed entity
+        by identifiers only; a `resync` means messages were dropped and the
+        client should refetch everything it shows.
+      properties:
+        type:
+          type: string
+          enum: [change, resync]
+        entity:
+          type: string
+          description: Audit-log entity type of what changed.
+          enum:
+            - map
+            - map_version
+            - map_version_layer
+            - map_alias
+            - map_owner
+            - map_permission
+            - group_map_permission
+            - geo_object
+            - user
+            - group
+            - api_key
+            - api_key_scope
+            - sync_remote
+            - audit_log
+        action:
+          type: string
+          description: >-
+            What happened. `sync` marks a change mirrored in by a sync worker,
+            sent once per changed map or version rather than per object.
+          enum: [create, update, delete, grant, revoke, upload, copy, trigger, sync]
+        id:
+          type: string
+          description: Identifier of the changed entity (its form depends on `entity`).
+        mapId:
+          type: string
+          format: uuid
+          description: The map the change belongs to, when it belongs to one.
+        version:
+          type: string
+          description: The map version the change belongs to, when it belongs to one.
+      example:
+        type: change
+        entity: geo_object
+        action: update
+        id: 0b0c1a0e-6a1c-4c8e-9a3e-1f0d6f2b7a11
+        mapId: 5d3f1f5e-3c0a-4c0e-8f6e-2b7f4f3a9c10
+        version: "3"
+
     ErrorMessage:
       type: string
       description: Plain-text error message.

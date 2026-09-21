@@ -105,6 +105,22 @@ func (s *Store) replaceGroupMembership(ctx context.Context, username string, ids
 	return nil
 }
 
+// IsGroupMember reports whether username currently belongs to group groupID.
+// Uncached: it's only consulted when deciding who to notify of a group's
+// permission change, which is rare.
+func (s *Store) IsGroupMember(ctx context.Context, groupID uuid.UUID, username string) (bool, error) {
+	var count int64
+
+	err := s.db.WithContext(ctx).Model(&groupMemberModel{}).
+		Where("group_id = ? AND username = ?", groupID, username).
+		Count(&count).Error
+	if err != nil {
+		return false, fmt.Errorf("check group membership: %w", err)
+	}
+
+	return count > 0, nil
+}
+
 // getOrCreateGroupByLDAPDN resolves the group linked to dn via
 // ldap_group_dn, auto-creating one the first time a login references a
 // directory group this server hasn't seen before — see

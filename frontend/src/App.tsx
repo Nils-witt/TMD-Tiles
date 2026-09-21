@@ -14,6 +14,7 @@ import BaseLayout from './components/BaseLayout.tsx';
 import { ApiProvider } from './contexts/ApiProvider.tsx';
 import { createQueryClient } from './api/queryClient.ts';
 import { MapProvider } from './contexts/MapProvider.tsx';
+import { RealtimeProvider } from './contexts/RealtimeProvider.tsx';
 import { ConfirmProvider } from './contexts/ConfirmProvider.tsx';
 import { ROUTES, ROUTE_SEGMENTS } from './routes.ts';
 
@@ -54,39 +55,41 @@ export default function App() {
           <ConfirmProvider>
             <AuthProvider>
               <ApiProvider>
-                <Suspense fallback={<RouteFallback />}>
-                  <Routes>
-                    <Route index element={<IndexRedirect />} />
-                    <Route path={ROUTE_SEGMENTS.base}>
-                      <Route path={ROUTE_SEGMENTS.login} element={<LoginPage />} />
-                      <Route element={<ProtectedRoute />}>
-                        <Route element={<BaseLayout />}>
-                          <Route index element={<Navigate to={ROUTES.maps} replace />} />
-                          <Route path={ROUTE_SEGMENTS.maps}>
-                            <Route index element={<MapsListPage />} />
-                            <Route path=":uuid" element={<MapProviderFromRoute />}>
-                              <Route index element={<MapPreviewPage />} />
+                <RealtimeProvider>
+                  <Suspense fallback={<RouteFallback />}>
+                    <Routes>
+                      <Route index element={<IndexRedirect />} />
+                      <Route path={ROUTE_SEGMENTS.base}>
+                        <Route path={ROUTE_SEGMENTS.login} element={<LoginPage />} />
+                        <Route element={<ProtectedRoute />}>
+                          <Route element={<BaseLayout />}>
+                            <Route index element={<Navigate to={ROUTES.maps} replace />} />
+                            <Route path={ROUTE_SEGMENTS.maps}>
+                              <Route index element={<MapsListPage />} />
+                              <Route path=":uuid" element={<MapProviderFromRoute />}>
+                                <Route index element={<MapPreviewPage />} />
+                              </Route>
                             </Route>
+                            <Route
+                              element={
+                                <AdminOnlyRoute>
+                                  <Outlet />
+                                </AdminOnlyRoute>
+                              }
+                            >
+                              <Route path={ROUTE_SEGMENTS.users} element={<UsersPage />} />
+                              <Route path={ROUTE_SEGMENTS.groups} element={<GroupsPage />} />
+                              <Route path={ROUTE_SEGMENTS.sync} element={<SyncPage />} />
+                              <Route path={ROUTE_SEGMENTS.audit} element={<AuditPage />} />
+                            </Route>
+                            <Route path="*" element={<NotFoundPage />} />
                           </Route>
-                          <Route
-                            element={
-                              <AdminOnlyRoute>
-                                <Outlet />
-                              </AdminOnlyRoute>
-                            }
-                          >
-                            <Route path={ROUTE_SEGMENTS.users} element={<UsersPage />} />
-                            <Route path={ROUTE_SEGMENTS.groups} element={<GroupsPage />} />
-                            <Route path={ROUTE_SEGMENTS.sync} element={<SyncPage />} />
-                            <Route path={ROUTE_SEGMENTS.audit} element={<AuditPage />} />
-                          </Route>
-                          <Route path="*" element={<NotFoundPage />} />
                         </Route>
                       </Route>
-                    </Route>
-                    <Route path="*" element={<IndexRedirect />} />
-                  </Routes>
-                </Suspense>
+                      <Route path="*" element={<IndexRedirect />} />
+                    </Routes>
+                  </Suspense>
+                </RealtimeProvider>
               </ApiProvider>
             </AuthProvider>
           </ConfirmProvider>

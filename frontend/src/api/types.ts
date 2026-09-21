@@ -56,6 +56,7 @@ export interface User {
   canEditGeoObjects: boolean;
   canDeleteGeoObjects: boolean;
   canViewAll: boolean;
+  canViewAllVersions: boolean;
   isAdmin: boolean;
   createdAt: string;
 }
@@ -69,6 +70,7 @@ export interface Group {
   canEditGeoObjects: boolean;
   canDeleteGeoObjects: boolean;
   canViewAll: boolean;
+  canViewAllVersions: boolean;
   isAdmin: boolean;
   ldapGroupDn?: string;
   oidcGroupClaim?: string;
@@ -82,6 +84,7 @@ export interface MapPermission {
   canDelete: boolean;
   canEditGeoObjects: boolean;
   canDeleteGeoObjects: boolean;
+  canViewAllVersions: boolean;
 }
 
 export interface MapGroupPermission {
@@ -91,6 +94,7 @@ export interface MapGroupPermission {
   canDelete: boolean;
   canEditGeoObjects: boolean;
   canDeleteGeoObjects: boolean;
+  canViewAllVersions: boolean;
 }
 
 export interface MapAlias {
@@ -201,6 +205,7 @@ export interface MapGrant {
   canDelete: boolean;
   canEditGeoObjects: boolean;
   canDeleteGeoObjects: boolean;
+  canViewAllVersions: boolean;
 }
 
 /** Global permission flags carried by a user or a group. */
@@ -211,6 +216,7 @@ export interface AccountPermissions {
   canEditGeoObjects: boolean;
   canDeleteGeoObjects: boolean;
   canViewAll: boolean;
+  canViewAllVersions: boolean;
   isAdmin: boolean;
 }
 

@@ -298,7 +298,11 @@ type Permissions struct {
 	CanEditGeoObjects   bool `json:"canEditGeoObjects"`
 	CanDeleteGeoObjects bool `json:"canDeleteGeoObjects"`
 	CanViewAll          bool `json:"canViewAll"`
-	IsAdmin             bool `json:"isAdmin"`
+	// CanViewAllVersions lets its holder see every version of a map they can
+	// see; without it (and without any of the flags in GrantsAllVersions) a
+	// map's viewers only get its current version.
+	CanViewAllVersions bool `json:"canViewAllVersions"`
+	IsAdmin            bool `json:"isAdmin"`
 }
 
 // GrantsMapVisibility reports whether p, on its own, is enough to make
@@ -306,8 +310,20 @@ type Permissions struct {
 // settings or any per-map grant: being able to modify a map or its geo
 // objects without being able to see it first would be nonsensical, and
 // CanViewAll exists precisely to grant that blanket visibility on its own.
+// CanViewAllVersions implies it too: seeing a map's other versions without
+// seeing the map itself would be nonsensical.
 func (p Permissions) GrantsMapVisibility() bool {
-	return p.IsAdmin || p.CanEdit || p.CanDelete || p.CanEditGeoObjects || p.CanDeleteGeoObjects || p.CanViewAll
+	return p.IsAdmin || p.CanEdit || p.CanDelete || p.CanEditGeoObjects || p.CanDeleteGeoObjects || p.CanViewAll || p.CanViewAllVersions
+}
+
+// GrantsAllVersions reports whether p, on its own, lets its holder see every
+// version of every map they can see, not just the current one. Besides
+// CanViewAllVersions itself that holds for admins and for anyone who can
+// modify maps or their geo objects, who already act on versions other than
+// the current one. CanViewAll, being view access, only covers the current
+// version.
+func (p Permissions) GrantsAllVersions() bool {
+	return p.IsAdmin || p.CanEdit || p.CanDelete || p.CanEditGeoObjects || p.CanDeleteGeoObjects || p.CanViewAllVersions
 }
 
 // GetPermissions returns the global permissions for username, OR'd together
@@ -332,17 +348,17 @@ func (s *Store) GetPermissions(ctx context.Context, username string) (Permission
 		SELECT
 			bool_or(can_create), bool_or(can_edit), bool_or(can_delete),
 			bool_or(can_edit_geo_objects), bool_or(can_delete_geo_objects),
-			bool_or(can_view_all), bool_or(is_admin)
+			bool_or(can_view_all), bool_or(can_view_all_versions), bool_or(is_admin)
 		FROM (
-			SELECT can_create, can_edit, can_delete, can_edit_geo_objects, can_delete_geo_objects, can_view_all, is_admin
+			SELECT can_create, can_edit, can_delete, can_edit_geo_objects, can_delete_geo_objects, can_view_all, can_view_all_versions, is_admin
 			FROM users WHERE username = ?
 			UNION ALL
-			SELECT g.can_create, g.can_edit, g.can_delete, g.can_edit_geo_objects, g.can_delete_geo_objects, g.can_view_all, g.is_admin
+			SELECT g.can_create, g.can_edit, g.can_delete, g.can_edit_geo_objects, g.can_delete_geo_objects, g.can_view_all, g.can_view_all_versions, g.is_admin
 			FROM groups g
 			JOIN group_members gm ON gm.group_id = g.id
 			WHERE gm.username = ?
 		) combined
-	`, username, username).Row().Scan(&p.CanCreate, &p.CanEdit, &p.CanDelete, &p.CanEditGeoObjects, &p.CanDeleteGeoObjects, &p.CanViewAll, &p.IsAdmin)
+	`, username, username).Row().Scan(&p.CanCreate, &p.CanEdit, &p.CanDelete, &p.CanEditGeoObjects, &p.CanDeleteGeoObjects, &p.CanViewAll, &p.CanViewAllVersions, &p.IsAdmin)
 	if err != nil {
 		return Permissions{}, fmt.Errorf("get permissions for %q: %w", username, err)
 	}

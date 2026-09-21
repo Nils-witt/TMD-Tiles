@@ -5,6 +5,7 @@ export interface UserPermState {
   canEditGeoObjects: boolean;
   canDeleteGeoObjects: boolean;
   canViewAll: boolean;
+  canViewAllVersions: boolean;
   isAdmin: boolean;
 }
 
@@ -15,5 +16,6 @@ export const defaultCreatePerms: UserPermState = {
   canEditGeoObjects: true,
   canDeleteGeoObjects: true,
   canViewAll: false,
+  canViewAllVersions: false,
   isAdmin: false,
 };

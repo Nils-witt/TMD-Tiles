@@ -184,12 +184,12 @@ func (s *Store) ListMaps(ctx context.Context, username string, bypassVisibility 
 		Where(`(? OR visible_to_all OR owner_user.username = ? OR EXISTS (
 			SELECT 1 FROM map_permissions mp
 			WHERE mp.map_uuid = maps.uuid AND mp.username = ?
-			  AND (mp.can_view OR mp.can_edit OR mp.can_delete OR mp.can_edit_geo_objects OR mp.can_delete_geo_objects)
+			  AND (mp.can_view OR mp.can_edit OR mp.can_delete OR mp.can_edit_geo_objects OR mp.can_delete_geo_objects OR mp.can_view_all_versions)
 		) OR EXISTS (
 			SELECT 1 FROM group_map_permissions gmp
 			JOIN group_members gm ON gm.group_id = gmp.group_id
 			WHERE gmp.map_uuid = maps.uuid AND gm.username = ?
-			  AND (gmp.can_view OR gmp.can_edit OR gmp.can_delete OR gmp.can_edit_geo_objects OR gmp.can_delete_geo_objects)
+			  AND (gmp.can_view OR gmp.can_edit OR gmp.can_delete OR gmp.can_edit_geo_objects OR gmp.can_delete_geo_objects OR gmp.can_view_all_versions)
 		))`, bypassVisibility, username, username, username).
 		Scopes(filter.Scope()).
 		Order("maps.created_at DESC").

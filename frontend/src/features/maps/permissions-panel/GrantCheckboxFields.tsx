@@ -1,6 +1,8 @@
 import { Checkbox, FormControlLabel } from '@mui/material';
-import type { GrantFormState } from './grantForm';
+import { GRANT_FIELDS, type GrantFormState } from './grantForm';
+import './GrantCheckboxFields.scss';
 
+/** The checkboxes of a per-map grant, wrapping to the width they're given. */
 export default function GrantCheckboxFields({
   value,
   onChange,
@@ -9,52 +11,19 @@ export default function GrantCheckboxFields({
   onChange: (patch: Partial<GrantFormState>) => void;
 }) {
   return (
-    <>
-      <FormControlLabel
-        control={
-          <Checkbox
-            checked={value.canView}
-            onChange={(e) => onChange({ canView: e.target.checked })}
-          />
-        }
-        label="Can view"
-      />
-      <FormControlLabel
-        control={
-          <Checkbox
-            checked={value.canEdit}
-            onChange={(e) => onChange({ canEdit: e.target.checked })}
-          />
-        }
-        label="Can edit"
-      />
-      <FormControlLabel
-        control={
-          <Checkbox
-            checked={value.canDelete}
-            onChange={(e) => onChange({ canDelete: e.target.checked })}
-          />
-        }
-        label="Can delete"
-      />
-      <FormControlLabel
-        control={
-          <Checkbox
-            checked={value.canEditGeoObjects}
-            onChange={(e) => onChange({ canEditGeoObjects: e.target.checked })}
-          />
-        }
-        label="Can edit geo objects"
-      />
-      <FormControlLabel
-        control={
-          <Checkbox
-            checked={value.canDeleteGeoObjects}
-            onChange={(e) => onChange({ canDeleteGeoObjects: e.target.checked })}
-          />
-        }
-        label="Can delete geo objects"
-      />
-    </>
+    <div className="grant-fields">
+      {GRANT_FIELDS.map(({ key, label }) => (
+        <FormControlLabel
+          key={key}
+          control={
+            <Checkbox
+              checked={value[key]}
+              onChange={(e) => onChange({ [key]: e.target.checked })}
+            />
+          }
+          label={label}
+        />
+      ))}
+    </div>
   );
 }

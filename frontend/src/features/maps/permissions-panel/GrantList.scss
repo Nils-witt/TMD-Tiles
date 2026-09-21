@@ -1,0 +1,14 @@
+.grant-list-section + .grant-list-section {
+  margin-top: 24px;
+}
+
+.grant-list-section__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.grant-list-section__empty {
+  margin-top: 8px;
+}

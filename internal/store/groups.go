@@ -33,6 +33,7 @@ type GroupRecord struct {
 	CanEditGeoObjects   bool      `json:"canEditGeoObjects" gorm:"column:can_edit_geo_objects;not null;default:false"`
 	CanDeleteGeoObjects bool      `json:"canDeleteGeoObjects" gorm:"column:can_delete_geo_objects;not null;default:false"`
 	CanViewAll          bool      `json:"canViewAll" gorm:"column:can_view_all;not null;default:false"`
+	CanViewAllVersions  bool      `json:"canViewAllVersions" gorm:"column:can_view_all_versions;not null;default:false"`
 	IsAdmin             bool      `json:"isAdmin" gorm:"column:is_admin;not null;default:false"`
 	LDAPGroupDN         string    `json:"ldapGroupDn" gorm:"column:ldap_group_dn;not null;default:''"`
 	OIDCGroupClaim      string    `json:"oidcGroupClaim" gorm:"column:oidc_group_claim;not null;default:''"`
@@ -104,6 +105,7 @@ func (s *Store) CreateGroup(ctx context.Context, name string, perms Permissions,
 		CanEditGeoObjects:   perms.CanEditGeoObjects,
 		CanDeleteGeoObjects: perms.CanDeleteGeoObjects,
 		CanViewAll:          perms.CanViewAll,
+		CanViewAllVersions:  perms.CanViewAllVersions,
 		IsAdmin:             perms.IsAdmin,
 		LDAPGroupDN:         ldapGroupDN,
 		OIDCGroupClaim:      oidcGroupClaim,
@@ -137,6 +139,7 @@ func (s *Store) UpdateGroup(ctx context.Context, id uuid.UUID, name string, perm
 		"can_edit_geo_objects":   perms.CanEditGeoObjects,
 		"can_delete_geo_objects": perms.CanDeleteGeoObjects,
 		"can_view_all":           perms.CanViewAll,
+		"can_view_all_versions":  perms.CanViewAllVersions,
 		"is_admin":               perms.IsAdmin,
 		"ldap_group_dn":          ldapGroupDN,
 		"oidc_group_claim":       oidcGroupClaim,

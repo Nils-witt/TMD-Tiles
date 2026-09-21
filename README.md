@@ -130,9 +130,9 @@ existing map/version directory that doesn't already have one (e.g. one extracted
 requires a re-upload.
 
 Every user has global permission flags — `can_create`, `can_edit`, `can_delete`, `can_edit_geo_objects`,
-`can_delete_geo_objects`, `can_view_all`, and `is_admin` — checked on the corresponding requests (`is_admin` also
-gates the Users API below). Seeded/new users default to `true` for every flag except `can_view_all`, which defaults
-to `false` and must be granted explicitly (see below).
+`can_delete_geo_objects`, `can_view_all`, `can_view_all_versions`, and `is_admin` — checked on the corresponding
+requests (`is_admin` also gates the Users API below). Seeded/new users default to `true` for every flag except
+`can_view_all` and `can_view_all_versions`, which default to `false` and must be granted explicitly (see below).
 
 #### Map visibility
 
@@ -140,10 +140,33 @@ Maps are **private by default** (`visibleToAll: false`). A map is visible to a u
 true: it's marked `visibleToAll`, the user created it, the user is an admin, the user's global `can_edit`,
 `can_delete`, `can_edit_geo_objects`, or `can_delete_geo_objects` permission already lets them act on every map (so
 hiding one from view would be inconsistent), the user holds `can_view_all` (a standalone permission granting view
-access to every map without also granting any ability to modify one), or the user holds a per-map
-`can_view`/`can_edit`/`can_delete` grant (see below). `GET /maps` only returns maps the acting user can see; `GET
+access to every map without also granting any ability to modify one) or `can_view_all_versions` (see below), or the
+user holds a per-map `can_view`/`can_edit`/`can_delete`/`can_view_all_versions` grant (see below). `GET /maps` only returns maps the acting user can see; `GET
 /maps/<uuid>`, `.../versions`, `.../version/<version>/...`, and `.../version/<version>/bounds` all return `403
 Forbidden` for a map the acting user can't see.
+
+#### Version visibility
+
+Seeing a map does not mean seeing all of its versions: **view access only covers the map's current version.** Every
+version-scoped request (`.../version/<version>/...` — tiles, bounds, archive, geo objects, layers — whether addressed by
+number, alias or `current`) for any other version returns `403 Forbidden`, and `GET /maps/<uuid>/versions` lists only
+the current version. A version is open to everyone who can see the map while it is current, and stays open to the
+users below after a newer one takes its place. Seeing every version requires one of:
+
+- the user is an admin or owns the map,
+- the user holds a global `can_edit`, `can_delete`, `can_edit_geo_objects`, `can_delete_geo_objects` or
+  `can_view_all_versions` permission (through their own flags or a group's),
+- the user holds a per-map (or per-group) `can_edit`, `can_delete`, `can_edit_geo_objects`, `can_delete_geo_objects` or
+  `can_view_all_versions` grant.
+
+`can_view_all` and `can_view` (global or per map), `visibleToAll` and anonymous access grant the current version only.
+`can_view_all_versions` also implies view access to the map itself, like the edit and delete permissions do. An API
+key acts with its user's permissions, so **a sync remote's API key must belong to a user who may view all versions**
+(an admin, say) — otherwise the remote lists only its current version and the mirror silently misses the older ones.
+
+Upgrading: existing users and grants get `can_view_all_versions = false`, so anyone who only had view access loses the
+older versions until it is granted. That includes anonymous clients pinned to a version (or an alias for one) that is
+no longer current.
 
 #### Anonymous tile access
 
@@ -173,11 +196,11 @@ forward a client-supplied value unchanged.
 
 #### Per-map permissions
 
-On top of the global flags, admins can grant a specific user `can_view`/`can_edit`/`can_delete` on a single map,
+On top of the global flags, admins can grant a specific user `can_view`/`can_edit`/`can_delete`/`can_view_all_versions` on a single map,
 without giving them the matching global permission (which would apply to every map). A per-map grant only ever
 adds capability — a user who already has the global flag doesn't need one, and a grant can't take capability away
 from someone who does. `PUT`/`DELETE /maps/<uuid>` and `POST /maps/<uuid>/upload` all accept either the global flag
-or a matching per-map grant; an edit or delete grant also implies view access.
+or a matching per-map grant; an edit, delete or view-all-versions grant also implies view access.
 
 ```sh
 # list a map's per-user grants
@@ -186,6 +209,10 @@ curl localhost:8085/maps/<uuid>/permissions -H "Authorization: Bearer <token>"
 # grant (or replace) alice's view+edit access to just this map
 curl -X PUT localhost:8085/maps/<uuid>/permissions/alice -H "Authorization: Bearer <token>" \
   -d '{"canView":true,"canEdit":true,"canDelete":false}'
+
+# let bob see every version of this map, not just the current one
+curl -X PUT localhost:8085/maps/<uuid>/permissions/bob -H "Authorization: Bearer <token>" \
+  -d '{"canView":true,"canViewAllVersions":true}'
 
 # revoke it
 curl -X DELETE localhost:8085/maps/<uuid>/permissions/alice -H "Authorization: Bearer <token>"

@@ -101,6 +101,7 @@ export default function CreateGroupCard({
         {cb('canEditGeoObjects', 'Can edit geo objects')}
         {cb('canDeleteGeoObjects', 'Can delete geo objects')}
         {cb('canViewAll', 'Can view all maps')}
+        {cb('canViewAllVersions', 'Can view all versions')}
         {cb('isAdmin', 'Admin')}
         <Button type="submit" variant="contained">
           Create

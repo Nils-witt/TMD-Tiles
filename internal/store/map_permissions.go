@@ -24,6 +24,7 @@ type mapPermissionModel struct {
 	CanDelete           bool      `gorm:"column:can_delete;not null;default:false"`
 	CanEditGeoObjects   bool      `gorm:"column:can_edit_geo_objects;not null;default:false"`
 	CanDeleteGeoObjects bool      `gorm:"column:can_delete_geo_objects;not null;default:false"`
+	CanViewAllVersions  bool      `gorm:"column:can_view_all_versions;not null;default:false"`
 	GrantedAt           time.Time `gorm:"column:granted_at;not null;default:now()"`
 	GrantedBy           string    `gorm:"column:granted_by;not null"`
 }
@@ -39,19 +40,29 @@ func (mapPermissionModel) TableName() string { return "map_permissions" }
 // and CanDeleteGeoObjects are separate from CanEdit/CanDelete: they grant
 // (and imply view via) geo object write access specifically, without also
 // granting the ability to edit/delete the map itself, its versions, or its
-// aliases.
+// aliases. CanView only covers the map's current version; CanViewAllVersions
+// (which also implies view) extends that to every version.
 type MapPermission struct {
 	CanView             bool
 	CanEdit             bool
 	CanDelete           bool
 	CanEditGeoObjects   bool
 	CanDeleteGeoObjects bool
+	CanViewAllVersions  bool
 }
 
 // GrantsVisibility reports whether mp, on its own, is enough to make its
-// map visible to its holder: any of the five grants implies view.
+// map visible to its holder: any of the six grants implies view.
 func (mp MapPermission) GrantsVisibility() bool {
-	return mp.CanView || mp.CanEdit || mp.CanDelete || mp.CanEditGeoObjects || mp.CanDeleteGeoObjects
+	return mp.CanView || mp.GrantsAllVersions()
+}
+
+// GrantsAllVersions reports whether mp, on its own, lets its holder see every
+// version of its map rather than just the current one: besides
+// CanViewAllVersions itself, the edit and delete grants do, since they let
+// their holder act on versions other than the current one.
+func (mp MapPermission) GrantsAllVersions() bool {
+	return mp.CanEdit || mp.CanDelete || mp.CanEditGeoObjects || mp.CanDeleteGeoObjects || mp.CanViewAllVersions
 }
 
 // MapPermissionRecord is the persisted form of a per-map permission grant.
@@ -62,6 +73,7 @@ type MapPermissionRecord struct {
 	CanDelete           bool      `json:"canDelete"`
 	CanEditGeoObjects   bool      `json:"canEditGeoObjects"`
 	CanDeleteGeoObjects bool      `json:"canDeleteGeoObjects"`
+	CanViewAllVersions  bool      `json:"canViewAllVersions"`
 	GrantedAt           time.Time `json:"grantedAt"`
 	GrantedBy           string    `json:"grantedBy"`
 }
@@ -85,22 +97,22 @@ func (s *Store) GetMapPermission(ctx context.Context, mapID uuid.UUID, username 
 	// sql.NullBool rather than plain bool for that reason; NullBool.Bool is
 	// already false when Valid is false, which correctly collapses to the
 	// same zero-value MapPermission{} a not-found row would give.
-	var canView, canEdit, canDelete, canEditGeo, canDeleteGeo sql.NullBool
+	var canView, canEdit, canDelete, canEditGeo, canDeleteGeo, canViewAllVersions sql.NullBool
 
 	err := s.db.WithContext(ctx).Raw(`
 		SELECT
 			bool_or(can_view), bool_or(can_edit), bool_or(can_delete),
-			bool_or(can_edit_geo_objects), bool_or(can_delete_geo_objects)
+			bool_or(can_edit_geo_objects), bool_or(can_delete_geo_objects), bool_or(can_view_all_versions)
 		FROM (
-			SELECT can_view, can_edit, can_delete, can_edit_geo_objects, can_delete_geo_objects
+			SELECT can_view, can_edit, can_delete, can_edit_geo_objects, can_delete_geo_objects, can_view_all_versions
 			FROM map_permissions WHERE map_uuid = ? AND username = ?
 			UNION ALL
-			SELECT gmp.can_view, gmp.can_edit, gmp.can_delete, gmp.can_edit_geo_objects, gmp.can_delete_geo_objects
+			SELECT gmp.can_view, gmp.can_edit, gmp.can_delete, gmp.can_edit_geo_objects, gmp.can_delete_geo_objects, gmp.can_view_all_versions
 			FROM group_map_permissions gmp
 			JOIN group_members gm ON gm.group_id = gmp.group_id
 			WHERE gmp.map_uuid = ? AND gm.username = ?
 		) combined
-	`, mapID, username, mapID, username).Row().Scan(&canView, &canEdit, &canDelete, &canEditGeo, &canDeleteGeo)
+	`, mapID, username, mapID, username).Row().Scan(&canView, &canEdit, &canDelete, &canEditGeo, &canDeleteGeo, &canViewAllVersions)
 	if err != nil {
 		return MapPermission{}, fmt.Errorf("get map permission: %w", err)
 	}
@@ -111,6 +123,7 @@ func (s *Store) GetMapPermission(ctx context.Context, mapID uuid.UUID, username 
 		CanDelete:           canDelete.Bool,
 		CanEditGeoObjects:   canEditGeo.Bool,
 		CanDeleteGeoObjects: canDeleteGeo.Bool,
+		CanViewAllVersions:  canViewAllVersions.Bool,
 	}
 
 	s.mapPermCache.set(key, mp)
@@ -132,7 +145,7 @@ func (s *Store) ListAllMapPermissions(ctx context.Context) ([]MapPermissionEntry
 	rows, err := s.db.WithContext(ctx).Raw(`
 		SELECT
 			m.uuid, m.name, m.current_version, m.visible_to_all, m.anonymous_allowed, m.created_at, m.updated_at, m.created_by, m.updated_by, owner_user.username,
-			mp.username, mp.can_view, mp.can_edit, mp.can_delete, mp.can_edit_geo_objects, mp.can_delete_geo_objects, mp.granted_at, mp.granted_by
+			mp.username, mp.can_view, mp.can_edit, mp.can_delete, mp.can_edit_geo_objects, mp.can_delete_geo_objects, mp.can_view_all_versions, mp.granted_at, mp.granted_by
 		FROM map_permissions mp
 		JOIN maps m ON m.uuid = mp.map_uuid
 		JOIN users owner_user ON owner_user.id = m.owner_id
@@ -150,7 +163,7 @@ func (s *Store) ListAllMapPermissions(ctx context.Context) ([]MapPermissionEntry
 
 		err := rows.Scan(
 			&e.Map.UUID, &e.Map.Name, &e.Map.CurrentVersion, &e.Map.VisibleToAll, &e.Map.AnonymousAllowed, &e.Map.CreatedAt, &e.Map.UpdatedAt, &e.Map.CreatedBy, &e.Map.UpdatedBy, &e.Map.Owner,
-			&e.Permission.Username, &e.Permission.CanView, &e.Permission.CanEdit, &e.Permission.CanDelete, &e.Permission.CanEditGeoObjects, &e.Permission.CanDeleteGeoObjects, &e.Permission.GrantedAt, &e.Permission.GrantedBy,
+			&e.Permission.Username, &e.Permission.CanView, &e.Permission.CanEdit, &e.Permission.CanDelete, &e.Permission.CanEditGeoObjects, &e.Permission.CanDeleteGeoObjects, &e.Permission.CanViewAllVersions, &e.Permission.GrantedAt, &e.Permission.GrantedBy,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("list all map permissions: %w", err)
@@ -183,17 +196,17 @@ func (s *Store) ListMapPermissions(ctx context.Context, mapID uuid.UUID) ([]MapP
 
 // SetMapPermission creates or replaces username's per-map grant for mapID.
 // It returns ErrMapPermissionInvalid if mapID or username don't exist.
-func (s *Store) SetMapPermission(ctx context.Context, mapID uuid.UUID, username string, canView, canEdit, canDelete, canEditGeoObjects, canDeleteGeoObjects bool, grantedBy string) (MapPermissionRecord, error) {
+func (s *Store) SetMapPermission(ctx context.Context, mapID uuid.UUID, username string, mp MapPermission, grantedBy string) (MapPermissionRecord, error) {
 	var grantedAt time.Time
 
 	err := s.db.WithContext(ctx).Raw(`
-		INSERT INTO map_permissions (map_uuid, username, can_view, can_edit, can_delete, can_edit_geo_objects, can_delete_geo_objects, granted_by)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO map_permissions (map_uuid, username, can_view, can_edit, can_delete, can_edit_geo_objects, can_delete_geo_objects, can_view_all_versions, granted_by)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (map_uuid, username)
-		DO UPDATE SET can_view = ?, can_edit = ?, can_delete = ?, can_edit_geo_objects = ?, can_delete_geo_objects = ?, granted_by = ?, granted_at = now()
+		DO UPDATE SET can_view = ?, can_edit = ?, can_delete = ?, can_edit_geo_objects = ?, can_delete_geo_objects = ?, can_view_all_versions = ?, granted_by = ?, granted_at = now()
 		RETURNING granted_at
-	`, mapID, username, canView, canEdit, canDelete, canEditGeoObjects, canDeleteGeoObjects, grantedBy,
-		canView, canEdit, canDelete, canEditGeoObjects, canDeleteGeoObjects, grantedBy).
+	`, mapID, username, mp.CanView, mp.CanEdit, mp.CanDelete, mp.CanEditGeoObjects, mp.CanDeleteGeoObjects, mp.CanViewAllVersions, grantedBy,
+		mp.CanView, mp.CanEdit, mp.CanDelete, mp.CanEditGeoObjects, mp.CanDeleteGeoObjects, mp.CanViewAllVersions, grantedBy).
 		Row().Scan(&grantedAt)
 	if err != nil {
 		if isPgErrCode(err, "23503") {
@@ -207,11 +220,12 @@ func (s *Store) SetMapPermission(ctx context.Context, mapID uuid.UUID, username 
 
 	return MapPermissionRecord{
 		Username:            username,
-		CanView:             canView,
-		CanEdit:             canEdit,
-		CanDelete:           canDelete,
-		CanEditGeoObjects:   canEditGeoObjects,
-		CanDeleteGeoObjects: canDeleteGeoObjects,
+		CanView:             mp.CanView,
+		CanEdit:             mp.CanEdit,
+		CanDelete:           mp.CanDelete,
+		CanEditGeoObjects:   mp.CanEditGeoObjects,
+		CanDeleteGeoObjects: mp.CanDeleteGeoObjects,
+		CanViewAllVersions:  mp.CanViewAllVersions,
 		GrantedAt:           grantedAt,
 		GrantedBy:           grantedBy,
 	}, nil

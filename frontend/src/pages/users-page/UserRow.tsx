@@ -87,6 +87,9 @@ export default function UserRow({
         {cb('canViewAll')}
       </TableCell>
       <TableCell align="center" padding="checkbox">
+        {cb('canViewAllVersions')}
+      </TableCell>
+      <TableCell align="center" padding="checkbox">
         {cb('isAdmin')}
       </TableCell>
       <TableCell>

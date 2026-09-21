@@ -30,6 +30,7 @@ export default function GroupsListCard({ error }: { error: string | null }) {
               <TableCell align="center">Geo edit</TableCell>
               <TableCell align="center">Geo delete</TableCell>
               <TableCell align="center">View all</TableCell>
+              <TableCell align="center">All versions</TableCell>
               <TableCell align="center">Admin</TableCell>
               <TableCell>LDAP group DN</TableCell>
               <TableCell>OIDC groups claim value</TableCell>

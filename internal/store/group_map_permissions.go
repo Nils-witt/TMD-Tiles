@@ -19,6 +19,7 @@ type groupMapPermissionModel struct {
 	CanDelete           bool      `gorm:"column:can_delete;not null;default:false"`
 	CanEditGeoObjects   bool      `gorm:"column:can_edit_geo_objects;not null;default:false"`
 	CanDeleteGeoObjects bool      `gorm:"column:can_delete_geo_objects;not null;default:false"`
+	CanViewAllVersions  bool      `gorm:"column:can_view_all_versions;not null;default:false"`
 	GrantedAt           time.Time `gorm:"column:granted_at;not null;default:now()"`
 	GrantedBy           string    `gorm:"column:granted_by;not null"`
 }
@@ -36,6 +37,7 @@ type GroupMapPermissionRecord struct {
 	CanDelete           bool      `json:"canDelete"`
 	CanEditGeoObjects   bool      `json:"canEditGeoObjects"`
 	CanDeleteGeoObjects bool      `json:"canDeleteGeoObjects"`
+	CanViewAllVersions  bool      `json:"canViewAllVersions"`
 	GrantedAt           time.Time `json:"grantedAt"`
 	GrantedBy           string    `json:"grantedBy"`
 }
@@ -59,17 +61,17 @@ func (s *Store) ListGroupMapPermissions(ctx context.Context, mapID uuid.UUID) ([
 // mapID. It returns ErrMapPermissionInvalid if mapID or groupID don't exist.
 // Every cached per-map permission entry is cleared (see
 // Store.UpdateGroup for why a targeted invalidation isn't possible here).
-func (s *Store) SetGroupMapPermission(ctx context.Context, mapID, groupID uuid.UUID, canView, canEdit, canDelete, canEditGeoObjects, canDeleteGeoObjects bool, grantedBy string) (GroupMapPermissionRecord, error) {
+func (s *Store) SetGroupMapPermission(ctx context.Context, mapID, groupID uuid.UUID, mp MapPermission, grantedBy string) (GroupMapPermissionRecord, error) {
 	var grantedAt time.Time
 
 	err := s.db.WithContext(ctx).Raw(`
-		INSERT INTO group_map_permissions (map_uuid, group_id, can_view, can_edit, can_delete, can_edit_geo_objects, can_delete_geo_objects, granted_by)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO group_map_permissions (map_uuid, group_id, can_view, can_edit, can_delete, can_edit_geo_objects, can_delete_geo_objects, can_view_all_versions, granted_by)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (map_uuid, group_id)
-		DO UPDATE SET can_view = ?, can_edit = ?, can_delete = ?, can_edit_geo_objects = ?, can_delete_geo_objects = ?, granted_by = ?, granted_at = now()
+		DO UPDATE SET can_view = ?, can_edit = ?, can_delete = ?, can_edit_geo_objects = ?, can_delete_geo_objects = ?, can_view_all_versions = ?, granted_by = ?, granted_at = now()
 		RETURNING granted_at
-	`, mapID, groupID, canView, canEdit, canDelete, canEditGeoObjects, canDeleteGeoObjects, grantedBy,
-		canView, canEdit, canDelete, canEditGeoObjects, canDeleteGeoObjects, grantedBy).
+	`, mapID, groupID, mp.CanView, mp.CanEdit, mp.CanDelete, mp.CanEditGeoObjects, mp.CanDeleteGeoObjects, mp.CanViewAllVersions, grantedBy,
+		mp.CanView, mp.CanEdit, mp.CanDelete, mp.CanEditGeoObjects, mp.CanDeleteGeoObjects, mp.CanViewAllVersions, grantedBy).
 		Row().Scan(&grantedAt)
 	if err != nil {
 		if isPgErrCode(err, "23503") {
@@ -83,11 +85,12 @@ func (s *Store) SetGroupMapPermission(ctx context.Context, mapID, groupID uuid.U
 
 	return GroupMapPermissionRecord{
 		GroupID:             groupID,
-		CanView:             canView,
-		CanEdit:             canEdit,
-		CanDelete:           canDelete,
-		CanEditGeoObjects:   canEditGeoObjects,
-		CanDeleteGeoObjects: canDeleteGeoObjects,
+		CanView:             mp.CanView,
+		CanEdit:             mp.CanEdit,
+		CanDelete:           mp.CanDelete,
+		CanEditGeoObjects:   mp.CanEditGeoObjects,
+		CanDeleteGeoObjects: mp.CanDeleteGeoObjects,
+		CanViewAllVersions:  mp.CanViewAllVersions,
 		GrantedAt:           grantedAt,
 		GrantedBy:           grantedBy,
 	}, nil

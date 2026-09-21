@@ -20,6 +20,7 @@ type userRequest struct {
 	CanEditGeoObjects   bool   `json:"canEditGeoObjects"`
 	CanDeleteGeoObjects bool   `json:"canDeleteGeoObjects"`
 	CanViewAll          bool   `json:"canViewAll"`
+	CanViewAllVersions  bool   `json:"canViewAllVersions"`
 	IsAdmin             bool   `json:"isAdmin"`
 }
 
@@ -32,6 +33,7 @@ func (req userRequest) permissions() store.Permissions {
 		CanEditGeoObjects:   req.CanEditGeoObjects,
 		CanDeleteGeoObjects: req.CanDeleteGeoObjects,
 		CanViewAll:          req.CanViewAll,
+		CanViewAllVersions:  req.CanViewAllVersions,
 		IsAdmin:             req.IsAdmin,
 	}
 }
@@ -75,6 +77,11 @@ func userFilterFromQuery(w http.ResponseWriter, r *http.Request) (filter store.U
 		return store.UserFilter{}, false
 	}
 
+	canViewAllVersions, ok := httputil.QueryBoolParam(w, r, "canViewAllVersions")
+	if !ok {
+		return store.UserFilter{}, false
+	}
+
 	return store.UserFilter{
 		Search:              r.URL.Query().Get("search"),
 		IsAdmin:             isAdmin,
@@ -84,6 +91,7 @@ func userFilterFromQuery(w http.ResponseWriter, r *http.Request) (filter store.U
 		CanEditGeoObjects:   canEditGeoObjects,
 		CanDeleteGeoObjects: canDeleteGeoObjects,
 		CanViewAll:          canViewAll,
+		CanViewAllVersions:  canViewAllVersions,
 	}, true
 }
 

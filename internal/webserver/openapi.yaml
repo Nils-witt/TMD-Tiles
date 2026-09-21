@@ -394,7 +394,9 @@ paths:
       summary: List a map's upload history
       description: >-
         Returns every version ever uploaded for this map, most recent first.
-        Requires view access to this map (see `GET /maps`).
+        Requires view access to this map (see `GET /maps`). Unless the acting
+        user may view all versions of the map (see `canViewAllVersions`), only
+        the map's current version is listed.
       responses:
         "200":
           description: Array of versions
@@ -477,8 +479,8 @@ paths:
         Requires the acting user's `is_admin` permission (same as the global
         Users API) or being the map's owner (who can do
         everything with their own map). A grant only adds
-        `can_view`/`can_edit`/`can_delete` capability for that specific map
-        on top of the user's global permissions — it never removes
+        `can_view`/`can_edit`/`can_delete`/`can_view_all_versions` capability
+        for that specific map on top of the user's global permissions — it never removes
         capability a user's global flags already give them.
       responses:
         "200":
@@ -2292,6 +2294,13 @@ components:
           type: boolean
         canDelete:
           type: boolean
+        canViewAllVersions:
+          type: boolean
+          description: >-
+            Lets the holder see every version of the maps they can see, not
+            just the current one (view access alone only covers the current
+            version). Implies view access to every map. Admins and anyone
+            with an edit or delete permission see all versions regardless.
         isAdmin:
           type: boolean
 
@@ -2306,6 +2315,13 @@ components:
           type: boolean
         canDelete:
           type: boolean
+        canViewAllVersions:
+          type: boolean
+          description: >-
+            Lets the holder see every version of the maps they can see, not
+            just the current one (view access alone only covers the current
+            version). Implies view access to every map. Admins and anyone
+            with an edit or delete permission see all versions regardless.
         isAdmin:
           type: boolean
         createdAt:
@@ -2318,6 +2334,13 @@ components:
       properties:
         canView:
           type: boolean
+        canViewAllVersions:
+          type: boolean
+          description: >-
+            Also lets the grantee see every version of this map, not just the
+            current one (`canView` alone only covers the current version).
+            Implies view access; so do the edit and delete grants, which also
+            cover all versions.
         canEdit:
           type: boolean
         canDelete:
@@ -2330,6 +2353,13 @@ components:
           type: string
         canView:
           type: boolean
+        canViewAllVersions:
+          type: boolean
+          description: >-
+            Also lets the grantee see every version of this map, not just the
+            current one (`canView` alone only covers the current version).
+            Implies view access; so do the edit and delete grants, which also
+            cover all versions.
         canEdit:
           type: boolean
         canDelete:
@@ -2358,6 +2388,13 @@ components:
           type: boolean
         canViewAll:
           type: boolean
+        canViewAllVersions:
+          type: boolean
+          description: >-
+            Lets the holder see every version of the maps they can see, not
+            just the current one (view access alone only covers the current
+            version). Implies view access to every map. Admins and anyone
+            with an edit or delete permission see all versions regardless.
         isAdmin:
           type: boolean
         ldapGroupDn:
@@ -2393,6 +2430,13 @@ components:
           type: boolean
         canViewAll:
           type: boolean
+        canViewAllVersions:
+          type: boolean
+          description: >-
+            Lets the holder see every version of the maps they can see, not
+            just the current one (view access alone only covers the current
+            version). Implies view access to every map. Admins and anyone
+            with an edit or delete permission see all versions regardless.
         isAdmin:
           type: boolean
         ldapGroupDn:
@@ -2416,6 +2460,13 @@ components:
       properties:
         canView:
           type: boolean
+        canViewAllVersions:
+          type: boolean
+          description: >-
+            Also lets the grantee see every version of this map, not just the
+            current one (`canView` alone only covers the current version).
+            Implies view access; so do the edit and delete grants, which also
+            cover all versions.
         canEdit:
           type: boolean
         canDelete:
@@ -2433,6 +2484,13 @@ components:
           format: uuid
         canView:
           type: boolean
+        canViewAllVersions:
+          type: boolean
+          description: >-
+            Also lets the grantee see every version of this map, not just the
+            current one (`canView` alone only covers the current version).
+            Implies view access; so do the edit and delete grants, which also
+            cover all versions.
         canEdit:
           type: boolean
         canDelete:

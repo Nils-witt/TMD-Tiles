@@ -45,6 +45,7 @@ type UserRecord struct {
 	CanEditGeoObjects   bool      `json:"canEditGeoObjects" gorm:"column:can_edit_geo_objects;not null"`
 	CanDeleteGeoObjects bool      `json:"canDeleteGeoObjects" gorm:"column:can_delete_geo_objects;not null"`
 	CanViewAll          bool      `json:"canViewAll" gorm:"column:can_view_all;not null;default:false"`
+	CanViewAllVersions  bool      `json:"canViewAllVersions" gorm:"column:can_view_all_versions;not null;default:false"`
 	IsAdmin             bool      `json:"isAdmin" gorm:"column:is_admin;not null"`
 	OIDCIssuer          string    `json:"-" gorm:"column:oidc_issuer;not null;default:''"`
 	OIDCSubject         string    `json:"-" gorm:"column:oidc_subject;not null;default:''"`
@@ -66,6 +67,7 @@ type UserFilter struct {
 	CanEditGeoObjects   *bool
 	CanDeleteGeoObjects *bool
 	CanViewAll          *bool
+	CanViewAllVersions  *bool
 }
 
 // Scope applies f's set filters to db as additional WHERE conditions.
@@ -103,6 +105,10 @@ func (f UserFilter) Scope() func(*gorm.DB) *gorm.DB {
 			db = db.Where("can_view_all = ?", *f.CanViewAll)
 		}
 
+		if f.CanViewAllVersions != nil {
+			db = db.Where("can_view_all_versions = ?", *f.CanViewAllVersions)
+		}
+
 		return db
 	}
 }
@@ -137,6 +143,7 @@ func (s *Store) CreateUser(ctx context.Context, username, password string, perms
 		CanEditGeoObjects:   perms.CanEditGeoObjects,
 		CanDeleteGeoObjects: perms.CanDeleteGeoObjects,
 		CanViewAll:          perms.CanViewAll,
+		CanViewAllVersions:  perms.CanViewAllVersions,
 		IsAdmin:             perms.IsAdmin,
 	}
 
@@ -162,6 +169,7 @@ func (s *Store) UpdateUser(ctx context.Context, username string, perms Permissio
 		"can_edit_geo_objects":   perms.CanEditGeoObjects,
 		"can_delete_geo_objects": perms.CanDeleteGeoObjects,
 		"can_view_all":           perms.CanViewAll,
+		"can_view_all_versions":  perms.CanViewAllVersions,
 		"is_admin":               perms.IsAdmin,
 	}
 

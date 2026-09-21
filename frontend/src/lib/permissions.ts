@@ -8,5 +8,6 @@ export const PERM_LABELS = {
   canEditGeoObjects: 'Edit geo objects',
   canDeleteGeoObjects: 'Delete geo objects',
   canViewAll: 'View all maps',
+  canViewAllVersions: 'View all versions',
   isAdmin: 'Administrator',
 } as const;

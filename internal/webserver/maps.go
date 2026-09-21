@@ -351,6 +351,75 @@ func classifyVersionSegment(segment string) versionSegmentKind {
 	}
 }
 
+// canViewAllVersions reports whether username may see every version of mapID
+// rather than just its current one: the map's owner and anyone whose global
+// permissions or per-map grants cover all versions (see
+// store.Permissions.GrantsAllVersions and store.MapPermission.GrantsAllVersions)
+// may, everyone else who can view the map — including anonymous callers, who
+// have no username — only gets the current version.
+func canViewAllVersions(ctx context.Context, st *store.Store, mapID uuid.UUID, username string) (bool, error) {
+	if username == "" {
+		return false, nil
+	}
+
+	owner, err := isMapOwner(ctx, st, mapID, username)
+	if err != nil || owner {
+		return owner, err
+	}
+
+	perms, err := st.GetPermissions(ctx, username)
+	if err != nil {
+		return false, err
+	}
+
+	if perms.GrantsAllVersions() {
+		return true, nil
+	}
+
+	mp, err := st.GetMapPermission(ctx, mapID, username)
+	if err != nil {
+		return false, err
+	}
+
+	return mp.GrantsAllVersions(), nil
+}
+
+// requireVersionView checks that the acting user may see version of mapID:
+// its current version is open to everyone who can view the map, any other
+// version only to those who may view all versions (see canViewAllVersions).
+// It writes the error response (404 unknown map, 403, 500) and returns
+// false if not; a request for the current version costs a single cached
+// lookup, which matters on the tile-serving path.
+func requireVersionView(w http.ResponseWriter, r *http.Request, st *store.Store, mapID uuid.UUID, version string) bool {
+	current, err := st.GetCurrentVersion(r.Context(), mapID)
+	if errors.Is(err, store.ErrMapNotFound) {
+		http.Error(w, "map not found", http.StatusNotFound)
+		return false
+	}
+
+	if err != nil {
+		http.Error(w, "failed to check permissions", http.StatusInternalServerError)
+		return false
+	}
+
+	if version == current {
+		return true
+	}
+
+	allowed, err := canViewAllVersions(r.Context(), st, mapID, auth.UsernameFromContext(r.Context()))
+	if err != nil {
+		http.Error(w, "failed to check permissions", http.StatusInternalServerError)
+		return false
+	}
+
+	if !allowed {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return false
+	}
+
+	return true
+}
+
 // resolveVersionSegment resolves a {version} path segment to an actual
 // version identifier: the literal keyword "current" resolves via
 // resolveCurrentVersion, a purely numeric segment is a real version
@@ -358,11 +427,13 @@ func classifyVersionSegment(segment string) versionSegmentKind {
 // user-defined alias for id. It writes the appropriate error response (404
 // for an unknown map/alias/missing current version, 500 on lookup failure)
 // and returns ok=false if resolution fails; the caller must stop handling
-// the request in that case. Once resolved, an API-key-authenticated request
-// additionally requires the resulting version to be within the key's scope
-// for id (see apiKeyMapVersionAllowed) — this is the single chokepoint
-// behind every version-scoped route (tile file serving, bounds, archive,
-// geo-objects), so version-level scope restriction is enforced here once.
+// the request in that case. Once resolved, a version other than the current
+// one additionally requires the right to view all versions (see
+// requireVersionView), and an API-key-authenticated request requires the
+// resulting version to be within the key's scope for id (see
+// apiKeyMapVersionAllowed) — this is the single chokepoint behind every
+// version-scoped route (tile file serving, bounds, archive, geo-objects,
+// layers), so both restrictions are enforced here once.
 func resolveVersionSegment(w http.ResponseWriter, r *http.Request, st *store.Store, id uuid.UUID, segment string) (version string, ok bool) {
 	switch classifyVersionSegment(segment) {
 	case versionSegmentCurrent:
@@ -382,6 +453,11 @@ func resolveVersionSegment(w http.ResponseWriter, r *http.Request, st *store.Sto
 	}
 
 	if !ok {
+		return "", false
+	}
+
+	// "current" resolved to the current version just above, so it needs no check.
+	if segment != currentVersionKeyword && !requireVersionView(w, r, st, id, version) {
 		return "", false
 	}
 
@@ -591,7 +667,8 @@ func deleteMapItem(w http.ResponseWriter, r *http.Request, st *store.Store, data
 }
 
 // MapVersionsHandler serves GET /maps/{id}/versions: the upload history for
-// a map. If the request is authenticated by a scoped API key that carries a
+// a map. Unless the acting user may view all versions (see
+// canViewAllVersions), only the map's current version is listed. If the request is authenticated by a scoped API key that carries a
 // version whitelist for id, the result is filtered down to just those
 // versions (see store.APIKeyScopedVersions) — getViewableMap has already
 // rejected the request outright if id itself isn't within the key's scope.
@@ -602,13 +679,20 @@ func MapVersionsHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		if _, ok := getViewableMap(w, r, st, id); !ok {
+		m, ok := getViewableMap(w, r, st, id)
+		if !ok {
 			return
 		}
 
 		versions, err := st.ListMapVersions(r.Context(), id)
 		if err != nil {
 			writeStoreError(w, err, store.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to list map versions")
+			return
+		}
+
+		versions, err = onlyViewableVersions(r.Context(), st, m, versions)
+		if err != nil {
+			http.Error(w, "failed to check permissions", http.StatusInternalServerError)
 			return
 		}
 
@@ -628,6 +712,20 @@ func MapVersionsHandler(st *store.Store) http.HandlerFunc {
 
 		httputil.WriteJSON(w, http.StatusOK, versions)
 	}
+}
+
+// onlyViewableVersions narrows versions to the ones the acting user may see:
+// all of them for someone who may view all versions, otherwise just the map's
+// current version.
+func onlyViewableVersions(ctx context.Context, st *store.Store, m store.MapRecord, versions []store.MapVersionRecord) ([]store.MapVersionRecord, error) {
+	all, err := canViewAllVersions(ctx, st, m.UUID, auth.UsernameFromContext(ctx))
+	if err != nil || all {
+		return versions, err
+	}
+
+	return slices.DeleteFunc(versions, func(v store.MapVersionRecord) bool {
+		return v.Version != m.CurrentVersion
+	}), nil
 }
 
 // MapVersionDeleteHandler serves DELETE /maps/{id}/version/{version}: removes
@@ -696,6 +794,17 @@ type mapPermissionRequest struct {
 	CanDelete           bool `json:"canDelete"`
 	CanEditGeoObjects   bool `json:"canEditGeoObjects"`
 	CanDeleteGeoObjects bool `json:"canDeleteGeoObjects"`
+	CanViewAllVersions  bool `json:"canViewAllVersions"`
+}
+
+// grant is the per-map permission req asks for.
+func (req mapPermissionRequest) grant() store.MapPermission {
+	return store.MapPermission(req)
+}
+
+// describeGrant renders mp for an audit log entry.
+func describeGrant(mp store.MapPermission) string {
+	return fmt.Sprintf("view=%v edit=%v delete=%v editGeo=%v deleteGeo=%v viewAllVersions=%v", mp.CanView, mp.CanEdit, mp.CanDelete, mp.CanEditGeoObjects, mp.CanDeleteGeoObjects, mp.CanViewAllVersions)
 }
 
 // MapPermissionsListHandler serves GET /maps/{id}/permissions: a map's
@@ -745,13 +854,13 @@ func MapPermissionSetHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		p, err := st.SetMapPermission(r.Context(), id, username, req.CanView, req.CanEdit, req.CanDelete, req.CanEditGeoObjects, req.CanDeleteGeoObjects, auth.UsernameFromContext(r.Context()))
+		p, err := st.SetMapPermission(r.Context(), id, username, req.grant(), auth.UsernameFromContext(r.Context()))
 		if err != nil {
 			writeStoreError(w, err, store.ErrMapPermissionInvalid, http.StatusBadRequest, "map or username does not exist", "failed to set map permission")
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "grant", "map_permission", id.String()+":"+username, fmt.Sprintf("view=%v edit=%v delete=%v editGeo=%v deleteGeo=%v", req.CanView, req.CanEdit, req.CanDelete, req.CanEditGeoObjects, req.CanDeleteGeoObjects))
+		auditlog.RecordAudit(r, st, "grant", "map_permission", id.String()+":"+username, describeGrant(req.grant()))
 
 		httputil.WriteJSON(w, http.StatusOK, p)
 	}
@@ -784,13 +893,9 @@ func MapPermissionDeleteHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-type groupMapPermissionRequest struct {
-	CanView             bool `json:"canView"`
-	CanEdit             bool `json:"canEdit"`
-	CanDelete           bool `json:"canDelete"`
-	CanEditGeoObjects   bool `json:"canEditGeoObjects"`
-	CanDeleteGeoObjects bool `json:"canDeleteGeoObjects"`
-}
+// groupMapPermissionRequest has the same shape as mapPermissionRequest: a
+// group's grant is what each of its members would get.
+type groupMapPermissionRequest = mapPermissionRequest
 
 // GroupMapPermissionsListHandler serves GET /maps/{id}/group-permissions: a
 // map's per-group permission grants. See MapPermissionsListHandler for the
@@ -841,13 +946,13 @@ func GroupMapPermissionSetHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		p, err := st.SetGroupMapPermission(r.Context(), id, groupID, req.CanView, req.CanEdit, req.CanDelete, req.CanEditGeoObjects, req.CanDeleteGeoObjects, auth.UsernameFromContext(r.Context()))
+		p, err := st.SetGroupMapPermission(r.Context(), id, groupID, req.grant(), auth.UsernameFromContext(r.Context()))
 		if err != nil {
 			writeStoreError(w, err, store.ErrMapPermissionInvalid, http.StatusBadRequest, "map or group does not exist", "failed to set group map permission")
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "grant", "group_map_permission", id.String()+":"+groupID.String(), fmt.Sprintf("view=%v edit=%v delete=%v editGeo=%v deleteGeo=%v", req.CanView, req.CanEdit, req.CanDelete, req.CanEditGeoObjects, req.CanDeleteGeoObjects))
+		auditlog.RecordAudit(r, st, "grant", "group_map_permission", id.String()+":"+groupID.String(), describeGrant(req.grant()))
 
 		httputil.WriteJSON(w, http.StatusOK, p)
 	}

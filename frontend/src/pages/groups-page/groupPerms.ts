@@ -5,6 +5,7 @@ export interface GroupPermState {
   canEditGeoObjects: boolean;
   canDeleteGeoObjects: boolean;
   canViewAll: boolean;
+  canViewAllVersions: boolean;
   isAdmin: boolean;
 }
 
@@ -15,5 +16,6 @@ export const defaultPerms: GroupPermState = {
   canEditGeoObjects: false,
   canDeleteGeoObjects: false,
   canViewAll: false,
+  canViewAllVersions: false,
   isAdmin: false,
 };

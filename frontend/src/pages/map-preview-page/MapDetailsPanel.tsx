@@ -3,6 +3,7 @@ import {
   Box,
   Button,
   Checkbox,
+  Divider,
   FormControlLabel,
   Stack,
   TextField,
@@ -11,6 +12,9 @@ import {
 import type { MapSummary } from '../../api/types.ts';
 import { useApi } from '../../hooks/useApi.ts';
 import ErrorBanner from '../../components/ErrorBanner.tsx';
+import PermissionsPanel from '../../features/maps/PermissionsPanel.tsx';
+import { useAuth } from '../../hooks/useAuth.ts';
+import { useCurrentPermissions } from '../../hooks/useCurrentPermissions.ts';
 import { useMap } from '../../hooks/useMap.ts';
 import { useMaps } from '../../hooks/useMaps.ts';
 
@@ -18,11 +22,23 @@ import './MapDetailsPanel.scss';
 
 export default function MapDetailsPanel() {
   const { map } = useMap();
+  const { username } = useAuth();
+  const { isAdmin } = useCurrentPermissions();
   if (!map) return null;
+  // The server lets only admins and the map's owner manage its permissions.
+  const canManagePermissions = isAdmin || map.owner === username;
   // Keyed so that switching to another map starts from a fresh form.
   return (
     <Box className="map-details-panel">
       <MapDetailsForm key={map.uuid} map={map} />
+      {canManagePermissions && (
+        <>
+          <Divider />
+          <Section title="Permissions">
+            <PermissionsPanel key={map.uuid} map={map} />
+          </Section>
+        </>
+      )}
     </Box>
   );
 }

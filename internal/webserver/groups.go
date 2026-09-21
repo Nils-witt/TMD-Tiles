@@ -19,6 +19,7 @@ type groupRequest struct {
 	CanEditGeoObjects   bool   `json:"canEditGeoObjects"`
 	CanDeleteGeoObjects bool   `json:"canDeleteGeoObjects"`
 	CanViewAll          bool   `json:"canViewAll"`
+	CanViewAllVersions  bool   `json:"canViewAllVersions"`
 	IsAdmin             bool   `json:"isAdmin"`
 	LDAPGroupDN         string `json:"ldapGroupDn"`
 	OIDCGroupClaim      string `json:"oidcGroupClaim"`
@@ -33,6 +34,7 @@ func (req groupRequest) permissions() store.Permissions {
 		CanEditGeoObjects:   req.CanEditGeoObjects,
 		CanDeleteGeoObjects: req.CanDeleteGeoObjects,
 		CanViewAll:          req.CanViewAll,
+		CanViewAllVersions:  req.CanViewAllVersions,
 		IsAdmin:             req.IsAdmin,
 	}
 }

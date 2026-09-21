@@ -62,6 +62,14 @@ export default function GeoObjectsSidebar() {
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
 
+  const sortedGeoObjects = useMemo(
+    () =>
+      [...filteredGeoObjects].sort((a, b) =>
+        a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
+      ),
+    [filteredGeoObjects],
+  );
+
   // A marker click selects an object that may be scrolled out of the list.
   const selectedSet = useMemo(() => new Set(selectedGeoObjects), [selectedGeoObjects]);
   const focusedId = selectedGeoObjects[selectedGeoObjects.length - 1];
@@ -227,7 +235,7 @@ export default function GeoObjectsSidebar() {
         </div>
         <ErrorBanner message={deleteError} />
         <List dense disablePadding className="geo-objects-sidebar__list">
-          {filteredGeoObjects.map((o) => (
+          {sortedGeoObjects.map((o) => (
             <ListItem
               key={o.uuid}
               divider

@@ -25,6 +25,8 @@ export interface MapVersion {
 /** One GeoJSON layer of a map version, without its data. */
 export interface MapLayer {
   name: string;
+  /** The `#rrggbb` color the layer is drawn in, or null when none was picked. */
+  color: string | null;
   createdAt: string;
   createdBy: string;
   updatedAt: string;

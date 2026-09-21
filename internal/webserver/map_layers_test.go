@@ -1,6 +1,11 @@
 package webserver
 
-import "testing"
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
 
 func TestValidateGeoJSON(t *testing.T) {
 	t.Parallel()
@@ -33,6 +38,57 @@ func TestValidateGeoJSON(t *testing.T) {
 			err := validateGeoJSON([]byte(tc.body))
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("validateGeoJSON(%q) error = %v, wantErr %v", tc.body, err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestReadLayerColorBody(t *testing.T) {
+	t.Parallel()
+
+	color := "#1976d2"
+
+	tests := []struct {
+		name      string
+		body      string
+		want      *string
+		wantOK    bool
+		wantError int
+	}{
+		{name: "color", body: `{"color":"#1976d2"}`, want: &color, wantOK: true},
+		{name: "upper case is lowered", body: `{"color":"#1976D2"}`, want: &color, wantOK: true},
+		{name: "null removes", body: `{"color":null}`, wantOK: true},
+		{name: "missing color", body: `{}`, wantError: http.StatusBadRequest},
+		{name: "not json", body: `nope`, wantError: http.StatusBadRequest},
+		{name: "not an object", body: `"#1976d2"`, wantError: http.StatusBadRequest},
+		{name: "number", body: `{"color":5}`, wantError: http.StatusBadRequest},
+		{name: "invalid color", body: `{"color":"blue"}`, wantError: http.StatusBadRequest},
+		{name: "empty color", body: `{"color":""}`, wantError: http.StatusBadRequest},
+		{name: "too large", body: `{"color":"` + strings.Repeat("a", 2<<10) + `"}`, wantError: http.StatusBadRequest},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/color", strings.NewReader(tc.body))
+
+			got, ok := readLayerColorBody(rec, req)
+			if ok != tc.wantOK {
+				t.Fatalf("ok = %v, want %v (status %d)", ok, tc.wantOK, rec.Code)
+			}
+
+			if !ok {
+				if rec.Code != tc.wantError {
+					t.Fatalf("status = %d, want %d", rec.Code, tc.wantError)
+				}
+
+				return
+			}
+
+			if (got == nil) != (tc.want == nil) || (got != nil && *got != *tc.want) {
+				t.Fatalf("color = %v, want %v", got, tc.want)
 			}
 		})
 	}

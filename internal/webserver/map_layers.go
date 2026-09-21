@@ -1,6 +1,7 @@
 package webserver
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -16,6 +17,9 @@ import (
 
 // maxLayerSize caps the body of a layer upload.
 const maxLayerSize = 32 << 20 // 32 MiB
+
+// maxLayerColorBodySize caps the body of a layer color change.
+const maxLayerColorBodySize = 1 << 10 // 1 KiB
 
 // geoJSONTypes are the values a GeoJSON document's top-level "type" may have.
 var geoJSONTypes = map[string]bool{
@@ -174,8 +178,10 @@ func MapLayerGetHandler(st *store.Store) http.HandlerFunc {
 
 // MapLayerPutHandler serves PUT /maps/{id}/version/{version}/layers/{name}:
 // creates the layer, or replaces its GeoJSON document if it exists. The
-// request body is the GeoJSON document itself. Requires the same permission
-// as uploading a version; layers of synced maps are refused with 409.
+// request body is the GeoJSON document itself. The optional "color" query
+// parameter ("#rrggbb") sets the layer's color; without it a replaced layer
+// keeps its color. Requires the same permission as uploading a version;
+// layers of synced maps are refused with 409.
 func MapLayerPutHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := requireLayerWrite(w, r, st)
@@ -183,12 +189,24 @@ func MapLayerPutHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
+		var color *string
+
+		if raw := r.URL.Query().Get("color"); raw != "" {
+			c, err := store.NormalizeLayerColor(raw)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+
+			color = &c
+		}
+
 		data, ok := readLayerBody(w, r)
 		if !ok {
 			return
 		}
 
-		info, err := st.SetMapLayer(r.Context(), p.mapID, p.version, p.name, data, auth.UsernameFromContext(r.Context()))
+		info, err := st.SetMapLayer(r.Context(), p.mapID, p.version, p.name, data, color, auth.UsernameFromContext(r.Context()))
 		if err != nil {
 			writeStoreError(w, err, store.ErrMapLayerInvalid, http.StatusNotFound, "version not found", "failed to save layer")
 			return
@@ -198,6 +216,73 @@ func MapLayerPutHandler(st *store.Store) http.HandlerFunc {
 
 		httputil.WriteJSON(w, http.StatusOK, info)
 	}
+}
+
+// MapLayerColorPutHandler serves PUT /maps/{id}/version/{version}/layers/{name}/color:
+// sets the color an existing layer is drawn in, without touching its
+// document. The request body is {"color": "#rrggbb"}, or {"color": null} to
+// remove the color. Requires the same permission as uploading a version;
+// layers of synced maps are refused with 409.
+func MapLayerColorPutHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, ok := requireLayerWrite(w, r, st)
+		if !ok {
+			return
+		}
+
+		color, ok := readLayerColorBody(w, r)
+		if !ok {
+			return
+		}
+
+		info, err := st.SetMapLayerColor(r.Context(), p.mapID, p.version, p.name, color, auth.UsernameFromContext(r.Context()))
+		if err != nil {
+			writeStoreError(w, err, store.ErrMapLayerNotFound, http.StatusNotFound, "layer not found", "failed to save layer color")
+			return
+		}
+
+		auditlog.RecordAudit(r, st, "update", "map_version_layer", p.mapID.String()+":"+p.version+":"+p.name, "color")
+
+		httputil.WriteJSON(w, http.StatusOK, info)
+	}
+}
+
+// readLayerColorBody reads the body of a layer color change: the color to
+// store, or nil to remove it. It writes the error response (400 for a body
+// without "color" or with something that isn't a "#rrggbb" color) and
+// returns ok=false otherwise.
+func readLayerColorBody(w http.ResponseWriter, r *http.Request) (color *string, ok bool) {
+	var body struct {
+		Color json.RawMessage `json:"color"`
+	}
+
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxLayerColorBodySize)).Decode(&body); err != nil {
+		http.Error(w, "body must be a JSON object with a color", http.StatusBadRequest)
+		return nil, false
+	}
+
+	if len(body.Color) == 0 {
+		http.Error(w, "missing color; use null to remove it", http.StatusBadRequest)
+		return nil, false
+	}
+
+	if bytes.Equal(body.Color, []byte("null")) {
+		return nil, true
+	}
+
+	var raw string
+	if err := json.Unmarshal(body.Color, &raw); err != nil {
+		http.Error(w, "color must be a string or null", http.StatusBadRequest)
+		return nil, false
+	}
+
+	c, err := store.NormalizeLayerColor(raw)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return nil, false
+	}
+
+	return &c, true
 }
 
 // readLayerBody reads and validates a layer upload's body, writing the error

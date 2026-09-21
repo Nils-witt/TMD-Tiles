@@ -452,19 +452,34 @@ export class ApiClient {
   }
 
   /** Creates the layer, or replaces its document if the name is taken. The
-   * server rejects a body that isn't GeoJSON. */
+   * server rejects a body that isn't GeoJSON. `color` (`#rrggbb`) is the
+   * layer's new color; without it a replaced layer keeps its color. */
   async putMapLayer(
     mapUuid: string,
     version: string,
     name: string,
     geoJson: string,
+    color?: string,
   ): Promise<MapLayer> {
-    const res = await this.request(this.layersPath(mapUuid, version, name), {
+    const query = color ? `?${new URLSearchParams({ color })}` : '';
+    const res = await this.request(this.layersPath(mapUuid, version, name) + query, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/geo+json' },
       body: geoJson,
     });
     return (await res.json()) as MapLayer;
+  }
+
+  /** Sets the color (`#rrggbb`) of an existing layer, or removes it with null. */
+  setMapLayerColor(
+    mapUuid: string,
+    version: string,
+    name: string,
+    color: string | null,
+  ): Promise<MapLayer> {
+    return this.sendJsonForJson(`${this.layersPath(mapUuid, version, name)}/color`, 'PUT', {
+      color,
+    });
   }
 
   deleteMapLayer(mapUuid: string, version: string, name: string): Promise<void> {

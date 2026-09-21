@@ -284,6 +284,7 @@ func registerLayerRoutes(mux *http.ServeMux, st *store.Store, guardAuth func(htt
 	mux.Handle("GET /maps/{id}/version/{version}/layers", guardAuth(webserver.MapLayersListHandler(st)))
 	mux.Handle("GET /maps/{id}/version/{version}/layers/{name}", guardAuth(webserver.MapLayerGetHandler(st)))
 	mux.Handle("PUT /maps/{id}/version/{version}/layers/{name}", guardAuth(webserver.MapLayerPutHandler(st)))
+	mux.Handle("PUT /maps/{id}/version/{version}/layers/{name}/color", guardAuth(webserver.MapLayerColorPutHandler(st)))
 	mux.Handle("DELETE /maps/{id}/version/{version}/layers/{name}", guardAuth(webserver.MapLayerDeleteHandler(st)))
 }
 

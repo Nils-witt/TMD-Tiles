@@ -1879,11 +1879,19 @@ paths:
         must be a JSON object whose top-level `type` is a GeoJSON type
         (`FeatureCollection`, `Feature` or a geometry type); nothing deeper
         is checked. Creates the layer, or replaces the document of an
-        existing one. Requires the acting user's global `can_create` or a
+        existing one. The optional `color` query parameter sets the color the
+        layer is drawn in; without it, a replaced layer keeps its color and a
+        new one has none. Requires the acting user's global `can_create` or a
         per-map `can_edit` grant, or being the map's owner — the same rule
         as `POST /maps/{id}/upload`. Layers of a map mirrored from a sync
         remote are read-only (409), because the next sync would overwrite
         them.
+      parameters:
+        - name: color
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/LayerColor"
       requestBody:
         required: true
         content:
@@ -1901,7 +1909,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/MapLayer"
         "400":
-          description: Invalid layer name, or the body is not GeoJSON
+          description: >-
+            Invalid layer name or color, or the body is not GeoJSON
           content:
             text/plain:
               schema:
@@ -1952,6 +1961,73 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
 
+
+  /maps/{id}/version/{version}/layers/{name}/color:
+    parameters:
+      - $ref: "#/components/parameters/MapId"
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: string
+        description: >-
+          A real (numeric) version identifier, the literal keyword
+          "current" (resolves to the map's currentVersion), or a
+          user-defined alias created via `PUT /maps/{id}/aliases/{alias}`.
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 64
+        description: The layer's name (URL-encoded), as in `/layers/{name}`.
+    put:
+      tags: [layers]
+      summary: Set a layer's color
+      description: >-
+        Changes the color an existing layer is drawn in without touching its
+        GeoJSON. Counts as an update of the layer, so a sync notices it.
+        Same permission rule, and the same 409 for synced maps, as
+        `PUT /maps/{id}/version/{version}/layers/{name}`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [color]
+              properties:
+                color:
+                  type: string
+                  nullable: true
+                  pattern: "^#[0-9a-fA-F]{6}$"
+                  description: The new color as `#rrggbb`, or null to remove it.
+      responses:
+        "200":
+          description: Color saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MapLayer"
+        "400":
+          description: Invalid layer name, or the body has no valid color
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The map is mirrored from a sync remote
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
   /maps/{id}/version/{version}/{filePath}:
     parameters:
       - $ref: "#/components/parameters/MapId"
@@ -2166,12 +2242,26 @@ components:
         createdBy:
           type: string
 
+    LayerColor:
+      type: string
+      pattern: "^#[0-9a-fA-F]{6}$"
+      example: "#1976d2"
+      description: >-
+        A color as `#rrggbb`. Stored, and returned, in lower case.
+
     MapLayer:
       type: object
       description: A named GeoJSON layer of a map version (metadata only).
       properties:
         name:
           type: string
+        color:
+          type: string
+          nullable: true
+          pattern: "^#[0-9a-f]{6}$"
+          description: >-
+            The color the layer is drawn in as `#rrggbb`, or null when none
+            was set and the client picks one.
         createdAt:
           type: string
           format: date-time

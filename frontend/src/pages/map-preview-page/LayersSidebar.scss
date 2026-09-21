@@ -12,15 +12,31 @@
   padding: 8px 16px;
 }
 
+.layers-sidebar__header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .layers-sidebar__list {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
 }
 
-// Room for the delete button overlaid on the right.
+// Room for the color picker and the delete button overlaid on the right.
 .layers-sidebar__item.MuiListItemButton-root {
-  padding-right: 56px;
+  padding-right: 96px;
+}
+
+.layers-sidebar__color {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  background: none;
+  vertical-align: middle;
+  cursor: pointer;
 }
 
 .layers-sidebar__eye.MuiListItemIcon-root {

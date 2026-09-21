@@ -12,20 +12,31 @@ import {
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
+import DrawIcon from '@mui/icons-material/Draw';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import ErrorBanner from '../../components/ErrorBanner.tsx';
+import LayerColorInput from '../../features/maps/LayerColorInput.tsx';
 import LayerDialog from '../../features/maps/LayerDialog.tsx';
-import { layerColor } from '../../features/maps/layerColors.ts';
 import { layerNameFromFile } from '../../features/maps/layerName.ts';
 import { useConfirm } from '../../hooks/useConfirm.ts';
 import { useMap } from '../../hooks/useMap.ts';
 import './LayersSidebar.scss';
 
 /** The GeoJSON layers of the selected version: each can be shown on the map,
- * and new ones are added from a GeoJSON file. */
+ * and new ones are added from a GeoJSON file or drawn on the map. */
 export default function LayersSidebar() {
-  const { layers, visibleLayers, toggleLayerVisible, saveLayer, deleteLayer } = useMap();
+  const {
+    layers,
+    visibleLayers,
+    toggleLayerVisible,
+    layerColors,
+    setLayerColor,
+    suggestLayerColor,
+    saveLayer,
+    deleteLayer,
+    layerDraft,
+  } = useMap();
   const confirm = useConfirm();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -45,6 +56,17 @@ export default function LayersSidebar() {
       setPicked({ name: layerNameFromFile(file.name), text: await file.text() });
     } catch {
       setError('Could not read the file.');
+    }
+  };
+
+  // Rejects, after showing the error, so the swatch goes back to the saved color.
+  const onColor = async (name: string, color: string) => {
+    setError(null);
+    try {
+      await setLayerColor(name, color);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      throw err;
     }
   };
 
@@ -69,14 +91,24 @@ export default function LayersSidebar() {
       <Paper variant="outlined" className="layers-sidebar">
         <div className="layers-sidebar__header">
           <Typography variant="subtitle2">GeoJSON layers</Typography>
-          <Button
-            size="small"
-            variant="contained"
-            startIcon={<AddIcon />}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            Add layer
-          </Button>
+          <div className="layers-sidebar__header-actions">
+            <Button
+              size="small"
+              startIcon={<DrawIcon />}
+              disabled={layerDraft.draft != null}
+              onClick={() => layerDraft.start('point')}
+            >
+              Draw
+            </Button>
+            <Button
+              size="small"
+              variant="contained"
+              startIcon={<AddIcon />}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              Add layer
+            </Button>
+          </div>
           <input
             ref={fileInputRef}
             type="file"
@@ -89,7 +121,7 @@ export default function LayersSidebar() {
         </div>
         <ErrorBanner message={error} />
         <List dense disablePadding className="layers-sidebar__list">
-          {layers.map((l, index) => {
+          {layers.map((l) => {
             const visible = visibleSet.has(l.name);
             return (
               <ListItem
@@ -97,13 +129,21 @@ export default function LayersSidebar() {
                 divider
                 disablePadding
                 secondaryAction={
-                  <IconButton
-                    onClick={() => void onDelete(l.name)}
-                    aria-label={`Delete ${l.name}`}
-                    color="error"
-                  >
-                    <DeleteIcon />
-                  </IconButton>
+                  <>
+                    <LayerColorInput
+                      className="layers-sidebar__color"
+                      label={`Color of ${l.name}`}
+                      color={layerColors[l.name]}
+                      onSave={(color) => onColor(l.name, color)}
+                    />
+                    <IconButton
+                      onClick={() => void onDelete(l.name)}
+                      aria-label={`Delete ${l.name}`}
+                      color="error"
+                    >
+                      <DeleteIcon />
+                    </IconButton>
+                  </>
                 }
               >
                 <ListItemButton
@@ -113,7 +153,7 @@ export default function LayersSidebar() {
                 >
                   <ListItemIcon className="layers-sidebar__eye">
                     {visible ? (
-                      <VisibilityIcon htmlColor={layerColor(index)} />
+                      <VisibilityIcon htmlColor={layerColors[l.name]} />
                     ) : (
                       <VisibilityOffIcon />
                     )}
@@ -140,8 +180,11 @@ export default function LayersSidebar() {
         open={picked != null}
         initialName={picked?.name ?? ''}
         existingNames={layerNames}
+        colorFor={suggestLayerColor}
         onClose={() => setPicked(null)}
-        onSubmit={(name) => (picked ? saveLayer(name, picked.text) : Promise.resolve())}
+        onSubmit={(name, color) =>
+          picked ? saveLayer(name, picked.text, color) : Promise.resolve()
+        }
       />
     </>
   );

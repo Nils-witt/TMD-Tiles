@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Box, Paper } from '@mui/material';
 import MapCanvas from '../features/maps/MapCanvas';
+import { draftPreview } from '../features/maps/layerDraft';
 import { loadMapView, saveMapView } from '../features/maps/mapViewStorage';
 import './MapPreviewPage.scss';
 
@@ -20,6 +21,7 @@ export default function MapPreviewPage() {
     selectedGeoObjects,
     setSelectedGeoObjects,
     layerData,
+    layerDraft,
     error,
   } = useMap();
 
@@ -45,6 +47,9 @@ export default function MapPreviewPage() {
     [showGeoObjectsOnMap, filteredGeoObjects],
   );
 
+  const { draft, click: drawClick, finishShape } = layerDraft;
+  const draftShapes = useMemo(() => (draft ? draftPreview(draft) : undefined), [draft]);
+
   if (loading) return <RouteFallback />;
   if (!map) {
     return <PageNotice message={'Map not found.'} />;
@@ -65,7 +70,11 @@ export default function MapPreviewPage() {
           focus={focus}
           points={points}
           layers={layerData}
+          draft={draftShapes}
+          drawing={!!draft}
           onPointClick={(id) => setSelectedGeoObjects([id])}
+          onClick={draft ? drawClick : undefined}
+          onDoubleClick={draft ? finishShape : undefined}
           initialView={loadMapView(map.uuid)}
           onViewChange={(view) => saveMapView(map.uuid, view)}
         />

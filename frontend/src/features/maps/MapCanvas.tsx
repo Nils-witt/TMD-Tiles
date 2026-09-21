@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { GeoJSON } from 'geojson';
 import type { GeoJSONSource, Map as MapLibreMap, Marker } from 'maplibre-gl';
 import { Box } from '@mui/material';
 import type { MapLayerData } from '../../api/types';
@@ -20,6 +21,10 @@ export interface MapView extends MapFocus {
 }
 
 const POINT_MARKER_COLOR = '#d32f2f';
+const DRAFT_COLOR = '#e91e63';
+// The drawing goes on the map as one more layer. A real layer's name can't
+// contain "/", so this one never collides with them.
+const DRAFT_LAYER_NAME = '/draft';
 
 /** The layers currently on the map, as last drawn. */
 type AppliedLayers = Map<string, MapLayerData>;
@@ -103,6 +108,14 @@ function applyLayers(
   }
 }
 
+/** Lets the user draw on the map: the cursor becomes a crosshair, and a
+ * double click no longer zooms since it finishes a shape. */
+function applyDrawing(instance: MapLibreMap, drawing: boolean) {
+  instance.getCanvas().style.cursor = drawing ? 'crosshair' : '';
+  if (drawing) instance.doubleClickZoom.disable();
+  else instance.doubleClickZoom.enable();
+}
+
 /** Replaces `markers` with one marker per point and returns the new ones.
  * Draws nothing while the map isn't created yet; init then calls this again.
  * `onClick` gets the id of the point whose marker was clicked. */
@@ -162,6 +175,10 @@ function applyFocus(
  *
  * `layers` are GeoJSON documents drawn over the tiles, below the markers.
  *
+ * `draft` is a GeoJSON document being drawn, shown over the layers. While
+ * `drawing`, the map shows a crosshair and a double click calls `onDoubleClick`
+ * instead of zooming; the position of every click is reported by `onClick`.
+ *
  * `initialView` overrides the default view (the map's bounds) when the map is
  * created; `onViewChange` reports the view whenever the user stops moving it. */
 export default function MapCanvas({
@@ -172,8 +189,11 @@ export default function MapCanvas({
   focus,
   points,
   layers,
+  draft,
+  drawing,
   onPointClick,
   onClick,
+  onDoubleClick,
   initialView,
   onViewChange,
 }: {
@@ -184,8 +204,11 @@ export default function MapCanvas({
   focus?: MapFocus | null;
   points?: readonly MapPoint[];
   layers?: readonly MapLayerData[];
+  draft?: GeoJSON;
+  drawing?: boolean;
   onPointClick?: (id: string) => void;
   onClick?: (latitude: number, longitude: number) => void;
+  onDoubleClick?: () => void;
   initialView?: MapView;
   onViewChange?: (view: MapView) => void;
 }) {
@@ -196,7 +219,17 @@ export default function MapCanvas({
   const initialRef = useRef({ initialLatitude, initialLongitude });
   const focusRef = useRef(focus);
   const pointsRef = useRef(points);
-  const layersRef = useRef(layers);
+  // The layers and the draft, drawn together. Keeps its identity while neither
+  // changes, since the map redraws whenever it changes.
+  const shownLayers = useMemo<readonly MapLayerData[] | undefined>(
+    () =>
+      draft
+        ? [...(layers ?? []), { name: DRAFT_LAYER_NAME, data: draft, color: DRAFT_COLOR }]
+        : layers,
+    [layers, draft],
+  );
+  const shownLayersRef = useRef(shownLayers);
+  const drawingRef = useRef(drawing);
   // Layers can only be added once the style has loaded; `styleReady` says when
   // that is, and `appliedLayersRef` what is already drawn.
   const styleReadyRef = useRef(false);
@@ -207,15 +240,18 @@ export default function MapCanvas({
   const markerCtorRef = useRef<typeof Marker | undefined>(undefined);
   const pointMarkersRef = useRef<Marker[]>([]);
   const onClickRef = useRef(onClick);
+  const onDoubleClickRef = useRef(onDoubleClick);
   const initialViewRef = useRef(initialView);
   const onViewChangeRef = useRef(onViewChange);
   useEffect(() => {
     initialRef.current = { initialLatitude, initialLongitude };
     focusRef.current = focus;
     pointsRef.current = points;
-    layersRef.current = layers;
+    shownLayersRef.current = shownLayers;
+    drawingRef.current = drawing;
     onPointClickRef.current = onPointClick;
     onClickRef.current = onClick;
+    onDoubleClickRef.current = onDoubleClick;
     initialViewRef.current = initialView;
     onViewChangeRef.current = onViewChange;
   });
@@ -283,10 +319,11 @@ export default function MapCanvas({
       instance.on('style.load', () => {
         if (!instance) return;
         styleReadyRef.current = true;
-        applyLayers(instance, appliedLayersRef.current, layersRef.current ?? []);
+        applyLayers(instance, appliedLayersRef.current, shownLayersRef.current ?? []);
       });
       instance.addControl(new maplibregl.NavigationControl());
       instance.addControl(new maplibregl.FullscreenControl());
+      applyDrawing(instance, !!drawingRef.current);
       mapRef.current = instance;
       markerCtorRef.current = maplibregl.Marker;
       pointMarkersRef.current = applyPoints(
@@ -304,6 +341,7 @@ export default function MapCanvas({
       instance.on('click', (e) => {
         if (onClickRef.current) onClickRef.current(e.lngLat.lat, e.lngLat.lng);
       });
+      instance.on('dblclick', () => onDoubleClickRef.current?.());
       instance.on('moveend', () => {
         const c = instance?.getCenter();
         if (!c || !instance) return;
@@ -361,8 +399,12 @@ export default function MapCanvas({
     const instance = mapRef.current;
     // Before the style has loaded, its load handler draws the latest layers.
     if (!instance || !styleReadyRef.current) return;
-    applyLayers(instance, appliedLayersRef.current, layers ?? []);
-  }, [layers]);
+    applyLayers(instance, appliedLayersRef.current, shownLayers ?? []);
+  }, [shownLayers]);
+
+  useEffect(() => {
+    if (mapRef.current) applyDrawing(mapRef.current, !!drawing);
+  }, [drawing]);
 
   return (
     <>

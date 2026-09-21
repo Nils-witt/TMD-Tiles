@@ -41,3 +41,40 @@ func TestValidLayerName(t *testing.T) {
 		})
 	}
 }
+
+func TestNormalizeLayerColor(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		input   string
+		want    string
+		wantErr bool
+	}{
+		{name: "lower case", input: "#1976d2", want: "#1976d2"},
+		{name: "upper case is lowered", input: "#1976D2", want: "#1976d2"},
+		{name: "empty", input: "", wantErr: true},
+		{name: "no hash", input: "1976d2", wantErr: true},
+		{name: "short form", input: "#fff", wantErr: true},
+		{name: "with alpha", input: "#1976d2ff", wantErr: true},
+		{name: "not hex", input: "#19g6d2", wantErr: true},
+		{name: "named color", input: "red", wantErr: true},
+		{name: "surrounding whitespace", input: " #1976d2", wantErr: true},
+		{name: "trailing newline", input: "#1976d2\n", wantErr: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := NormalizeLayerColor(tc.input)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("NormalizeLayerColor(%q) error = %v, wantErr %v", tc.input, err, tc.wantErr)
+			}
+
+			if got != tc.want {
+				t.Fatalf("NormalizeLayerColor(%q) = %q, want %q", tc.input, got, tc.want)
+			}
+		})
+	}
+}

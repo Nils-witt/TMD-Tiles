@@ -1,6 +1,7 @@
 import { createContext } from 'react';
 import type { GeoObject, MapLayer, MapLayerData, MapSummary, MapVersion } from '../api/types.ts';
 import type { GeoObjectImportItem } from '../features/maps/geoObjectsCsv.ts';
+import type { LayerDraftControls } from '../features/maps/useLayerDraft.ts';
 
 export interface MapData {
   uuid: string | null;
@@ -46,13 +47,29 @@ export interface MapData {
   visibleLayers: string[];
   /** Shows the layer on the map, or hides it when it is already shown. */
   toggleLayerVisible: (name: string) => void;
+  /** The color each layer is drawn in, by layer name: the one saved with the
+   * layer, else one from the palette by the layer's place in the list. */
+  layerColors: Record<string, string>;
+  /** Sets the color (`#rrggbb`) of a layer on the server, then reloads the
+   * layers. Rejects with the API error so the caller can show it. */
+  setLayerColor: (name: string, color: string) => Promise<void>;
+  /** The color the layer `name` has, or would get if it were added now. */
+  suggestLayerColor: (name: string) => string;
   /** The GeoJSON of every visible layer that has loaded, ready for the map. */
   layerData: MapLayerData[];
   /** Creates the layer or replaces its GeoJSON (`geoJson` is the document as text)
-   * and shows it on the map. Rejects with the API error so the caller can show it. */
-  saveLayer: (name: string, geoJson: string) => Promise<void>;
+   * and shows it on the map in `color`. Rejects with the API error so the caller
+   * can show it. */
+  saveLayer: (name: string, geoJson: string, color: string) => Promise<void>;
   /** Deletes the layer. Rejects with the API error so the caller can show it. */
   deleteLayer: (name: string) => Promise<void>;
+  /** The layer being drawn on the map, and how to draw it. Drawn shapes only
+   * exist in the browser until `saveLayerDraft` saves them as a layer. */
+  layerDraft: LayerDraftControls;
+  /** Saves the drawing (a shape in progress is completed first) as the layer
+   * `name` in `color`, shows it on the map and ends the drawing. Rejects with the API
+   * error, keeping the drawing, so the caller can show it. */
+  saveLayerDraft: (name: string, color: string) => Promise<void>;
   reloadVersions: () => void;
   /** Last load error for the versions, geo-object or layer lists, or a visible layer's data, if any. */
   error: string | null;

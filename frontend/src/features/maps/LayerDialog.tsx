@@ -9,15 +9,21 @@ import './GeoObjectDialog.scss';
 function LayerForm({
   initialName,
   existingNames,
+  colorFor,
   onClose,
   onSubmit,
 }: {
   initialName: string;
   existingNames: readonly string[];
+  colorFor: (name: string) => string;
   onClose: () => void;
-  onSubmit: (name: string) => Promise<void>;
+  onSubmit: (name: string, color: string) => Promise<void>;
 }) {
   const [name, setName] = useState(initialName);
+  // Until the user picks one, the color follows the name: a layer that is
+  // replaced keeps its color.
+  const [pickedColor, setPickedColor] = useState<string | null>(null);
+  const color = pickedColor ?? colorFor(name);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -30,7 +36,7 @@ function LayerForm({
     setError(null);
     setSubmitting(true);
     try {
-      await onSubmit(name);
+      await onSubmit(name, color);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -50,6 +56,13 @@ function LayerForm({
         error={!!name && !!nameError}
         helperText={name ? nameError : undefined}
       />
+      <TextField
+        label="Color"
+        type="color"
+        size="small"
+        value={color}
+        onChange={(e) => setPickedColor(e.target.value)}
+      />
       {replaces && (
         <Typography variant="body2" color="warning.main">
           A layer with this name exists in this version. Saving replaces its data.
@@ -67,25 +80,29 @@ function LayerForm({
   );
 }
 
-/** Asks for the name of a GeoJSON layer about to be added to the version. */
+/** Asks for the name and color of a GeoJSON layer about to be added to the
+ * version. `colorFor` gives the color a layer of that name starts with. */
 export default function LayerDialog({
   open,
   initialName,
   existingNames,
+  colorFor,
   onClose,
   onSubmit,
 }: {
   open: boolean;
   initialName: string;
   existingNames: readonly string[];
+  colorFor: (name: string) => string;
   onClose: () => void;
-  onSubmit: (name: string) => Promise<void>;
+  onSubmit: (name: string, color: string) => Promise<void>;
 }) {
   return (
     <Modal open={open} title="Add GeoJSON layer" onClose={onClose}>
       <LayerForm
         initialName={initialName}
         existingNames={existingNames}
+        colorFor={colorFor}
         onClose={onClose}
         onSubmit={onSubmit}
       />

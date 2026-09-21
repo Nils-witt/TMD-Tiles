@@ -15,6 +15,8 @@ import { useApiQuery } from '../hooks/useApiQuery.ts';
 import { MapContext, type MapData } from './MapContext.ts';
 import type { GeoObjectImportItem } from '../features/maps/geoObjectsCsv.ts';
 import { layerColor } from '../features/maps/layerColors.ts';
+import { draftDocument } from '../features/maps/layerDraft.ts';
+import { useLayerDraft } from '../features/maps/useLayerDraft.ts';
 
 type MapsProviderProps = {
   children: ReactNode;
@@ -200,17 +202,37 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
     combine: combineLayerData,
   });
 
-  // A layer's color follows its place in the version's list, not in the shown
-  // layers, so it doesn't change when other layers are shown or hidden.
-  const layerData = useMemo<MapLayerData[]>(() => {
-    const index = new Map(layers.map((l, i) => [l.name, i]));
-    return loadedLayers.map((l) => ({ ...l, color: layerColor(index.get(l.name) ?? 0) }));
-  }, [loadedLayers, layers]);
+  // Without a color of its own, a layer's color follows its place in the
+  // version's list, not in the shown layers, so it doesn't change when other
+  // layers are shown or hidden.
+  const layerColors = useMemo(
+    () => Object.fromEntries(layers.map((l, i) => [l.name, l.color ?? layerColor(i)])),
+    [layers],
+  );
+
+  const setLayerColor = useCallback(
+    async (name: string, color: string) => {
+      if (!mapUuid || !selectedVersionId) throw new Error('No map version selected');
+      await api.setMapLayerColor(mapUuid, selectedVersionId, name, color);
+      await reloadLayers();
+    },
+    [api, mapUuid, selectedVersionId, reloadLayers],
+  );
+
+  const suggestLayerColor = useCallback(
+    (name: string) => layerColors[name] ?? layerColor(layers.length),
+    [layerColors, layers.length],
+  );
+
+  const layerData = useMemo<MapLayerData[]>(
+    () => loadedLayers.map((l) => ({ ...l, color: layerColors[l.name] ?? layerColor(0) })),
+    [loadedLayers, layerColors],
+  );
 
   const saveLayer = useCallback(
-    async (name: string, geoJson: string) => {
+    async (name: string, geoJson: string, color: string) => {
       if (!mapUuid || !selectedVersionId || !geoKey) throw new Error('No map version selected');
-      await api.putMapLayer(mapUuid, selectedVersionId, name, geoJson);
+      await api.putMapLayer(mapUuid, selectedVersionId, name, geoJson, color);
       // Replaced content must not be served from the cache when the layer is shown.
       await queryClient.invalidateQueries({
         queryKey: queryKeys.mapLayer(mapUuid, selectedVersionId, name),
@@ -232,6 +254,18 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
       await reloadLayers();
     },
     [api, mapUuid, selectedVersionId, queryClient, reloadLayers],
+  );
+
+  const layerDraft = useLayerDraft(geoKey);
+  const { draft, discard: discardLayerDraft } = layerDraft;
+
+  const saveLayerDraft = useCallback(
+    async (name: string, color: string) => {
+      if (!draft) throw new Error('Nothing is being drawn');
+      await saveLayer(name, JSON.stringify(draftDocument(draft)), color);
+      discardLayerDraft();
+    },
+    [draft, saveLayer, discardLayerDraft],
   );
 
   const saveGeoObject = useCallback(
@@ -357,9 +391,14 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
       layers,
       visibleLayers,
       toggleLayerVisible,
+      layerColors,
+      setLayerColor,
+      suggestLayerColor,
       layerData,
       saveLayer,
       deleteLayer,
+      layerDraft,
+      saveLayerDraft,
       reloadVersions,
       error,
     }),
@@ -384,9 +423,14 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
       layers,
       visibleLayers,
       toggleLayerVisible,
+      layerColors,
+      setLayerColor,
+      suggestLayerColor,
       layerData,
       saveLayer,
       deleteLayer,
+      layerDraft,
+      saveLayerDraft,
       reloadVersions,
       error,
     ],

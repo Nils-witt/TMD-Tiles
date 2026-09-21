@@ -51,15 +51,17 @@ export default function MapRow({
       <TableRow>
         <TableCell>
           {map.name}
-          <br />
+
           {isSyncedMap(map) && (
             <Chip
               size="small"
               variant="outlined"
               icon={<SyncIcon />}
+              sx={{ ml: 1 }}
               label={`Synced from ${syncSourceLabel(map)}`}
             />
           )}
+          <br />
           {map.visibleToAll && <VisibilityIcon fontSize="small" />}
           {map.anonymousAllowed && <VpnKeyOffIcon fontSize="small" />}
           <br />

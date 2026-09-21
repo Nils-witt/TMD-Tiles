@@ -1,0 +1,32 @@
+.layers-sidebar {
+  width: 100%;
+  min-height: 240px;
+  display: flex;
+  flex-direction: column;
+}
+
+.layers-sidebar__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 16px;
+}
+
+.layers-sidebar__list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+// Room for the delete button overlaid on the right.
+.layers-sidebar__item.MuiListItemButton-root {
+  padding-right: 56px;
+}
+
+.layers-sidebar__eye.MuiListItemIcon-root {
+  min-width: 36px;
+}
+
+.layers-sidebar__file {
+  display: none;
+}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Map as MapLibreMap, Marker } from 'maplibre-gl';
+import type { GeoJSONSource, Map as MapLibreMap, Marker } from 'maplibre-gl';
 import { Box } from '@mui/material';
+import type { MapLayerData } from '../../api/types';
 import { useApi } from '../../hooks/useApi';
 import ErrorBanner from '../../components/ErrorBanner';
 import './MapCanvas.scss';
@@ -19,6 +20,88 @@ export interface MapView extends MapFocus {
 }
 
 const POINT_MARKER_COLOR = '#d32f2f';
+
+/** The layers currently on the map, as last drawn. */
+type AppliedLayers = Map<string, MapLayerData>;
+
+const layerSourceId = (name: string) => `layer:${name}`;
+// Ids of the map layers drawing one GeoJSON layer's polygons, lines and points.
+const layerFillId = (name: string) => `layer:${name}:fill`;
+const layerLineId = (name: string) => `layer:${name}:line`;
+const layerCircleId = (name: string) => `layer:${name}:circle`;
+
+/** Adds a GeoJSON source for the layer and the map layers that draw it. */
+function addLayer(instance: MapLibreMap, { name, data, color }: MapLayerData) {
+  const source = layerSourceId(name);
+  instance.addSource(source, { type: 'geojson', data });
+  instance.addLayer({
+    id: layerFillId(name),
+    type: 'fill',
+    source,
+    filter: ['==', '$type', 'Polygon'],
+    paint: { 'fill-color': color, 'fill-opacity': 0.25 },
+  });
+  // Also outlines the polygons.
+  instance.addLayer({
+    id: layerLineId(name),
+    type: 'line',
+    source,
+    filter: ['!=', '$type', 'Point'],
+    paint: { 'line-color': color, 'line-width': 2 },
+  });
+  instance.addLayer({
+    id: layerCircleId(name),
+    type: 'circle',
+    source,
+    filter: ['==', '$type', 'Point'],
+    paint: {
+      'circle-color': color,
+      'circle-radius': 5,
+      'circle-stroke-color': '#ffffff',
+      'circle-stroke-width': 1.5,
+    },
+  });
+}
+
+function recolorLayer(instance: MapLibreMap, name: string, color: string) {
+  instance.setPaintProperty(layerFillId(name), 'fill-color', color);
+  instance.setPaintProperty(layerLineId(name), 'line-color', color);
+  instance.setPaintProperty(layerCircleId(name), 'circle-color', color);
+}
+
+function removeLayer(instance: MapLibreMap, name: string) {
+  for (const id of [layerCircleId(name), layerLineId(name), layerFillId(name)]) {
+    if (instance.getLayer(id)) instance.removeLayer(id);
+  }
+  if (instance.getSource(layerSourceId(name))) instance.removeSource(layerSourceId(name));
+}
+
+/** Makes the map show exactly `layers`, touching only what changed. `applied`
+ * remembers what is on the map; the style must be loaded. */
+function applyLayers(
+  instance: MapLibreMap,
+  applied: AppliedLayers,
+  layers: readonly MapLayerData[],
+) {
+  const wanted = new Map(layers.map((l) => [l.name, l]));
+  for (const name of [...applied.keys()]) {
+    if (wanted.has(name)) continue;
+    removeLayer(instance, name);
+    applied.delete(name);
+  }
+  for (const [name, layer] of wanted) {
+    const drawn = applied.get(name);
+    if (!drawn) {
+      addLayer(instance, layer);
+    } else {
+      if (drawn.data !== layer.data) {
+        instance.getSource<GeoJSONSource>(layerSourceId(name))?.setData(layer.data);
+      }
+      if (drawn.color !== layer.color) recolorLayer(instance, name, layer.color);
+    }
+    applied.set(name, layer);
+  }
+}
 
 /** Replaces `markers` with one marker per point and returns the new ones.
  * Draws nothing while the map isn't created yet; init then calls this again.
@@ -77,6 +160,8 @@ function applyFocus(
  * `points` are drawn as markers, below the focus marker; clicking one calls
  * `onPointClick` with its id.
  *
+ * `layers` are GeoJSON documents drawn over the tiles, below the markers.
+ *
  * `initialView` overrides the default view (the map's bounds) when the map is
  * created; `onViewChange` reports the view whenever the user stops moving it. */
 export default function MapCanvas({
@@ -86,6 +171,7 @@ export default function MapCanvas({
   initialLongitude,
   focus,
   points,
+  layers,
   onPointClick,
   onClick,
   initialView,
@@ -97,6 +183,7 @@ export default function MapCanvas({
   initialLongitude?: number;
   focus?: MapFocus | null;
   points?: readonly MapPoint[];
+  layers?: readonly MapLayerData[];
   onPointClick?: (id: string) => void;
   onClick?: (latitude: number, longitude: number) => void;
   initialView?: MapView;
@@ -109,6 +196,11 @@ export default function MapCanvas({
   const initialRef = useRef({ initialLatitude, initialLongitude });
   const focusRef = useRef(focus);
   const pointsRef = useRef(points);
+  const layersRef = useRef(layers);
+  // Layers can only be added once the style has loaded; `styleReady` says when
+  // that is, and `appliedLayersRef` what is already drawn.
+  const styleReadyRef = useRef(false);
+  const appliedLayersRef = useRef<AppliedLayers>(new Map());
   const onPointClickRef = useRef(onPointClick);
   const mapRef = useRef<MapLibreMap | undefined>(undefined);
   const focusMarkerRef = useRef<Marker | undefined>(undefined);
@@ -121,6 +213,7 @@ export default function MapCanvas({
     initialRef.current = { initialLatitude, initialLongitude };
     focusRef.current = focus;
     pointsRef.current = points;
+    layersRef.current = layers;
     onPointClickRef.current = onPointClick;
     onClickRef.current = onClick;
     initialViewRef.current = initialView;
@@ -140,14 +233,18 @@ export default function MapCanvas({
       // maplibre-gl is a large dependency (~500 kB) only needed once a map is
       // actually shown, so it's loaded on demand alongside the bounds fetch
       // rather than bundled into the main chunk.
-      const [maplibregl, bounds] = await Promise.all([
+      const [maplibregl, workerUrl, bounds] = await Promise.all([
         import('maplibre-gl').then(async (mod) => {
           await import('maplibre-gl/dist/maplibre-gl.css');
           return mod;
         }),
+        // MapLibre finds its worker relative to its own script, which a bundle
+        // breaks; without the worker GeoJSON sources never finish loading.
+        import('maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url').then((mod) => mod.default),
         api.getMapBounds(mapUuid, version).catch(() => null),
       ]);
       if (cancelled) return;
+      maplibregl.setWorkerUrl(workerUrl);
 
       let center: [number, number] = [0, 0];
       let zoom = 1;
@@ -182,6 +279,11 @@ export default function MapCanvas({
         },
         center,
         zoom,
+      });
+      instance.on('style.load', () => {
+        if (!instance) return;
+        styleReadyRef.current = true;
+        applyLayers(instance, appliedLayersRef.current, layersRef.current ?? []);
       });
       instance.addControl(new maplibregl.NavigationControl());
       instance.addControl(new maplibregl.FullscreenControl());
@@ -233,6 +335,8 @@ export default function MapCanvas({
         handlePointClick,
       );
       instance?.remove();
+      styleReadyRef.current = false;
+      appliedLayersRef.current = new Map();
       mapRef.current = undefined;
       focusMarkerRef.current = undefined;
       markerCtorRef.current = undefined;
@@ -252,6 +356,13 @@ export default function MapCanvas({
       handlePointClick,
     );
   }, [points, handlePointClick]);
+
+  useEffect(() => {
+    const instance = mapRef.current;
+    // Before the style has loaded, its load handler draws the latest layers.
+    if (!instance || !styleReadyRef.current) return;
+    applyLayers(instance, appliedLayersRef.current, layers ?? []);
+  }, [layers]);
 
   return (
     <>

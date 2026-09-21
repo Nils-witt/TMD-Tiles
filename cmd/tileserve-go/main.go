@@ -278,6 +278,15 @@ func run(config *ApplicationConfig) error {
 	return nil
 }
 
+// registerLayerRoutes wires up the routes for the GeoJSON layers of a map
+// version. Split out of registerRoutes to keep that function's length in check.
+func registerLayerRoutes(mux *http.ServeMux, st *store.Store, guardAuth func(http.Handler) http.Handler) {
+	mux.Handle("GET /maps/{id}/version/{version}/layers", guardAuth(webserver.MapLayersListHandler(st)))
+	mux.Handle("GET /maps/{id}/version/{version}/layers/{name}", guardAuth(webserver.MapLayerGetHandler(st)))
+	mux.Handle("PUT /maps/{id}/version/{version}/layers/{name}", guardAuth(webserver.MapLayerPutHandler(st)))
+	mux.Handle("DELETE /maps/{id}/version/{version}/layers/{name}", guardAuth(webserver.MapLayerDeleteHandler(st)))
+}
+
 // registerRoutes builds the mux and wires up the full route table. See the
 // mux.Handle calls below for the route table itself.
 func registerRoutes(st *store.Store, config *ApplicationConfig, secret []byte, ldapAuth *ldap.Authenticator, oidcAuth *oidc.Authenticator, syncManager *sync.Manager, spaHandler http.Handler) *http.ServeMux {
@@ -368,6 +377,8 @@ func registerRoutes(st *store.Store, config *ApplicationConfig, secret []byte, l
 	mux.Handle("GET /maps/{id}/version/{version}/geo-objects/{objectId}", guardAuth(webserver.GeoObjectGetHandler(st)))
 	mux.Handle("PUT /maps/{id}/version/{version}/geo-objects/{objectId}", guardAuth(webserver.GeoObjectUpdateHandler(st)))
 	mux.Handle("DELETE /maps/{id}/version/{version}/geo-objects/{objectId}", guardAuth(webserver.GeoObjectDeleteHandler(st)))
+
+	registerLayerRoutes(mux, st, guardAuth)
 
 	// Raw extracted tile file serving — the one route reachable without a
 	// bearer token (map.AnonymousAllowed, unless AnonymousDisabled or the

@@ -128,6 +128,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		&MapRecord{},
 		&mapVersionModel{},
 		&GeoObjectRecord{},
+		&mapLayerModel{},
 		&mapPermissionModel{},
 		&refreshTokenModel{},
 		&mapVersionAliasModel{},
@@ -173,14 +174,15 @@ type namedConstraint struct {
 // deliberately not expressed via GORM association tags, so the exact
 // on-delete behavior of each relationship (cascade, set null, or the
 // default restrict) stays as plainly auditable as the hand-written SQL it
-// replaces. Two of these (geo_objects and map_version_aliases) are
-// composite foreign keys against map_versions' composite primary key, which
-// GORM struct tags cannot express at all.
+// replaces. Three of these (geo_objects, map_version_layers and
+// map_version_aliases) are composite foreign keys against map_versions'
+// composite primary key, which GORM struct tags cannot express at all.
 var foreignKeys = []namedConstraint{
 	{"fk_maps_owner", `ALTER TABLE maps ADD CONSTRAINT fk_maps_owner FOREIGN KEY (owner_id) REFERENCES users(id)`},
 	{"fk_maps_sync_remote", `ALTER TABLE maps ADD CONSTRAINT fk_maps_sync_remote FOREIGN KEY (sync_remote_id) REFERENCES sync_remotes(id) ON DELETE SET NULL`},
 	{"fk_map_versions_map", `ALTER TABLE map_versions ADD CONSTRAINT fk_map_versions_map FOREIGN KEY (map_uuid) REFERENCES maps(uuid) ON DELETE CASCADE`},
 	{"fk_geo_objects_map_version", `ALTER TABLE geo_objects ADD CONSTRAINT fk_geo_objects_map_version FOREIGN KEY (map_uuid, version) REFERENCES map_versions(map_uuid, version) ON DELETE CASCADE`},
+	{"fk_map_version_layers_map_version", `ALTER TABLE map_version_layers ADD CONSTRAINT fk_map_version_layers_map_version FOREIGN KEY (map_uuid, version) REFERENCES map_versions(map_uuid, version) ON DELETE CASCADE`},
 	{"fk_map_permissions_map", `ALTER TABLE map_permissions ADD CONSTRAINT fk_map_permissions_map FOREIGN KEY (map_uuid) REFERENCES maps(uuid) ON DELETE CASCADE`},
 	{"fk_map_permissions_user", `ALTER TABLE map_permissions ADD CONSTRAINT fk_map_permissions_user FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE`},
 	{"fk_refresh_tokens_user", `ALTER TABLE refresh_tokens ADD CONSTRAINT fk_refresh_tokens_user FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE`},

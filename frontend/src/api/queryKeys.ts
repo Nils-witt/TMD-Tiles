@@ -11,6 +11,9 @@ export const queryKeys = {
     ['maps', mapUuid, 'versions', currentVersion] as const,
   geoObjects: (mapUuid: string, version: string) =>
     ['maps', mapUuid, 'geo-objects', version] as const,
+  mapLayers: (mapUuid: string, version: string) => ['maps', mapUuid, 'layers', version] as const,
+  mapLayer: (mapUuid: string, version: string, name: string) =>
+    ['maps', mapUuid, 'layers', version, name] as const,
   mapAliases: (mapUuid: string) => ['maps', mapUuid, 'aliases'] as const,
   mapPermissions: (mapUuid: string) => ['maps', mapUuid, 'permissions'] as const,
   mapGroupPermissions: (mapUuid: string) => ['maps', mapUuid, 'group-permissions'] as const,

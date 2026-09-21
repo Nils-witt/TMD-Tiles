@@ -1,6 +1,8 @@
 // REST API response/request shapes, matching the Go handlers under
 // internal/webserver exactly (field names are JSON tags, not Go names).
 
+import type { GeoJSON } from 'geojson';
+
 export interface MapSummary {
   uuid: string;
   name: string;
@@ -18,6 +20,26 @@ export interface MapVersion {
   version: string;
   createdAt: string;
   createdBy: string;
+}
+
+/** One GeoJSON layer of a map version, without its data. */
+export interface MapLayer {
+  name: string;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+/** A layer's GeoJSON document. */
+export interface MapLayerContent {
+  name: string;
+  data: GeoJSON;
+}
+
+/** A layer ready to draw: its document and the color it is drawn in. */
+export interface MapLayerData extends MapLayerContent {
+  color: string;
 }
 
 export interface MapBounds {

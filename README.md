@@ -246,6 +246,33 @@ curl -X PUT localhost:8085/maps/<uuid>/version/<version>/geo-objects/<geoObjectU
 curl -X DELETE localhost:8085/maps/<uuid>/version/<version>/geo-objects/<geoObjectUuid> -H "Authorization: Bearer <token>"
 ```
 
+#### GeoJSON layers API
+
+A map version can carry any number of named GeoJSON layers, which the web UI (the "Layers" tab of the map preview) draws
+over the version's tiles. They live in the database (`map_version_layers`), tied to one version like geo objects, and
+are deleted with it. A layer's name is 1–64 characters, without leading/trailing whitespace, control characters or `/`.
+Reading needs view access to the map; writing needs the same permission as uploading a version (global `can_create` or
+per-map `can_edit`, or owning the map). Layers of a map mirrored from a sync remote are read-only (`409`) and are synced
+from the remote along with everything else — regardless of the remote's "sync geo objects" setting.
+
+```sh
+# list a version's layers (metadata only)
+curl localhost:8085/maps/<uuid>/version/<version>/layers -H "Authorization: Bearer <token>"
+
+# create or replace a layer: the body is the GeoJSON document (at most 32 MiB)
+curl -X PUT localhost:8085/maps/<uuid>/version/<version>/layers/routes -H "Authorization: Bearer <token>" \
+  --data-binary @routes.geojson
+
+# fetch a layer's GeoJSON
+curl localhost:8085/maps/<uuid>/version/<version>/layers/routes -H "Authorization: Bearer <token>"
+
+# delete
+curl -X DELETE localhost:8085/maps/<uuid>/version/<version>/layers/routes -H "Authorization: Bearer <token>"
+```
+
+The body must be a JSON object whose top-level `type` is a GeoJSON type (`FeatureCollection`, `Feature` or a geometry
+type); nothing deeper is validated. Layers are not part of a version's archive/download.
+
 ### Users API
 
 Admin-only (`is_admin`) CRUD for managing accounts. Response objects never include the password hash.

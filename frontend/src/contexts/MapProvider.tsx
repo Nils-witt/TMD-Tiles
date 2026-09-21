@@ -1,11 +1,20 @@
 import { type ReactNode, useCallback, useMemo, useState } from 'react';
+import { type QueryObserverResult, useQueries, useQueryClient } from '@tanstack/react-query';
 import { useMaps } from '../hooks/useMaps.ts';
-import type { GeoObject, MapVersion } from '../api/types.ts';
+import type {
+  GeoObject,
+  MapLayer,
+  MapLayerContent,
+  MapLayerData,
+  MapVersion,
+} from '../api/types.ts';
+import { errorMessage } from '../lib/errors';
 import { useApi } from '../hooks/useApi.ts';
 import { queryKeys } from '../api/queryKeys.ts';
 import { useApiQuery } from '../hooks/useApiQuery.ts';
 import { MapContext, type MapData } from './MapContext.ts';
 import type { GeoObjectImportItem } from '../features/maps/geoObjectsCsv.ts';
+import { layerColor } from '../features/maps/layerColors.ts';
 
 type MapsProviderProps = {
   children: ReactNode;
@@ -15,6 +24,18 @@ type MapsProviderProps = {
 const NO_VERSIONS: MapVersion[] = [];
 const NO_GEO_OBJECTS: GeoObject[] = [];
 const NO_SELECTION: string[] = [];
+const NO_LAYERS: MapLayer[] = [];
+const NO_LAYER_NAMES: string[] = [];
+
+// Module-level so its identity is stable: react-query then only recombines
+// when a layer's query result changes, and `loadedLayers` keeps its identity
+// (the map only redraws its layers when that changes).
+function combineLayerData(results: QueryObserverResult<MapLayerContent, Error>[]) {
+  return {
+    loadedLayers: results.flatMap((r) => (r.data ? [r.data] : [])),
+    error: results.find((r) => r.error)?.error ?? null,
+  };
+}
 
 // Versions and geo objects are queries keyed by map (and version), so
 // switching map or version shows nothing stale and a late response can't land
@@ -125,6 +146,94 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
     [geoKey],
   );
 
+  // ---- layers ------------------------------------------------------------
+
+  const queryClient = useQueryClient();
+
+  const {
+    data: layers,
+    error: layersError,
+    reload: reloadLayers,
+  } = useApiQuery(
+    {
+      queryKey: queryKeys.mapLayers(mapUuid ?? '', selectedVersionId ?? ''),
+      queryFn: () => api.listMapLayers(mapUuid!, selectedVersionId!),
+      enabled: !!mapUuid && !!selectedVersionId,
+    },
+    NO_LAYERS,
+  );
+
+  const [layerVisibility, setLayerVisibility] = useState<{ key: string; names: string[] } | null>(
+    null,
+  );
+  const visibleLayers = useMemo(() => {
+    if (layerVisibility?.key !== geoKey) return NO_LAYER_NAMES;
+    // Layers that no longer exist (deleted elsewhere) are not shown.
+    const existing = new Set(layers.map((l) => l.name));
+    const names = layerVisibility.names.filter((n) => existing.has(n));
+    return names.length > 0 ? names : NO_LAYER_NAMES;
+  }, [layerVisibility, geoKey, layers]);
+
+  const toggleLayerVisible = useCallback(
+    (name: string) => {
+      if (!geoKey) return;
+      setLayerVisibility((cur) => {
+        const names = cur?.key === geoKey ? cur.names : [];
+        return {
+          key: geoKey,
+          names: names.includes(name) ? names.filter((n) => n !== name) : [...names, name],
+        };
+      });
+    },
+    [geoKey],
+  );
+
+  // A layer's document is only downloaded once it is shown.
+  const { loadedLayers, error: layerDataError } = useQueries({
+    queries: visibleLayers.map((name) => ({
+      queryKey: queryKeys.mapLayer(mapUuid ?? '', selectedVersionId ?? '', name),
+      queryFn: async (): Promise<MapLayerContent> => ({
+        name,
+        data: await api.getMapLayer(mapUuid!, selectedVersionId!, name),
+      }),
+    })),
+    combine: combineLayerData,
+  });
+
+  // A layer's color follows its place in the version's list, not in the shown
+  // layers, so it doesn't change when other layers are shown or hidden.
+  const layerData = useMemo<MapLayerData[]>(() => {
+    const index = new Map(layers.map((l, i) => [l.name, i]));
+    return loadedLayers.map((l) => ({ ...l, color: layerColor(index.get(l.name) ?? 0) }));
+  }, [loadedLayers, layers]);
+
+  const saveLayer = useCallback(
+    async (name: string, geoJson: string) => {
+      if (!mapUuid || !selectedVersionId || !geoKey) throw new Error('No map version selected');
+      await api.putMapLayer(mapUuid, selectedVersionId, name, geoJson);
+      // Replaced content must not be served from the cache when the layer is shown.
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.mapLayer(mapUuid, selectedVersionId, name),
+      });
+      await reloadLayers();
+      setLayerVisibility((cur) => {
+        const names = cur?.key === geoKey ? cur.names : [];
+        return { key: geoKey, names: names.includes(name) ? names : [...names, name] };
+      });
+    },
+    [api, mapUuid, selectedVersionId, geoKey, queryClient, reloadLayers],
+  );
+
+  const deleteLayer = useCallback(
+    async (name: string) => {
+      if (!mapUuid || !selectedVersionId) throw new Error('No map version selected');
+      await api.deleteMapLayer(mapUuid, selectedVersionId, name);
+      queryClient.removeQueries({ queryKey: queryKeys.mapLayer(mapUuid, selectedVersionId, name) });
+      await reloadLayers();
+    },
+    [api, mapUuid, selectedVersionId, queryClient, reloadLayers],
+  );
+
   const saveGeoObject = useCallback(
     async (geoObject: Partial<GeoObject>) => {
       if (!mapUuid || !selectedVersionId) throw new Error('No map version selected');
@@ -218,7 +327,11 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
     [api, mapUuid, selectedVersionId, runBulk, updateMerged],
   );
 
-  const error = versionsError ?? geoObjectsError;
+  const error =
+    versionsError ??
+    geoObjectsError ??
+    layersError ??
+    (layerDataError ? errorMessage(layerDataError) : null);
 
   const value = useMemo<MapData>(
     () => ({
@@ -241,6 +354,12 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
       deleteGeoObjects,
       patchGeoObjects,
       importGeoObjects,
+      layers,
+      visibleLayers,
+      toggleLayerVisible,
+      layerData,
+      saveLayer,
+      deleteLayer,
       reloadVersions,
       error,
     }),
@@ -262,6 +381,12 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
       deleteGeoObjects,
       patchGeoObjects,
       importGeoObjects,
+      layers,
+      visibleLayers,
+      toggleLayerVisible,
+      layerData,
+      saveLayer,
+      deleteLayer,
       reloadVersions,
       error,
     ],

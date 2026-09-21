@@ -102,8 +102,19 @@ func (c *Client) newRequest(ctx context.Context, path string) (*http.Request, er
 	return req, nil
 }
 
+// StatusError is returned when the remote answers a request with a status
+// other than 200 OK.
+type StatusError struct {
+	Path   string
+	Status int
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("request %s: unexpected status %d", e.Path, e.Status)
+}
+
 // getJSON issues an authenticated GET to path and decodes the JSON response
-// body into v.
+// body into v. A non-200 response is reported as a *StatusError.
 func (c *Client) getJSON(ctx context.Context, path string, v any) error {
 	req, err := c.newRequest(ctx, path)
 	if err != nil {
@@ -117,7 +128,7 @@ func (c *Client) getJSON(ctx context.Context, path string, v any) error {
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("request %s: unexpected status %d", path, resp.StatusCode)
+		return &StatusError{Path: path, Status: resp.StatusCode}
 	}
 
 	if err := json.NewDecoder(resp.Body).Decode(v); err != nil {
@@ -168,6 +179,33 @@ func (c *Client) ListGeoObjects(ctx context.Context, mapID uuid.UUID, version st
 	}
 
 	return objs, nil
+}
+
+// ListMapLayers returns the GeoJSON layers (without their data) of mapID's
+// version on the remote. A remote that predates layers answers 404, which
+// callers see as a *StatusError.
+func (c *Client) ListMapLayers(ctx context.Context, mapID uuid.UUID, version string) ([]store.MapLayerInfo, error) {
+	var layers []store.MapLayerInfo
+	if err := c.getJSON(ctx, layersPath(mapID, version), &layers); err != nil {
+		return nil, err
+	}
+
+	return layers, nil
+}
+
+// GetMapLayer returns the GeoJSON document of one layer of mapID's version on
+// the remote.
+func (c *Client) GetMapLayer(ctx context.Context, mapID uuid.UUID, version, name string) (json.RawMessage, error) {
+	var data json.RawMessage
+	if err := c.getJSON(ctx, layersPath(mapID, version)+"/"+url.PathEscape(name), &data); err != nil {
+		return nil, err
+	}
+
+	return data, nil
+}
+
+func layersPath(mapID uuid.UUID, version string) string {
+	return "/maps/" + mapID.String() + "/version/" + url.PathEscape(version) + "/layers"
 }
 
 // DownloadArchive streams mapID's version archive

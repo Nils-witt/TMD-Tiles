@@ -237,3 +237,97 @@ func TestMapsToSyncNewMapsDisabledExcludesUnselected(t *testing.T) {
 		t.Fatalf("mapsToSync() = %+v, want empty when nothing is selected and syncNewMaps is false", got)
 	}
 }
+
+// layerRoutes is a layer name shared by the reconcileLayers tests.
+const layerRoutes = "routes"
+
+func TestReconcileLayersUpsertNew(t *testing.T) {
+	t.Parallel()
+
+	remoteOnly := store.MapLayerInfo{Name: "fresh", UpdatedAt: time.Now()}
+
+	toUpsert, toDelete := reconcileLayers(nil, []store.MapLayerInfo{remoteOnly})
+
+	if len(toUpsert) != 1 || toUpsert[0].Name != "fresh" {
+		t.Fatalf("toUpsert = %+v, want [fresh]", toUpsert)
+	}
+
+	if len(toDelete) != 0 {
+		t.Fatalf("toDelete = %+v, want empty", toDelete)
+	}
+}
+
+func TestReconcileLayersUpsertChanged(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now()
+
+	local := []store.MapLayerInfo{{Name: layerRoutes, UpdatedAt: now}}
+	remote := []store.MapLayerInfo{{Name: layerRoutes, UpdatedAt: now.Add(time.Second)}}
+
+	toUpsert, toDelete := reconcileLayers(local, remote)
+
+	if len(toUpsert) != 1 || !toUpsert[0].UpdatedAt.Equal(now.Add(time.Second)) {
+		t.Fatalf("toUpsert = %+v, want the remote copy", toUpsert)
+	}
+
+	if len(toDelete) != 0 {
+		t.Fatalf("toDelete = %+v, want empty", toDelete)
+	}
+}
+
+func TestReconcileLayersUnchangedSkipped(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now()
+
+	local := []store.MapLayerInfo{{Name: layerRoutes, UpdatedAt: now}}
+	remote := []store.MapLayerInfo{{Name: layerRoutes, UpdatedAt: now}}
+
+	toUpsert, toDelete := reconcileLayers(local, remote)
+
+	if len(toUpsert) != 0 || len(toDelete) != 0 {
+		t.Fatalf("reconcileLayers = (%+v, %+v), want (empty, empty)", toUpsert, toDelete)
+	}
+}
+
+func TestReconcileLayersDeleteStale(t *testing.T) {
+	t.Parallel()
+
+	localOnly := store.MapLayerInfo{Name: "stale", UpdatedAt: time.Now()}
+
+	toUpsert, toDelete := reconcileLayers([]store.MapLayerInfo{localOnly}, nil)
+
+	if len(toUpsert) != 0 {
+		t.Fatalf("toUpsert = %+v, want empty", toUpsert)
+	}
+
+	if len(toDelete) != 1 || toDelete[0] != "stale" {
+		t.Fatalf("toDelete = %+v, want [local-only]", toDelete)
+	}
+}
+
+func TestReconcileLayersIgnoresInvalidRemoteNames(t *testing.T) {
+	t.Parallel()
+
+	remote := []store.MapLayerInfo{
+		{Name: "../escape", UpdatedAt: time.Now()},
+		{Name: "", UpdatedAt: time.Now()},
+	}
+
+	toUpsert, toDelete := reconcileLayers(nil, remote)
+
+	if len(toUpsert) != 0 || len(toDelete) != 0 {
+		t.Fatalf("reconcileLayers = (%+v, %+v), want (empty, empty)", toUpsert, toDelete)
+	}
+}
+
+func TestReconcileLayersEmptyBothSides(t *testing.T) {
+	t.Parallel()
+
+	toUpsert, toDelete := reconcileLayers(nil, nil)
+
+	if len(toUpsert) != 0 || len(toDelete) != 0 {
+		t.Fatalf("reconcileLayers(nil, nil) = (%+v, %+v), want (nil, nil)", toUpsert, toDelete)
+	}
+}

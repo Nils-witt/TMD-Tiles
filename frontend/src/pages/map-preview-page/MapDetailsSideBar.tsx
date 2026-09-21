@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import MapPreviewHeader from './MapPreviewHeader.tsx';
 import GeoObjectsSidebar from './GeoObjectsSidebar.tsx';
+import LayersSidebar from './LayersSidebar.tsx';
 import MapDetailsPanel from './MapDetailsPanel.tsx';
 import { Box, Tab, Tabs } from '@mui/material';
 import ErrorBanner from '../../components/ErrorBanner.tsx';
@@ -8,7 +9,7 @@ import { useMap } from '../../hooks/useMap.ts';
 
 import './MapDetailsSideBar.scss';
 
-type TabKey = 'geoObjects' | 'details';
+type TabKey = 'geoObjects' | 'layers' | 'details';
 
 export default function MapDetailsSideBar() {
   const { error } = useMap();
@@ -25,9 +26,14 @@ export default function MapDetailsSideBar() {
         className="MapDetailsSideBar__tabs"
       >
         <Tab value="geoObjects" label="Geo objects" />
+        <Tab value="layers" label="Layers" />
         <Tab value="details" label="Map details" />
       </Tabs>
-      <Box>{tab === 'geoObjects' ? <GeoObjectsSidebar /> : <MapDetailsPanel />}</Box>
+      <Box>
+        {tab === 'geoObjects' && <GeoObjectsSidebar />}
+        {tab === 'layers' && <LayersSidebar />}
+        {tab === 'details' && <MapDetailsPanel />}
+      </Box>
     </Box>
   );
 }

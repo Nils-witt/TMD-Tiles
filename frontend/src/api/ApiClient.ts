@@ -8,6 +8,7 @@
 // The session itself (where the tokens are kept, when it ends) belongs to the
 // AuthProvider; the client only reads it through the options below.
 
+import type { GeoJSON } from 'geojson';
 import type {
   AccountPermissions,
   ApiKey,
@@ -26,6 +27,7 @@ import type {
   MapGrant,
   MapGroupPermission,
   MapInput,
+  MapLayer,
   MapPermission,
   MapSummary,
   MapVersion,
@@ -431,6 +433,42 @@ export class ApiClient {
 
   deleteGeoObject(mapUuid: string, version: string, id: string): Promise<void> {
     return this.del(this.geoObjectsPath(mapUuid, version, '/' + id));
+  }
+
+  // ---- map layers --------------------------------------------------------
+
+  private layersPath(mapUuid: string, version: string, name?: string): string {
+    const base = `/maps/${mapUuid}/version/${enc(version)}/layers`;
+    return name === undefined ? base : `${base}/${enc(name)}`;
+  }
+
+  listMapLayers(mapUuid: string, version: string): Promise<MapLayer[]> {
+    return this.getJson(this.layersPath(mapUuid, version));
+  }
+
+  /** The GeoJSON document of one layer. */
+  getMapLayer(mapUuid: string, version: string, name: string): Promise<GeoJSON> {
+    return this.getJson(this.layersPath(mapUuid, version, name));
+  }
+
+  /** Creates the layer, or replaces its document if the name is taken. The
+   * server rejects a body that isn't GeoJSON. */
+  async putMapLayer(
+    mapUuid: string,
+    version: string,
+    name: string,
+    geoJson: string,
+  ): Promise<MapLayer> {
+    const res = await this.request(this.layersPath(mapUuid, version, name), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/geo+json' },
+      body: geoJson,
+    });
+    return (await res.json()) as MapLayer;
+  }
+
+  deleteMapLayer(mapUuid: string, version: string, name: string): Promise<void> {
+    return this.del(this.layersPath(mapUuid, version, name));
   }
 
   // ---- users -------------------------------------------------------------

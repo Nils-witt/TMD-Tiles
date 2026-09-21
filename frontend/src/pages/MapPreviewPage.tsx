@@ -19,6 +19,7 @@ export default function MapPreviewPage() {
     showGeoObjectsOnMap,
     selectedGeoObjects,
     setSelectedGeoObjects,
+    layerData,
     error,
   } = useMap();
 
@@ -63,6 +64,7 @@ export default function MapPreviewPage() {
           version={selectedVersion.version}
           focus={focus}
           points={points}
+          layers={layerData}
           onPointClick={(id) => setSelectedGeoObjects([id])}
           initialView={loadMapView(map.uuid)}
           onViewChange={(view) => saveMapView(map.uuid, view)}

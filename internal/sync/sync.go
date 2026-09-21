@@ -283,6 +283,10 @@ func syncMap(ctx context.Context, st *store.Store, dataRoot string, client *Clie
 		return err
 	}
 
+	if err := syncMapLayers(ctx, st, client, remote, rm, remoteVersions, logs); err != nil {
+		return err
+	}
+
 	if rm.CurrentVersion == "" {
 		return nil
 	}

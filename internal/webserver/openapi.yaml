@@ -17,6 +17,8 @@ tags:
     description: CRUD and version uploads for maps
   - name: geo-objects
     description: CRUD for geo objects (addresses/points of interest) tied to a map version
+  - name: layers
+    description: Named GeoJSON layers tied to a map version, drawn over its tiles
   - name: users
     description: Admin-only user account management
   - name: api-keys
@@ -1784,6 +1786,170 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /maps/{id}/version/{version}/layers:
+    parameters:
+      - $ref: "#/components/parameters/MapId"
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: string
+        description: >-
+          A real (numeric) version identifier, the literal keyword
+          "current" (resolves to the map's currentVersion), or a
+          user-defined alias created via `PUT /maps/{id}/aliases/{alias}`.
+    get:
+      tags: [layers]
+      summary: List a map version's GeoJSON layers
+      description: >-
+        Requires view access to this map (see `GET /maps`). Returns the
+        layers' metadata ordered by name, without their GeoJSON.
+      responses:
+        "200":
+          description: The version's layers (empty if it has none)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MapLayer"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /maps/{id}/version/{version}/layers/{name}:
+    parameters:
+      - $ref: "#/components/parameters/MapId"
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: string
+        description: >-
+          A real (numeric) version identifier, the literal keyword
+          "current" (resolves to the map's currentVersion), or a
+          user-defined alias created via `PUT /maps/{id}/aliases/{alias}`.
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 64
+        description: >-
+          The layer's name (URL-encoded). 1 to 64 characters, without
+          leading or trailing whitespace, control characters or `/`, and not
+          `.` or `..`.
+    get:
+      tags: [layers]
+      summary: Fetch a layer's GeoJSON
+      description: >-
+        Requires view access to this map (see `GET /maps`). Unlike tile
+        files, the response is not cached as immutable, since a layer can be
+        replaced.
+      responses:
+        "200":
+          description: The layer's GeoJSON document
+          content:
+            application/geo+json:
+              schema:
+                type: object
+        "400":
+          description: Invalid layer name
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [layers]
+      summary: Create or replace a layer
+      description: >-
+        The request body is the GeoJSON document itself (at most 32 MiB). It
+        must be a JSON object whose top-level `type` is a GeoJSON type
+        (`FeatureCollection`, `Feature` or a geometry type); nothing deeper
+        is checked. Creates the layer, or replaces the document of an
+        existing one. Requires the acting user's global `can_create` or a
+        per-map `can_edit` grant, or being the map's owner — the same rule
+        as `POST /maps/{id}/upload`. Layers of a map mirrored from a sync
+        remote are read-only (409), because the next sync would overwrite
+        them.
+      requestBody:
+        required: true
+        content:
+          application/geo+json:
+            schema:
+              type: object
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Layer saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MapLayer"
+        "400":
+          description: Invalid layer name, or the body is not GeoJSON
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The map is mirrored from a sync remote
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "413":
+          description: Layer exceeds the 32 MiB limit
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+    delete:
+      tags: [layers]
+      summary: Delete a layer
+      description: >-
+        Same permission rule, and the same 409 for synced maps, as `PUT`.
+        Deleting a version also deletes its layers.
+      responses:
+        "204":
+          description: Layer deleted
+        "400":
+          description: Invalid layer name
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The map is mirrored from a sync remote
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
   /maps/{id}/version/{version}/{filePath}:
     parameters:
       - $ref: "#/components/parameters/MapId"
@@ -1996,6 +2162,23 @@ components:
           type: string
           format: date-time
         createdBy:
+          type: string
+
+    MapLayer:
+      type: object
+      description: A named GeoJSON layer of a map version (metadata only).
+      properties:
+        name:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+        updatedBy:
           type: string
 
     GeoObjectRequest:

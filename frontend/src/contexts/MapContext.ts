@@ -1,5 +1,5 @@
 import { createContext } from 'react';
-import type { GeoObject, MapSummary, MapVersion } from '../api/types.ts';
+import type { GeoObject, MapLayer, MapLayerData, MapSummary, MapVersion } from '../api/types.ts';
 import type { GeoObjectImportItem } from '../features/maps/geoObjectsCsv.ts';
 
 export interface MapData {
@@ -40,8 +40,21 @@ export interface MapData {
   /** Creates or updates one geo object per item (see `GeoObjectImportItem`), then
    * reloads the list. Rejects like `deleteGeoObjects` on (partial) failure. */
   importGeoObjects: (items: GeoObjectImportItem[]) => Promise<void>;
+  /** The GeoJSON layers of the selected version, by name. */
+  layers: MapLayer[];
+  /** Names of the layers drawn on the map. Only names of existing layers in the selected version. */
+  visibleLayers: string[];
+  /** Shows the layer on the map, or hides it when it is already shown. */
+  toggleLayerVisible: (name: string) => void;
+  /** The GeoJSON of every visible layer that has loaded, ready for the map. */
+  layerData: MapLayerData[];
+  /** Creates the layer or replaces its GeoJSON (`geoJson` is the document as text)
+   * and shows it on the map. Rejects with the API error so the caller can show it. */
+  saveLayer: (name: string, geoJson: string) => Promise<void>;
+  /** Deletes the layer. Rejects with the API error so the caller can show it. */
+  deleteLayer: (name: string) => Promise<void>;
   reloadVersions: () => void;
-  /** Last load error for the versions or geo-object list, if any. */
+  /** Last load error for the versions, geo-object or layer lists, or a visible layer's data, if any. */
   error: string | null;
 }
 

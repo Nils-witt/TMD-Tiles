@@ -14,6 +14,7 @@ import {
 import LoginIcon from '@mui/icons-material/Login';
 import { useAuth } from '../hooks/useAuth';
 import { useAuthMethods } from '../hooks/useAuthMethods';
+import { useInstanceName } from '../hooks/useInstanceName';
 import Footer from '../components/Footer';
 import './LoginPage.scss';
 import { ROUTES } from '../routes';
@@ -21,6 +22,7 @@ import { ROUTES } from '../routes';
 export default function LoginPage() {
   const auth = useAuth();
   const authMethods = useAuthMethods();
+  useInstanceName();
   const routerLocation = useLocation();
   const from = (routerLocation.state as { from?: string } | null)?.from ?? null;
 

@@ -3,6 +3,7 @@
 export const queryKeys = {
   currentPermissions: ['permissions', 'me'] as const,
   serverPublicKey: ['server', 'public-key'] as const,
+  version: ['server', 'version'] as const,
 
   maps: ['maps', 'list'] as const,
   // A map's current version is part of the key: uploading or promoting a

@@ -390,6 +390,7 @@ whatever access is appropriate via the Users tab in `/ui/` or the `/users` API.
 
 Set via flags or matching env vars (`-data-root`/`DATA_ROOT`, `-jwt-secret`/`JWT_SECRET`, `-db-dsn`/`DATABASE_URL`,
 `-seed-username`/`SEED_USERNAME`, `-seed-password`/`SEED_PASSWORD`, `-port`/`PORT`, default port `8085`,
+`-instance-name`/`INSTANCE_NAME` (optional display name, shown in the UI header/tab title and `GET /version`),
 `-anonymous-disabled`/`ANONYMOUS_DISABLED`, `-anonymous-allowed-subnets`/`ANONYMOUS_ALLOWED_SUBNETS` (see "Anonymous
 tile access" above), plus the `-oidc-*` and `-ldap-*` settings above).
 `jwt-secret` and `db-dsn` are required.

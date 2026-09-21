@@ -13,6 +13,7 @@ import {
 } from '@mui/material';
 import Footer from './Footer.tsx';
 import { useAuth } from '../hooks/useAuth.ts';
+import { useInstanceName } from '../hooks/useInstanceName.ts';
 import { useCurrentPermissions } from '../hooks/useCurrentPermissions.ts';
 import './BaseLayout.scss';
 import MenuIcon from '@mui/icons-material/Menu';
@@ -22,6 +23,7 @@ import { ROUTES } from '../routes.ts';
 export default function BaseLayout() {
   const { username, logout } = useAuth();
   const { isAdmin } = useCurrentPermissions();
+  const instanceName = useInstanceName();
   const [anchorElNav, setAnchorElNav] = useState<null | HTMLElement>(null);
   const [anchorElUser, setAnchorElUser] = useState<null | HTMLElement>(null);
 
@@ -107,7 +109,7 @@ export default function BaseLayout() {
               to={ROUTES.root}
               className="base-layout__brand"
             >
-              TileServe
+              {instanceName || 'TileServe'}
             </Typography>
 
             <Box className="base-layout__nav">

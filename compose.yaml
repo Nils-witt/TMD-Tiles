@@ -18,6 +18,7 @@ services:
       - "8085:80"
     environment:
       DATABASE_URL: postgres://user:pass@overlaydb:5432/db?sslmode=disable
+      # INSTANCE_NAME: My TileServe
     volumes:
       - ${MOUNT_OSM_OVERLAYS:-./data/overlays}:/data
     depends_on:

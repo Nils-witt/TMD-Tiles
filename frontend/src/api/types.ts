@@ -191,6 +191,7 @@ export interface AuthMethods {
 export interface VersionInfo {
   version?: string;
   commit: string;
+  instanceName?: string;
 }
 
 export interface LoginResponse {

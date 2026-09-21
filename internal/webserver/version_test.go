@@ -24,7 +24,7 @@ func TestVersionHandler(t *testing.T) {
 
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/version", nil)
 		w := httptest.NewRecorder()
-		VersionHandler().ServeHTTP(w, r)
+		VersionHandler("").ServeHTTP(w, r)
 
 		if w.Code != http.StatusOK {
 			t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
@@ -46,7 +46,7 @@ func TestVersionHandler(t *testing.T) {
 
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/version", nil)
 		w := httptest.NewRecorder()
-		VersionHandler().ServeHTTP(w, r)
+		VersionHandler("").ServeHTTP(w, r)
 
 		var body versionResponse
 		if err := json.NewDecoder(w.Body).Decode(&body); err != nil {
@@ -58,10 +58,43 @@ func TestVersionHandler(t *testing.T) {
 		}
 	})
 
+	t.Run("includes instance name when set", func(t *testing.T) {
+		version.Version = ""
+		version.Commit = testCommit
+
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/version", nil)
+		w := httptest.NewRecorder()
+		VersionHandler("Staging").ServeHTTP(w, r)
+
+		var body versionResponse
+		if err := json.NewDecoder(w.Body).Decode(&body); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+
+		if body.InstanceName != "Staging" {
+			t.Fatalf("body = %+v, want instanceName=Staging", body)
+		}
+	})
+
+	t.Run("omits instance name when empty", func(t *testing.T) {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/version", nil)
+		w := httptest.NewRecorder()
+		VersionHandler("").ServeHTTP(w, r)
+
+		var raw map[string]any
+		if err := json.NewDecoder(w.Body).Decode(&raw); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+
+		if _, ok := raw["instanceName"]; ok {
+			t.Fatalf("body = %v, want no instanceName key", raw)
+		}
+	})
+
 	t.Run("rejects non-GET methods", func(t *testing.T) {
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/version", nil)
 		w := httptest.NewRecorder()
-		VersionHandler().ServeHTTP(w, r)
+		VersionHandler("").ServeHTTP(w, r)
 
 		if w.Code != http.StatusMethodNotAllowed {
 			t.Fatalf("status = %d, want %d", w.Code, http.StatusMethodNotAllowed)

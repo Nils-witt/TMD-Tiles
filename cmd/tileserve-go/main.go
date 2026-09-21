@@ -42,6 +42,10 @@ type ApplicationConfig struct {
 
 	Port string
 
+	// InstanceName is an optional human-readable name for this instance,
+	// shown in the startup log, /version and the UI.
+	InstanceName string
+
 	// AnonymousDisabled, when true, disables anonymous tile access
 	// server-wide, overriding any individual map's AnonymousAllowed flag.
 	AnonymousDisabled bool
@@ -111,6 +115,7 @@ func main() {
 	seedUsername := flag.String("seed-username", envOrDefault("SEED_USERNAME", "admin"), "username to create on startup if it doesn't already exist (env SEED_USERNAME)")
 	seedPassword := flag.String("seed-password", envOrDefault("SEED_PASSWORD", "admin"), "password for -seed-username (env SEED_PASSWORD)")
 	port := flag.String("port", envOrDefault("PORT", "80"), "port to listen on (env PORT)")
+	instanceName := flag.String("instance-name", envOrDefault("INSTANCE_NAME", ""), "human-readable name of this instance, shown in the UI and /version (env INSTANCE_NAME)")
 	anonymousDisabled := flag.Bool("anonymous-disabled", envBool("ANONYMOUS_DISABLED"), "disable anonymous tile access server-wide, overriding any map's anonymousAllowed setting (env ANONYMOUS_DISABLED)")
 	anonymousAllowedSubnets := flag.String("anonymous-allowed-subnets", envOrDefault("ANONYMOUS_ALLOWED_SUBNETS", ""), "comma-separated CIDR subnets allowed to use anonymous tile access when enabled, e.g. 10.0.0.0/8,192.168.1.0/24; empty means unrestricted (env ANONYMOUS_ALLOWED_SUBNETS)")
 	oidcIssuerURL := flag.String("oidc-issuer-url", envOrDefault("OIDC_ISSUER_URL", ""), "OpenID Connect issuer URL; set together with -oidc-client-id, -oidc-client-secret and -oidc-redirect-url to enable SSO login (env OIDC_ISSUER_URL)")
@@ -141,6 +146,7 @@ func main() {
 		SeedUsername:            *seedUsername,
 		SeedPassword:            *seedPassword,
 		Port:                    *port,
+		InstanceName:            *instanceName,
 		JWTSecret:               *jwtSecret,
 		AnonymousDisabled:       *anonymousDisabled,
 		AnonymousAllowedSubnets: subnets,
@@ -269,7 +275,11 @@ func run(config *ApplicationConfig) error {
 		_ = srv.Shutdown(context.Background())
 	}()
 
-	log.Printf("tileserve-go listening on %s", addr)
+	if config.InstanceName != "" {
+		log.Printf("tileserve-go %q listening on %s", config.InstanceName, addr)
+	} else {
+		log.Printf("tileserve-go listening on %s", addr)
+	}
 
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("serve: %w", err)
@@ -296,7 +306,7 @@ func registerRoutes(st *store.Store, config *ApplicationConfig, secret []byte, l
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
-	mux.HandleFunc("/version", webserver.VersionHandler())
+	mux.HandleFunc("/version", webserver.VersionHandler(config.InstanceName))
 	mux.Handle("POST /login", auth.LoginHandler(secret, st, ldapAuth))
 	mux.HandleFunc("/refresh", auth.RefreshHandler(secret, st))
 	mux.HandleFunc("/auth/methods", oidc.AuthMethodsHandler(oidcAuth != nil))

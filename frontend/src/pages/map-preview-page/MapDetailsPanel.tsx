@@ -7,6 +7,7 @@ import {
   FormControlLabel,
   Stack,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import type { MapSummary } from '../../api/types.ts';
@@ -21,6 +22,8 @@ import SyncedMapNotice from '../../features/maps/SyncedMapNotice.tsx';
 import { isSyncedMap } from '../../features/maps/syncedMap.ts';
 
 import './MapDetailsPanel.scss';
+import VersionsModalContent from '../../features/maps/versions-modal/VersionsModalContent.tsx';
+import LayersIcon from '@mui/icons-material/Layers';
 
 export default function MapDetailsPanel() {
   const { map } = useMap();
@@ -65,6 +68,11 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
   const [anonymousAllowed, setAnonymousAllowed] = useState(map.anonymousAllowed);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const [versionsOpen, setVersionsOpen] = useState(false);
+
+  const { isAdmin } = useCurrentPermissions();
+
   // A synced map is overwritten by its next sync, so its details are read-only.
   const readOnly = isSyncedMap(map);
 
@@ -145,6 +153,19 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
           </Button>
         </Stack>
       </Stack>
+      <Tooltip title="Manage versions">
+        <Button aria-label="Manage versions" onClick={() => setVersionsOpen(true)}>
+          <LayersIcon /> Manage versions
+        </Button>
+      </Tooltip>
+      {versionsOpen && (
+        <VersionsModalContent
+          map={map}
+          isAdmin={isAdmin}
+          onClose={() => setVersionsOpen(false)}
+          onUploaded={() => void reloadMaps()}
+        />
+      )}
     </Section>
   );
 }

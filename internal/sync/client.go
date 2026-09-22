@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 
@@ -100,6 +101,34 @@ func (c *Client) newRequest(ctx context.Context, path string) (*http.Request, er
 	req.Header.Set("Authorization", "Bearer "+token)
 
 	return req, nil
+}
+
+// DialEvents opens the remote's realtime change-event stream (see
+// internal/webserver.WebSocketHandler), authenticated the same way as every
+// other request this Client makes. The caller must close the returned
+// connection. The remote's own permission filtering (mayReceive) applies
+// exactly as it does to this Client's REST calls, since both authenticate
+// as the same API key.
+func (c *Client) DialEvents(ctx context.Context) (*websocket.Conn, error) {
+	token, err := c.signToken()
+	if err != nil {
+		return nil, fmt.Errorf("sign api key jwt for websocket: %w", err)
+	}
+
+	header := http.Header{"Authorization": []string{"Bearer " + token}}
+
+	// Dial accepts an http(s):// URL directly, mapping it to ws(s)://
+	// itself, so baseURL needs no scheme rewriting.
+	conn, resp, err := websocket.Dial(ctx, c.baseURL+"/ws", &websocket.DialOptions{HTTPClient: c.http, HTTPHeader: header})
+	if err != nil {
+		return nil, fmt.Errorf("dial %s/ws: %w", c.baseURL, err)
+	}
+
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+
+	return conn, nil
 }
 
 // StatusError is returned when the remote answers a request with a status

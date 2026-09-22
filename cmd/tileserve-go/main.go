@@ -444,7 +444,7 @@ func registerRoutes(st *store.Store, config *ApplicationConfig, secret []byte, l
 	mux.Handle("DELETE /users/{username}/api-keys/{id}/scopes/{mapId}", guardAdmin(webserver.APIKeyScopeDeleteHandler(st)))
 
 	mux.Handle("GET /sync/remotes", guardAdmin(webserver.SyncRemotesListHandler(st)))
-	mux.Handle("POST /sync/remotes", guardAdmin(webserver.SyncRemoteCreateHandler(st)))
+	mux.Handle("POST /sync/remotes", guardAdmin(webserver.SyncRemoteCreateHandler(st, syncManager)))
 	mux.Handle("GET /sync/remotes/{id}", guardAdmin(webserver.SyncRemoteGetHandler(st)))
 	mux.Handle("PUT /sync/remotes/{id}", guardAdmin(webserver.SyncRemoteUpdateHandler(st)))
 	mux.Handle("DELETE /sync/remotes/{id}", guardAdmin(webserver.SyncRemoteDeleteHandler(st)))

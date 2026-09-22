@@ -26,6 +26,11 @@ type syncManager interface {
 	Trigger(id uuid.UUID) error
 	Logs(id uuid.UUID) []store.SyncLogEntry
 	ListRemoteMaps(ctx context.Context, id uuid.UUID) ([]store.MapRecord, error)
+	// Reconcile immediately starts a worker for any enabled sync remote that
+	// doesn't have one yet, rather than waiting for the periodic reconciler.
+	// SyncRemoteCreateHandler calls it so a newly created remote begins
+	// syncing right away.
+	Reconcile(ctx context.Context)
 }
 
 type syncRemoteRequest struct {
@@ -60,8 +65,10 @@ func SyncRemotesListHandler(st *store.Store) http.HandlerFunc {
 }
 
 // SyncRemoteCreateHandler serves POST /sync/remotes (admin-only): registers
-// a new sync remote.
-func SyncRemoteCreateHandler(st *store.Store) http.HandlerFunc {
+// a new sync remote and, if it's enabled, immediately starts syncing it
+// (see syncManager.Reconcile) rather than leaving it to wait for the
+// periodic reconciler.
+func SyncRemoteCreateHandler(st *store.Store, mgr syncManager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req syncRemoteRequest
 		if !httputil.DecodeJSON(w, r, &req) {
@@ -95,6 +102,8 @@ func SyncRemoteCreateHandler(st *store.Store) http.HandlerFunc {
 		}
 
 		auditlog.RecordAudit(r, st, "create", "sync_remote", sr.ID.String(), fmt.Sprintf("name=%q baseUrl=%q", sr.Name, sr.BaseURL))
+
+		mgr.Reconcile(r.Context())
 
 		httputil.WriteJSON(w, http.StatusCreated, sr)
 	}

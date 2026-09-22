@@ -47,6 +47,14 @@ type Manager struct {
 
 	mu      sync.Mutex
 	workers map[uuid.UUID]*runningWorker
+
+	// reconcileMu serializes reconcile: the periodic loop in Start and any
+	// on-demand call from Reconcile must never run concurrently, since a
+	// worker's id is only added to workers by the reconcile call that
+	// started it — two overlapping calls could both decide the same new
+	// remote needs a worker and start it twice, leaking one goroutine
+	// untracked.
+	reconcileMu sync.Mutex
 }
 
 // NewManager returns a Manager for dataRoot, backed by st, signing every
@@ -92,11 +100,28 @@ func (m *Manager) Start(ctx context.Context) {
 	}
 }
 
+// Reconcile immediately re-reads sync_remotes and starts/stops/restarts
+// worker goroutines to match — the same work the periodic reconciler (see
+// Start) already does every reconcileInterval. Callers use it right after
+// creating a new sync remote so its worker starts right away — which
+// itself begins with an immediate sync pass, see runRemote — instead of
+// waiting up to reconcileInterval for the next scheduled reconcile. ctx
+// bounds only this call's own database reads; a worker it starts runs
+// independently of ctx (see startWorkerLocked), so it's safe to call with a
+// request-scoped context that may be canceled once the caller returns.
+func (m *Manager) Reconcile(ctx context.Context) {
+	m.reconcile(ctx)
+}
+
 // reconcile re-reads sync_remotes and starts/stops/restarts worker
 // goroutines to match: a new enabled remote starts, a removed or disabled
 // one stops, and one whose connection details or interval changed restarts
-// with the new configuration.
+// with the new configuration. Serialized by reconcileMu so the periodic
+// loop and an on-demand Reconcile call can never run at once.
 func (m *Manager) reconcile(ctx context.Context) {
+	m.reconcileMu.Lock()
+	defer m.reconcileMu.Unlock()
+
 	remotes, err := m.st.ListSyncRemotes(ctx)
 	if err != nil {
 		log.Printf("sync manager: ERROR: list remotes: %v", err)
@@ -163,7 +188,7 @@ func (m *Manager) reconcile(ctx context.Context) {
 
 	for id, r := range restart {
 		m.logs.logf(id, "sync manager: starting worker for remote %s (%s)", r.Name, id)
-		m.startWorkerLocked(ctx, r)
+		m.startWorkerLocked(r)
 	}
 
 	for id, r := range desired {
@@ -172,7 +197,7 @@ func (m *Manager) reconcile(ctx context.Context) {
 		}
 
 		m.logs.logf(id, "sync manager: starting worker for remote %s (%s)", r.Name, id)
-		m.startWorkerLocked(ctx, r)
+		m.startWorkerLocked(r)
 	}
 }
 
@@ -190,9 +215,14 @@ func configChanged(running, current store.SyncRemote) bool {
 		running.SyncGeoObjects != current.SyncGeoObjects
 }
 
-// startWorkerLocked starts a worker goroutine for remote. Callers must hold m.mu.
-func (m *Manager) startWorkerLocked(ctx context.Context, remote store.SyncRemote) {
-	workerCtx, cancel := context.WithCancel(ctx)
+// startWorkerLocked starts a worker goroutine for remote. Callers must hold
+// m.mu. The worker's context is rooted independently of whatever ctx
+// started this reconcile pass (which may be short-lived, e.g. an HTTP
+// request via Reconcile) — its lifetime is governed solely by cancel,
+// invoked by Stop and by reconcile itself when the remote is later removed,
+// disabled, or reconfigured.
+func (m *Manager) startWorkerLocked(remote store.SyncRemote) {
+	workerCtx, cancel := context.WithCancel(context.Background())
 	trigger := make(chan struct{}, 1)
 	done := make(chan struct{})
 

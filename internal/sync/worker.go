@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"crypto/rsa"
+	"sync"
 	"time"
 
 	"nilswitt.dev/tileserve-go/internal/store"
@@ -15,17 +16,30 @@ const defaultPollInterval = 5 * time.Minute
 
 // runRemote runs remote's periodic sync loop until ctx is canceled: an
 // immediate sync on start, then one every remote.PollIntervalSec, or
-// whenever a signal arrives on trigger (see Manager.Trigger). Each run's
-// outcome is persisted via st.SetSyncRemoteStatus for observability, and its
-// log lines are recorded in logs for the admin UI's log view (see
-// Manager.Logs). Meant to be launched in its own goroutine by Manager.
-func runRemote(ctx context.Context, st *store.Store, dataRoot string, remote store.SyncRemote, privateKey *rsa.PrivateKey, trigger <-chan struct{}, logs *LogStore) {
+// whenever a signal arrives on trigger — from Manager.Trigger (an
+// admin-requested sync) or from runListener, which also runs for the
+// duration of this call and sends to trigger whenever the remote pushes a
+// change over its own /ws that this worker mirrors, so a synced change
+// usually arrives well before the next poll tick. Each run's outcome is
+// persisted via st.SetSyncRemoteStatus for observability, and its log lines
+// are recorded in logs for the admin UI's log view (see Manager.Logs).
+// Meant to be launched in its own goroutine by Manager.
+func runRemote(ctx context.Context, st *store.Store, dataRoot string, remote store.SyncRemote, privateKey *rsa.PrivateKey, trigger chan struct{}, logs *LogStore) {
 	interval := time.Duration(remote.PollIntervalSec) * time.Second
 	if interval <= 0 {
 		interval = defaultPollInterval
 	}
 
 	logs.logf(remote.ID, "sync remote %s (%s): worker started, polling every %s", remote.Name, remote.ID, interval)
+
+	listenerClient := NewClient(remote.BaseURL, remote.RemoteAPIKeyID, privateKey)
+
+	var wg sync.WaitGroup
+
+	wg.Go(func() {
+		runListener(ctx, listenerClient, remote.ID, remote.Name, trigger, logs)
+	})
+	defer wg.Wait()
 
 	runOnce(ctx, st, dataRoot, remote, privateKey, logs)
 

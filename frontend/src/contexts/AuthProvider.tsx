@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import { SessionManager } from '../api/SessionManager.ts';
 import { ApiClient, ApiError } from '../api/ApiClient.ts';
 import { AuthContext, type AuthState } from './AuthContext.ts';
@@ -24,6 +25,7 @@ function readOIDCFragment(): {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
   const [username, setUsername] = useState<string | null>(() => SessionManager.getStoredUsername());
   const [sessionMessage, setSessionMessage] = useState<string | null>(null);
   const [pendingOIDC] = useState(readOIDCFragment);
@@ -71,8 +73,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // or a previous expiry) must not announce an expiry that didn't happen.
     if (!SessionManager.getToken()) return;
     endSession();
-    setSessionMessage('Your session has expired. Please sign in again.');
-  }, [endSession]);
+    setSessionMessage(t('auth.sessionExpired'));
+  }, [endSession, t]);
 
   const refreshSession = useCallback((): Promise<boolean> => {
     refreshInFlight.current ??= (async () => {
@@ -126,7 +128,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   if (pendingOIDC) {
-    return <div>Loading Auth...</div>;
+    return <div>{t('auth.loadingAuth')}</div>;
   }
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

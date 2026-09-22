@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { Box, Paper } from '@mui/material';
+import { useTranslation } from 'react-i18next';
 import MapCanvas from '../features/maps/MapCanvas';
 import { draftHandles, draftPreview } from '../features/maps/layerDraft';
 import type { MapHandle } from '../features/maps/MapCanvas';
@@ -14,6 +15,7 @@ import MapDetailsSideBar from './map-preview-page/MapDetailsSideBar.tsx';
 const NO_HANDLES: MapHandle[] = [];
 
 export default function MapPreviewPage() {
+  const { t } = useTranslation();
   const {
     map,
     loading,
@@ -89,13 +91,13 @@ export default function MapPreviewPage() {
 
   if (loading) return <RouteFallback />;
   if (!map) {
-    return <PageNotice message={'Map not found.'} />;
+    return <PageNotice message={t('mapPreview.notFound')} />;
   }
   if (!selectedVersion) {
     if (error) return <PageNotice message={error} />;
     // The map lists a current version, so its version list is still loading.
     if (map.currentVersion) return <RouteFallback />;
-    return <PageNotice message={'This map has no uploaded version yet.'} />;
+    return <PageNotice message={t('mapPreview.noUploadedVersion')} />;
   }
   return (
     <Box className="map-preview-page">

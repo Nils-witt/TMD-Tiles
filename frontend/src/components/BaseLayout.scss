@@ -58,6 +58,12 @@
   color: white;
 }
 
+.base-layout__actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .base-layout__user-button {
   padding: 0;
 }

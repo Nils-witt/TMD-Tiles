@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GeoJSON } from 'geojson';
 import type { GeoJSONSource, Map as MapLibreMap, Marker } from 'maplibre-gl';
 import { Box } from '@mui/material';
+import { useTranslation } from 'react-i18next';
 import type { MapLayerData } from '../../api/types';
 import { useApi } from '../../hooks/useApi';
 import ErrorBanner from '../../components/ErrorBanner';
@@ -293,6 +294,7 @@ export default function MapCanvas({
   initialView?: MapView;
   onViewChange?: (view: MapView) => void;
 }) {
+  const { t } = useTranslation();
   const api = useApi();
   const containerRef = useRef<HTMLDivElement | null>(null);
   // Read at init time only, so typing in a surrounding form doesn't rebuild the map.
@@ -466,11 +468,11 @@ export default function MapCanvas({
       instance.on('error', (e) => {
         const status = (e.error as { status?: number } | undefined)?.status;
         if (status === 401 || status === 403) {
-          setError('Not authorized to load map tiles. Your session may have expired.');
+          setError(t('mapCanvas.notAuthorized'));
         }
       });
     })().catch((err) => {
-      if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load the map.');
+      if (!cancelled) setError(err instanceof Error ? err.message : t('mapCanvas.couldNotLoad'));
     });
 
     return () => {
@@ -497,7 +499,7 @@ export default function MapCanvas({
       focusMarkerRef.current = undefined;
       markerCtorRef.current = undefined;
     };
-  }, [api, mapUuid, version, handlePointClick, handleMove, handleRemove]);
+  }, [api, mapUuid, version, handlePointClick, handleMove, handleRemove, t]);
 
   useEffect(() => {
     applyFocus(mapRef.current, focusMarkerRef.current, focus, true);

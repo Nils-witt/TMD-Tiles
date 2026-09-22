@@ -1,4 +1,5 @@
 import { parse, stringify } from 'csv/browser/esm/sync';
+import type { TFunction } from 'i18next';
 import type { GeoObject } from '../../api/types.ts';
 
 /** CSV columns in export order; the header names are the GeoObject field names. */
@@ -107,6 +108,7 @@ function parseNumber(value: string): number | undefined {
 export function parseGeoObjectsCsv(
   text: string,
   existingUuids: ReadonlySet<string>,
+  t: TFunction,
 ): GeoObjectImportPlan {
   const plan: GeoObjectImportPlan = { items: [], errors: [], ignoredColumns: [] };
 
@@ -140,13 +142,16 @@ export function parseGeoObjectsCsv(
     return plan;
   }
   if (headerCells.length === 0) {
-    plan.fatal = 'The file is empty.';
+    plan.fatal = t('csvImport.fileEmpty');
     return plan;
   }
 
   const missing = REQUIRED_COLUMNS.filter((column) => !present.has(column));
   if (missing.length > 0) {
-    plan.fatal = `Missing required column${missing.length === 1 ? '' : 's'}: ${missing.join(', ')}.`;
+    plan.fatal = t('csvImport.missingColumns', {
+      count: missing.length,
+      columns: missing.join(', '),
+    });
     return plan;
   }
 
@@ -160,12 +165,12 @@ export function parseGeoObjectsCsv(
     const uuid = cell('uuid').toLowerCase();
 
     let problem: string | undefined;
-    if (!name) problem = 'Name is empty.';
+    if (!name) problem = t('csvImport.nameEmpty');
     else if (latitude === undefined || latitude < -90 || latitude > 90)
-      problem = 'Latitude must be a number between -90 and 90.';
+      problem = t('geoObjectDialog.latitudeError');
     else if (longitude === undefined || longitude < -180 || longitude > 180)
-      problem = 'Longitude must be a number between -180 and 180.';
-    else if (uuid && seenUuids.has(uuid)) problem = `Duplicate uuid ${uuid}.`;
+      problem = t('geoObjectDialog.longitudeError');
+    else if (uuid && seenUuids.has(uuid)) problem = t('csvImport.duplicateUuid', { uuid });
     if (problem !== undefined) {
       plan.errors.push({ line, message: problem });
       continue;

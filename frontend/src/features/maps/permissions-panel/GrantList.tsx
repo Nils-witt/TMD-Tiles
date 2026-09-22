@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Button, Typography } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import { useTranslation } from 'react-i18next';
 import ErrorBanner from '../../../components/ErrorBanner';
 import { useConfirm } from '../../../hooks/useConfirm';
 import GrantDialog, { type GrantSubject } from './GrantDialog';
@@ -33,6 +34,7 @@ export default function GrantList({
   /** Revokes the subject's grant; shows its own errors. */
   onRevoke: (subjectId: string) => Promise<void>;
 }) {
+  const { t } = useTranslation();
   const confirm = useConfirm();
   // The subject stays after the dialog closes so it doesn't flip to "add"
   // while it fades out.
@@ -49,9 +51,9 @@ export default function GrantList({
 
   const revoke = async (subject: GrantSubject) => {
     const ok = await confirm({
-      title: 'Revoke permission',
-      message: `Revoke the permissions of ${subject.name} on this map?`,
-      confirmLabel: 'Revoke',
+      title: t('permissionsPanel.revokeTitle'),
+      message: t('permissionsPanel.revokeMessage', { name: subject.name }),
+      confirmLabel: t('permissionsPanel.revoke'),
       destructive: true,
     });
     if (ok) await onRevoke(subject.id);
@@ -70,7 +72,7 @@ export default function GrantList({
           disabled={unGranted.length === 0}
           onClick={() => setDialog({ open: true, subjectId: null })}
         >
-          Add
+          {t('common.add')}
         </Button>
       </div>
       <ErrorBanner message={error} />
@@ -94,8 +96,8 @@ export default function GrantList({
         open={dialog.open}
         title={
           editing
-            ? `Edit permissions — ${editing.subject.name}`
-            : `Add ${subjectLabel.toLowerCase()}`
+            ? t('permissionsPanel.editSubject', { name: editing.subject.name })
+            : t('permissionsPanel.addSubject', { subject: subjectLabel })
         }
         subjectLabel={subjectLabel}
         candidates={unGranted}

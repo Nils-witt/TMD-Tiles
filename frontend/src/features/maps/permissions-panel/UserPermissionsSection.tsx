@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../../../hooks/useApi';
 import type { MapSummary } from '../../../api/types';
 import { useUsers } from '../../../hooks/useUsers';
@@ -8,6 +9,7 @@ import { pickGrant, type GrantFormState } from './grantForm';
 
 /** The per-user grants on a map. */
 export default function UserPermissionsSection({ map }: { map: MapSummary }) {
+  const { t } = useTranslation();
   const api = useApi();
   const { users } = useUsers();
   const { grants, error: loadError, reloadPermissions } = useMapPermissions(map.uuid);
@@ -40,12 +42,12 @@ export default function UserPermissionsSection({ map }: { map: MapSummary }) {
 
   return (
     <GrantList
-      title="User permissions"
-      subjectLabel="User"
+      title={t('permissionsPanel.userTitle')}
+      subjectLabel={t('permissionsPanel.subjectUser')}
       entries={entries}
       candidates={candidates}
       error={error ?? loadError}
-      emptyText="No per-map grants yet."
+      emptyText={t('permissionsPanel.emptyUsers')}
       onSave={save}
       onRevoke={revoke}
     />

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Box, Button, TextField } from '@mui/material';
 import DeleteIcon from '@mui/icons-material/Delete';
 import PersonAddIcon from '@mui/icons-material/PersonAdd';
+import { useTranslation } from 'react-i18next';
 import type { User } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
 import ApiKeysModal from '../features/users/api-keys-modal/ApiKeysModal';
@@ -16,6 +17,7 @@ import { filterUsers, sortUsers, type UserSortKey } from './users-page/userSort'
 import './users-page/UsersToolbar.scss';
 
 export default function UsersPage() {
+  const { t } = useTranslation();
   const api = useApi();
   const confirm = useConfirm();
   const { users, reloadUsers } = useUsers();
@@ -63,9 +65,9 @@ export default function UsersPage() {
 
   const onDelete = async (u: User) => {
     const ok = await confirm({
-      title: 'Delete user',
-      message: `Delete user "${u.username}"?`,
-      confirmLabel: 'Delete',
+      title: t('users.deleteUserTitle'),
+      message: t('users.deleteUserMessage', { username: u.username }),
+      confirmLabel: t('common.delete'),
       destructive: true,
     });
     if (!ok) return;
@@ -99,9 +101,9 @@ export default function UsersPage() {
     const usernames = [...selected];
     if (usernames.length === 0) return;
     const ok = await confirm({
-      title: 'Delete users',
-      message: `Delete ${usernames.length} selected user${usernames.length === 1 ? '' : 's'}?`,
-      confirmLabel: 'Delete',
+      title: t('users.deleteUsersTitle'),
+      message: t('users.deleteUsersMessage', { count: usernames.length }),
+      confirmLabel: t('common.delete'),
       destructive: true,
     });
     if (!ok) return;
@@ -117,7 +119,7 @@ export default function UsersPage() {
     setSelected(new Set());
     await reloadUsers();
     if (failed.length > 0) {
-      setError(`Failed to delete: ${failed.join(', ')}`);
+      setError(t('users.failedToDelete', { names: failed.join(', ') }));
     }
   };
 
@@ -125,7 +127,7 @@ export default function UsersPage() {
     <Box>
       <div className="users-toolbar">
         <TextField
-          label="Search users"
+          label={t('users.searchLabel')}
           size="small"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -138,7 +140,7 @@ export default function UsersPage() {
               startIcon={<DeleteIcon />}
               onClick={() => void onBulkDelete()}
             >
-              Delete {selected.size} selected
+              {t('users.deleteSelected', { count: selected.size })}
             </Button>
           )}
           <Button
@@ -146,7 +148,7 @@ export default function UsersPage() {
             startIcon={<PersonAddIcon />}
             onClick={() => openDialog(null)}
           >
-            New user
+            {t('users.newUser')}
           </Button>
         </Box>
       </div>

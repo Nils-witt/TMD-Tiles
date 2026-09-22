@@ -15,6 +15,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { useTranslation } from 'react-i18next';
 import type { MapSummary } from '../api/types.ts';
 import { useMaps } from '../hooks/useMaps.ts';
 import { useCurrentPermissions } from '../hooks/useCurrentPermissions.ts';
@@ -28,14 +29,6 @@ type VersionFilter = 'all' | 'uploaded' | 'none';
 
 const VERSION_FILTERS: VersionFilter[] = ['all', 'uploaded', 'none'];
 
-const COLUMNS: { key: SortKey; label: string }[] = [
-  { key: 'name', label: 'Name' },
-  { key: 'currentVersion', label: 'Version' },
-  { key: 'owner', label: 'Owner' },
-  { key: 'createdAt', label: 'Created' },
-  { key: 'updatedAt', label: 'Updated' },
-];
-
 function compareMaps(a: MapSummary, b: MapSummary, key: SortKey): number {
   if (key === 'createdAt' || key === 'updatedAt') {
     return Date.parse(a[key]) - Date.parse(b[key]);
@@ -44,9 +37,18 @@ function compareMaps(a: MapSummary, b: MapSummary, key: SortKey): number {
 }
 
 export default function MapsListPage() {
+  const { t } = useTranslation();
   const { maps, reloadMaps } = useMaps();
   const { isAdmin } = useCurrentPermissions();
   const [createOpen, setCreateOpen] = useState(false);
+
+  const COLUMNS: { key: SortKey; label: string }[] = [
+    { key: 'name', label: t('mapsList.columns.name') },
+    { key: 'currentVersion', label: t('mapsList.columns.version') },
+    { key: 'owner', label: t('mapsList.columns.owner') },
+    { key: 'createdAt', label: t('mapsList.columns.created') },
+    { key: 'updatedAt', label: t('mapsList.columns.updated') },
+  ];
 
   // Filters and sort live in the URL (?q=&owner=&version=&sort=&dir=, defaults
   // omitted), so reload, back and shared links keep the view.
@@ -123,17 +125,17 @@ export default function MapsListPage() {
       <Paper className="maps-list-page">
         <Stack direction="row" className="maps-list-page__header">
           <Typography variant="h6" component="h2">
-            Maps
+            {t('mapsList.title')}
           </Typography>
           <Button variant="contained" onClick={() => setCreateOpen(true)}>
-            Create map
+            {t('mapsList.createMap')}
           </Button>
         </Stack>
         <Stack direction="row" spacing={2} useFlexGap className="maps-list-page__filters">
           <TextField
             size="small"
-            label="Search"
-            placeholder="Name, description, UUID, owner, version…"
+            label={t('mapsList.searchLabel')}
+            placeholder={t('mapsList.searchPlaceholder')}
             value={searchTerm}
             onChange={(e) => {
               setSearchTerm(e.target.value);
@@ -144,13 +146,13 @@ export default function MapsListPage() {
           <TextField
             select
             size="small"
-            label="Owner"
+            label={t('mapsList.ownerLabel')}
             value={activeOwner}
             onChange={(e) => updateParams({ owner: e.target.value })}
             className="maps-list-page__filter"
             slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
           >
-            <MenuItem value="">All owners</MenuItem>
+            <MenuItem value="">{t('mapsList.allOwners')}</MenuItem>
             {owners.map((o) => (
               <MenuItem key={o} value={o}>
                 {o}
@@ -160,18 +162,18 @@ export default function MapsListPage() {
           <TextField
             select
             size="small"
-            label="Version"
+            label={t('mapsList.versionLabel')}
             value={versionFilter}
             onChange={(e) =>
               updateParams({ version: e.target.value === 'all' ? null : e.target.value })
             }
             className="maps-list-page__filter"
           >
-            <MenuItem value="all">All maps</MenuItem>
-            <MenuItem value="uploaded">Has uploaded version</MenuItem>
-            <MenuItem value="none">No uploaded version</MenuItem>
+            <MenuItem value="all">{t('mapsList.allMaps')}</MenuItem>
+            <MenuItem value="uploaded">{t('mapsList.hasUploadedVersion')}</MenuItem>
+            <MenuItem value="none">{t('mapsList.noUploadedVersion')}</MenuItem>
           </TextField>
-          {hasActiveFilters && <Button onClick={clearFilters}>Clear</Button>}
+          {hasActiveFilters && <Button onClick={clearFilters}>{t('common.clear')}</Button>}
         </Stack>
         <TableContainer className="maps-list-page__table">
           <Table stickyHeader size="small">
@@ -188,7 +190,7 @@ export default function MapsListPage() {
                     </TableSortLabel>
                   </TableCell>
                 ))}
-                <TableCell>Actions</TableCell>
+                <TableCell>{t('mapsList.actions')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -200,7 +202,7 @@ export default function MapsListPage() {
         </TableContainer>
         {visibleMaps.length === 0 && (
           <Typography variant="body2" color="text.secondary" className="maps-list-page__empty">
-            {maps.length === 0 ? 'No maps yet.' : 'No maps match your filters.'}
+            {maps.length === 0 ? t('mapsList.emptyNoMaps') : t('mapsList.emptyNoMatches')}
           </Typography>
         )}
       </Paper>

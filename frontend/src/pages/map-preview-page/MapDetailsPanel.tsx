@@ -10,6 +10,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { useTranslation } from 'react-i18next';
 import type { MapSummary } from '../../api/types.ts';
 import { useApi } from '../../hooks/useApi.ts';
 import ErrorBanner from '../../components/ErrorBanner.tsx';
@@ -26,6 +27,7 @@ import VersionsModalContent from '../../features/maps/versions-modal/VersionsMod
 import LayersIcon from '@mui/icons-material/Layers';
 
 export default function MapDetailsPanel() {
+  const { t } = useTranslation();
   const { map } = useMap();
   const { username } = useAuth();
   const { isAdmin } = useCurrentPermissions();
@@ -39,7 +41,7 @@ export default function MapDetailsPanel() {
       {canManagePermissions && (
         <>
           <Divider />
-          <Section title="Permissions">
+          <Section title={t('mapDetails.sectionPermissions')}>
             <PermissionsPanel key={map.uuid} map={map} />
           </Section>
         </>
@@ -60,6 +62,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function MapDetailsForm({ map }: { map: MapSummary }) {
+  const { t } = useTranslation();
   const api = useApi();
   const { reloadMaps } = useMaps();
   const [name, setName] = useState(map.name);
@@ -114,12 +117,12 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
   };
 
   return (
-    <Section title="Details">
+    <Section title={t('mapDetails.sectionDetails')}>
       <Stack component="form" spacing={2} onSubmit={save}>
         <SyncedMapNotice map={map} />
         <ErrorBanner message={error} />
         <TextField
-          label="Name"
+          label={t('mapDetails.nameLabel')}
           required
           size="small"
           disabled={readOnly}
@@ -127,7 +130,7 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
           onChange={(e) => setName(e.target.value)}
         />
         <TextField
-          label="Description (optional)"
+          label={t('mapDetails.descriptionLabel')}
           size="small"
           multiline
           minRows={2}
@@ -138,7 +141,7 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
           onChange={(e) => setDescription(e.target.value)}
         />
         <TextField
-          label="Current version (optional)"
+          label={t('mapDetails.currentVersionLabel')}
           size="small"
           disabled={readOnly}
           value={currentVersion}
@@ -152,7 +155,7 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
               onChange={(e) => setVisibleToAll(e.target.checked)}
             />
           }
-          label="Visible to all"
+          label={t('mapDetails.visibleToAll')}
         />
         <FormControlLabel
           control={
@@ -162,20 +165,20 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
               onChange={(e) => setAnonymousAllowed(e.target.checked)}
             />
           }
-          label="Anonymous tile access"
+          label={t('mapDetails.anonymousAccess')}
         />
         <Stack direction="row" spacing={1} className="map-details-panel__actions">
           <Button onClick={reset} disabled={readOnly || !dirty || saving}>
-            Reset
+            {t('mapDetails.reset')}
           </Button>
           <Button type="submit" variant="contained" disabled={readOnly || !dirty || saving}>
-            Save
+            {t('common.save')}
           </Button>
         </Stack>
       </Stack>
-      <Tooltip title="Manage versions">
-        <Button aria-label="Manage versions" onClick={() => setVersionsOpen(true)}>
-          <LayersIcon /> Manage versions
+      <Tooltip title={t('mapDetails.manageVersions')}>
+        <Button aria-label={t('mapDetails.manageVersions')} onClick={() => setVersionsOpen(true)}>
+          <LayersIcon /> {t('mapDetails.manageVersions')}
         </Button>
       </Tooltip>
       {versionsOpen && (

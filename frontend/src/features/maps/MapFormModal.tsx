@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Button, Checkbox, FormControlLabel, Stack, Tab, Tabs, TextField } from '@mui/material';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../../hooks/useApi';
 import type { MapSummary } from '../../api/types';
 import Modal from '../../components/Modal';
@@ -23,6 +24,7 @@ export default function MapFormModal({
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
+  const { t } = useTranslation();
   const api = useApi();
   const [tab, setTab] = useState<TabKey>('details');
   const [name, setName] = useState(map?.name ?? '');
@@ -68,20 +70,24 @@ export default function MapFormModal({
   };
 
   return (
-    <Modal open={open} title={map ? `Edit map — ${map.name}` : 'Create map'} onClose={onClose}>
+    <Modal
+      open={open}
+      title={map ? t('mapFormModal.editTitle', { name: map.name }) : t('mapFormModal.createTitle')}
+      onClose={onClose}
+    >
       {map && (
         <Tabs value={tab} onChange={(_, v: TabKey) => setTab(v)} className="map-form-modal__tabs">
-          <Tab value="details" label="Details" />
-          <Tab value="permissions" label="Permissions" />
-          <Tab value="aliases" label="Aliases" />
-          <Tab value="transfer" label="Transfer owner" />
+          <Tab value="details" label={t('mapFormModal.tabs.details')} />
+          <Tab value="permissions" label={t('mapFormModal.tabs.permissions')} />
+          <Tab value="aliases" label={t('mapFormModal.tabs.aliases')} />
+          <Tab value="transfer" label={t('mapFormModal.tabs.transfer')} />
         </Tabs>
       )}
       {tab === 'details' && (
         <Stack component="form" spacing={2} onSubmit={save} className="map-form-modal__form">
           <ErrorBanner message={error} />
           <TextField
-            label="Name"
+            label={t('mapDetails.nameLabel')}
             required
             autoFocus
             size="small"
@@ -89,7 +95,7 @@ export default function MapFormModal({
             onChange={(e) => setName(e.target.value)}
           />
           <TextField
-            label="Description (optional)"
+            label={t('mapDetails.descriptionLabel')}
             size="small"
             multiline
             minRows={2}
@@ -99,7 +105,7 @@ export default function MapFormModal({
             onChange={(e) => setDescription(e.target.value)}
           />
           <TextField
-            label="Current version (optional)"
+            label={t('mapDetails.currentVersionLabel')}
             size="small"
             value={currentVersion}
             onChange={(e) => setCurrentVersion(e.target.value)}
@@ -111,7 +117,7 @@ export default function MapFormModal({
                 onChange={(e) => setVisibleToAll(e.target.checked)}
               />
             }
-            label="Visible to all"
+            label={t('mapDetails.visibleToAll')}
           />
           <FormControlLabel
             control={
@@ -120,12 +126,12 @@ export default function MapFormModal({
                 onChange={(e) => setAnonymousAllowed(e.target.checked)}
               />
             }
-            label="Anonymous tile access"
+            label={t('mapDetails.anonymousAccess')}
           />
           <Stack direction="row" spacing={1} className="map-form-modal__actions">
-            <Button onClick={onClose}>Cancel</Button>
+            <Button onClick={onClose}>{t('common.cancel')}</Button>
             <Button type="submit" variant="contained" disabled={saving}>
-              {map ? 'Save' : 'Create'}
+              {map ? t('common.save') : t('common.create')}
             </Button>
           </Stack>
         </Stack>

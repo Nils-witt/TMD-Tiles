@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Button, Stack, TextField } from '@mui/material';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../../hooks/useApi';
 import type { MapSummary } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
@@ -12,6 +13,7 @@ export default function TransferOwnerPanel({
   map: MapSummary;
   onSaved: () => void;
 }) {
+  const { t } = useTranslation();
   const api = useApi();
   const [owner, setOwner] = useState(map.owner);
   const [error, setError] = useState<string | null>(null);
@@ -44,7 +46,7 @@ export default function TransferOwnerPanel({
       <ErrorBanner message={error} />
       <Stack direction="row" spacing={2} useFlexGap className="transfer-owner-panel__form">
         <TextField
-          label="New owner username"
+          label={t('transferOwnerPanel.newOwnerLabel')}
           size="small"
           value={owner}
           onChange={(e) => setOwner(e.target.value)}
@@ -57,7 +59,7 @@ export default function TransferOwnerPanel({
           disabled={saving || !owner.trim() || owner.trim() === map.owner}
           onClick={save}
         >
-          Transfer
+          {t('transferOwnerPanel.transfer')}
         </Button>
       </Stack>
     </>

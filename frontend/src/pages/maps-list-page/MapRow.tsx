@@ -5,6 +5,7 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import SyncIcon from '@mui/icons-material/Sync';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VpnKeyOffIcon from '@mui/icons-material/VpnKeyOff';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../../hooks/useApi.ts';
 import type { MapSummary } from '../../api/types.ts';
 import ErrorBanner from '../../components/ErrorBanner.tsx';
@@ -24,6 +25,7 @@ export default function MapRow({
   isAdmin: boolean;
   onReload: () => void;
 }) {
+  const { t } = useTranslation();
   const api = useApi();
   const confirm = useConfirm();
   const [error, setError] = useState<string | null>(null);
@@ -31,9 +33,9 @@ export default function MapRow({
 
   const deleteMap = async () => {
     const ok = await confirm({
-      title: 'Delete map',
-      message: `Delete "${map.name}" and all its versions? This cannot be undone.`,
-      confirmLabel: 'Delete',
+      title: t('mapRow.deleteMapTitle'),
+      message: t('mapRow.deleteMapMessage', { name: map.name }),
+      confirmLabel: t('common.delete'),
       destructive: true,
     });
     if (!ok) return;
@@ -53,27 +55,35 @@ export default function MapRow({
           <Stack direction={'column'} spacing={1}>
             <Typography>{map.name}</Typography>
             <Stack direction={'row'}>
-            {isSyncedMap(map) && (
+              {isSyncedMap(map) && (
                 <Chip
-                    size="small"
-                    variant="outlined"
-                    icon={<SyncIcon />}
-                    label={`Synced from ${syncSourceLabel(map)}`}
+                  size="small"
+                  variant="outlined"
+                  icon={<SyncIcon />}
+                  label={t('mapRow.syncedFrom', { source: syncSourceLabel(map) })}
                 />
-            )}
-              {map.visibleToAll && <Tooltip title="Visible to all"><VisibilityIcon fontSize="small" /></Tooltip>}
-              {map.anonymousAllowed && <Tooltip title="Anonymous access allowed"><VpnKeyOffIcon fontSize="small" /></Tooltip>}
+              )}
+              {map.visibleToAll && (
+                <Tooltip title={t('mapRow.visibleToAll')}>
+                  <VisibilityIcon fontSize="small" />
+                </Tooltip>
+              )}
+              {map.anonymousAllowed && (
+                <Tooltip title={t('mapRow.anonymousAccessAllowed')}>
+                  <VpnKeyOffIcon fontSize="small" />
+                </Tooltip>
+              )}
             </Stack>
             <Typography
-                variant="body2"
-                color="text.secondary"
-                sx={{
-                  display: '-webkit-box',
-                  WebkitLineClamp: 2,
-                  WebkitBoxOrient: 'vertical',
-                  overflow: 'hidden',
-                  whiteSpace: 'pre-line',
-                }}
+              variant="body2"
+              color="text.secondary"
+              sx={{
+                display: '-webkit-box',
+                WebkitLineClamp: 2,
+                WebkitBoxOrient: 'vertical',
+                overflow: 'hidden',
+                whiteSpace: 'pre-line',
+              }}
             >
               {map.description}
             </Typography>
@@ -85,42 +95,40 @@ export default function MapRow({
           {fmtDate(map.createdAt)}
           <br />
           <Typography variant="caption" color="text.secondary">
-            by {map.createdBy}
+            {t('mapRow.by', { name: map.createdBy })}
           </Typography>
         </TableCell>
         <TableCell>
           {fmtDate(map.updatedAt)}
           <br />
           <Typography variant="caption" color="text.secondary">
-            by {map.updatedBy}
+            {t('mapRow.by', { name: map.updatedBy })}
           </Typography>
         </TableCell>
         <TableCell className="map-row__actions">
           <Stack direction="row" spacing={1} useFlexGap className="map-row__action-buttons">
-            <Tooltip title="View">
+            <Tooltip title={t('mapRow.view')}>
               <IconButton
                 size="small"
                 disabled={!map.currentVersion}
-                title={!map.currentVersion ? 'No uploaded version yet' : undefined}
+                title={!map.currentVersion ? t('mapRow.noUploadedVersionYet') : undefined}
                 component={Link}
                 to={ROUTES.map(map.uuid)}
               >
                 <VisibilityIcon fontSize="inherit" />
               </IconButton>
             </Tooltip>
-            <Tooltip title="Copy">
+            <Tooltip title={t('mapRow.copy')}>
               <IconButton
                 size="small"
-                aria-label={`Copy ${map.name}`}
+                aria-label={t('mapRow.copyAria', { name: map.name })}
                 onClick={() => setCopyOpen(true)}
               >
                 <ContentCopyIcon fontSize="inherit" />
               </IconButton>
             </Tooltip>
             <Tooltip
-              title={
-                isSyncedMap(map) ? 'A synced map is removed when its remote drops it' : 'Delete'
-              }
+              title={isSyncedMap(map) ? t('mapRow.deleteSyncedTooltip') : t('mapRow.deleteTooltip')}
             >
               <span>
                 <IconButton

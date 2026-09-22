@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from 'react';
 import { Button, Stack, TextField, Typography } from '@mui/material';
+import { useTranslation } from 'react-i18next';
 import type { AccountPermissions, Group } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
@@ -25,6 +26,7 @@ function GroupForm({
   onClose: () => void;
   onSubmit: (values: GroupFormValues) => Promise<void>;
 }) {
+  const { t } = useTranslation();
   const [name, setName] = useState(group?.name ?? '');
   const [ldapGroupDn, setLdapGroupDn] = useState(group?.ldapGroupDn ?? '');
   const [oidcGroupClaim, setOidcGroupClaim] = useState(group?.oidcGroupClaim ?? '');
@@ -49,13 +51,10 @@ function GroupForm({
     <Stack component="form" spacing={3} className="group-dialog__form" onSubmit={handleSubmit}>
       <ErrorBanner message={error} />
       <Typography variant="body2" color="text.secondary">
-        Membership is never assigned here — it's fully derived from each member's LDAP{' '}
-        <code>memberOf</code> or OIDC <code>groups</code> claim on every login. Set the LDAP group
-        DN and/or the OIDC groups claim value to link this group to a directory or identity-provider
-        group; leave either blank if this group isn't sourced from that provider.
+        {t('groupDialog.membershipNote')}
       </Typography>
       <TextField
-        label="Name"
+        label={t('common.name')}
         size="small"
         required
         autoFocus
@@ -63,26 +62,26 @@ function GroupForm({
         onChange={(e) => setName(e.target.value)}
       />
       <TextField
-        label="LDAP group DN (optional)"
+        label={t('groupDialog.ldapGroupDnLabel')}
         size="small"
         placeholder="cn=editors,ou=groups,dc=example,dc=com"
         value={ldapGroupDn}
         onChange={(e) => setLdapGroupDn(e.target.value)}
       />
       <TextField
-        label="OIDC groups claim value (optional)"
+        label={t('groupDialog.oidcGroupClaimLabel')}
         size="small"
-        placeholder="e.g. editors"
+        placeholder={t('groupDialog.oidcGroupClaimPlaceholder')}
         value={oidcGroupClaim}
         onChange={(e) => setOidcGroupClaim(e.target.value)}
       />
       <PermissionFields value={perms} onChange={setPerms} />
       <Stack direction="row" spacing={1} className="group-dialog__actions">
         <Button onClick={onClose} disabled={submitting}>
-          Cancel
+          {t('common.cancel')}
         </Button>
         <Button type="submit" variant="contained" disabled={submitting}>
-          {group ? 'Save' : 'Create'}
+          {group ? t('common.save') : t('common.create')}
         </Button>
       </Stack>
     </Stack>
@@ -101,8 +100,13 @@ export default function GroupDialog({
   onClose: () => void;
   onSubmit: (values: GroupFormValues) => Promise<void>;
 }) {
+  const { t } = useTranslation();
   return (
-    <Modal open={open} title={group ? `Edit ${group.name}` : 'New group'} onClose={onClose}>
+    <Modal
+      open={open}
+      title={group ? t('groupDialog.editTitle', { name: group.name }) : t('groupDialog.newTitle')}
+      onClose={onClose}
+    >
       <GroupForm group={group} onClose={onClose} onSubmit={onSubmit} />
     </Modal>
   );

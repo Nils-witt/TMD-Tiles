@@ -1,14 +1,17 @@
+import type { TFunction } from 'i18next';
 import type { GeoObject } from '../../api/types';
 import { naturalCollator as collator, type SortDirection } from '../../lib/sort';
 
 export type GeoObjectSortKey = 'name' | 'street' | 'createdAt' | 'updatedAt';
 
-export const GEO_OBJECT_SORT_OPTIONS: { key: GeoObjectSortKey; label: string }[] = [
-  { key: 'name', label: 'Name' },
-  { key: 'street', label: 'Street' },
-  { key: 'createdAt', label: 'Created' },
-  { key: 'updatedAt', label: 'Updated' },
-];
+export function geoObjectSortOptions(t: TFunction): { key: GeoObjectSortKey; label: string }[] {
+  return [
+    { key: 'name', label: t('mapsList.columns.name') },
+    { key: 'street', label: t('geoObjectDialog.streetLabel') },
+    { key: 'createdAt', label: t('mapsList.columns.created') },
+    { key: 'updatedAt', label: t('mapsList.columns.updated') },
+  ];
+}
 
 function timestamp(value: string | undefined): number {
   return value ? Date.parse(value) : NaN;

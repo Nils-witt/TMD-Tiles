@@ -16,6 +16,7 @@ import DrawIcon from '@mui/icons-material/Draw';
 import EditIcon from '@mui/icons-material/Edit';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
+import { useTranslation } from 'react-i18next';
 import ErrorBanner from '../../components/ErrorBanner.tsx';
 import LayerColorInput from '../../features/maps/LayerColorInput.tsx';
 import LayerDialog from '../../features/maps/LayerDialog.tsx';
@@ -29,6 +30,7 @@ import './LayersSidebar.scss';
 /** The GeoJSON layers of the selected version: each can be shown on the map,
  * and new ones are added from a GeoJSON file or drawn on the map. */
 export default function LayersSidebar() {
+  const { t } = useTranslation();
   const {
     map,
     layers,
@@ -63,7 +65,7 @@ export default function LayersSidebar() {
     try {
       setPicked({ name: layerNameFromFile(file.name), text: await file.text() });
     } catch {
-      setError('Could not read the file.');
+      setError(t('layersSidebar.couldNotReadFile'));
     }
   };
 
@@ -89,9 +91,9 @@ export default function LayersSidebar() {
 
   const onDelete = async (name: string) => {
     const ok = await confirm({
-      title: 'Delete layer',
-      message: `Delete the layer "${name}"? This cannot be undone.`,
-      confirmLabel: 'Delete',
+      title: t('layersSidebar.deleteLayerTitle'),
+      message: t('layersSidebar.deleteLayerMessage', { name }),
+      confirmLabel: t('common.delete'),
       destructive: true,
     });
     if (!ok) return;
@@ -107,7 +109,7 @@ export default function LayersSidebar() {
     <>
       <Paper variant="outlined" className="layers-sidebar">
         <div className="layers-sidebar__header">
-          <Typography variant="subtitle2">GeoJSON layers</Typography>
+          <Typography variant="subtitle2">{t('layersSidebar.title')}</Typography>
           <div className="layers-sidebar__header-actions">
             <Button
               size="small"
@@ -115,7 +117,7 @@ export default function LayersSidebar() {
               disabled={drafting || readOnly}
               onClick={() => layerDraft.start('point')}
             >
-              Draw
+              {t('layersSidebar.draw')}
             </Button>
             <Button
               size="small"
@@ -124,7 +126,7 @@ export default function LayersSidebar() {
               disabled={readOnly}
               onClick={() => fileInputRef.current?.click()}
             >
-              Add layer
+              {t('layersSidebar.addLayer')}
             </Button>
           </div>
           <input
@@ -132,7 +134,7 @@ export default function LayersSidebar() {
             type="file"
             accept=".geojson,.json,application/geo+json,application/json"
             className="layers-sidebar__file"
-            aria-label="GeoJSON file"
+            aria-label={t('layersSidebar.geoJsonFile')}
             tabIndex={-1}
             onChange={(e) => void onFilePicked(e)}
           />
@@ -151,14 +153,14 @@ export default function LayersSidebar() {
                   <>
                     <LayerColorInput
                       className="layers-sidebar__color"
-                      label={`Color of ${l.name}`}
+                      label={t('layersSidebar.colorOf', { name: l.name })}
                       color={layerColors[l.name]}
                       disabled={readOnly}
                       onSave={(color) => onColor(l.name, color)}
                     />
                     <IconButton
                       onClick={() => void onEdit(l.name)}
-                      aria-label={`Edit ${l.name}`}
+                      aria-label={t('permissionsPanel.editAria', { name: l.name })}
                       color="warning"
                       disabled={drafting || readOnly}
                     >
@@ -166,7 +168,7 @@ export default function LayersSidebar() {
                     </IconButton>
                     <IconButton
                       onClick={() => void onDelete(l.name)}
-                      aria-label={`Delete ${l.name}`}
+                      aria-label={t('geoObjectGroupsDialog.deleteAria', { name: l.name })}
                       color="error"
                       disabled={readOnly || layerDraft.draft?.editing?.name === l.name}
                     >
@@ -189,7 +191,10 @@ export default function LayersSidebar() {
                   </ListItemIcon>
                   <ListItemText
                     primary={l.name}
-                    secondary={`Updated ${new Date(l.updatedAt).toLocaleString()} by ${l.updatedBy}`}
+                    secondary={t('geoObjectGroupsDialog.updatedBy', {
+                      date: new Date(l.updatedAt).toLocaleString(),
+                      name: l.updatedBy,
+                    })}
                   />
                 </ListItemButton>
               </ListItem>
@@ -198,7 +203,7 @@ export default function LayersSidebar() {
           {layers.length === 0 && (
             <ListItem>
               <ListItemText
-                secondary="No layers in this version yet"
+                secondary={t('layersSidebar.empty')}
                 slotProps={{ secondary: { variant: 'body2' } }}
               />
             </ListItem>

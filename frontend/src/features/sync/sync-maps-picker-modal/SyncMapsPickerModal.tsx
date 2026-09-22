@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Button } from '@mui/material';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../../../hooks/useApi';
 import type { SyncRemote } from '../../../api/types';
 import Modal from '../../../components/Modal';
@@ -17,6 +18,7 @@ export default function SyncMapsPickerModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const { t } = useTranslation();
   const api = useApi();
   const { remoteMaps, selectedMapUuids, error: loadError } = useSyncRemoteMaps(remote?.id ?? null);
   const [selected, setSelected] = useState<Set<string>>(() => new Set(selectedMapUuids));
@@ -75,11 +77,15 @@ export default function SyncMapsPickerModal({
   return (
     <Modal
       open={!!remote}
-      title={remote ? `Select maps — ${remote.name}` : 'Select maps'}
+      title={
+        remote
+          ? t('syncMapsPickerModal.title', { name: remote.name })
+          : t('syncMapsPickerModal.titleDefault')
+      }
       onClose={onClose}
       headerExtra={
         <Button size="small" variant="contained" onClick={save}>
-          Save
+          {t('common.save')}
         </Button>
       }
     >

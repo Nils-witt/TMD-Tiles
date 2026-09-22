@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from 'react';
 import { Button, Stack, TextField, Typography } from '@mui/material';
+import { useTranslation } from 'react-i18next';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
 import { layerNameError } from './layerName';
@@ -19,6 +20,7 @@ function LayerForm({
   onClose: () => void;
   onSubmit: (name: string, color: string) => Promise<void>;
 }) {
+  const { t } = useTranslation();
   const [name, setName] = useState(initialName);
   // Until the user picks one, the color follows the name: a layer that is
   // replaced keeps its color.
@@ -27,7 +29,7 @@ function LayerForm({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const nameError = layerNameError(name);
+  const nameError = layerNameError(name, t);
   const replaces = !nameError && existingNames.includes(name);
 
   const handleSubmit = async (e: FormEvent) => {
@@ -48,7 +50,7 @@ function LayerForm({
     <Stack component="form" spacing={2} className="geo-object-dialog__form" onSubmit={handleSubmit}>
       <ErrorBanner message={error} />
       <TextField
-        label="Layer name"
+        label={t('layerDialog.nameLabel')}
         size="small"
         autoFocus
         value={name}
@@ -57,7 +59,7 @@ function LayerForm({
         helperText={name ? nameError : undefined}
       />
       <TextField
-        label="Color"
+        label={t('layerDialog.colorLabel')}
         type="color"
         size="small"
         value={color}
@@ -65,15 +67,15 @@ function LayerForm({
       />
       {replaces && (
         <Typography variant="body2" color="warning.main">
-          A layer with this name exists in this version. Saving replaces its data.
+          {t('layerDialog.replaceWarning')}
         </Typography>
       )}
       <Stack direction="row" spacing={1} className="geo-object-dialog__actions">
         <Button onClick={onClose} disabled={submitting}>
-          Cancel
+          {t('common.cancel')}
         </Button>
         <Button type="submit" variant="contained" disabled={submitting || !!nameError}>
-          {replaces ? 'Replace' : 'Add'}
+          {replaces ? t('layerDialog.replace') : t('common.add')}
         </Button>
       </Stack>
     </Stack>
@@ -97,8 +99,9 @@ export default function LayerDialog({
   onClose: () => void;
   onSubmit: (name: string, color: string) => Promise<void>;
 }) {
+  const { t } = useTranslation();
   return (
-    <Modal open={open} title="Add GeoJSON layer" onClose={onClose}>
+    <Modal open={open} title={t('layerDialog.title')} onClose={onClose}>
       <LayerForm
         initialName={initialName}
         existingNames={existingNames}

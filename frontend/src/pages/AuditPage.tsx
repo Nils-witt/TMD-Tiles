@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Box, Button, Paper, Typography } from '@mui/material';
+import { useTranslation } from 'react-i18next';
 import ErrorBanner from '../components/ErrorBanner';
 import { emptyAuditLogFilter, useAuditLog, type AuditLogFilter } from '../hooks/useAuditLog';
 import AuditFilterForm from './audit-page/AuditFilterForm';
@@ -7,6 +8,7 @@ import AuditEntriesTable from './audit-page/AuditEntriesTable';
 import './AuditPage.scss';
 
 export default function AuditPage() {
+  const { t } = useTranslation();
   // `filter` is the form being edited; `applied` is what was last searched for
   // and what the list (and "load more") belongs to.
   const [filter, setFilter] = useState<AuditLogFilter>(emptyAuditLogFilter);
@@ -44,13 +46,12 @@ export default function AuditPage() {
         <Box className="audit-page-content__table">
           {hasMore && (
             <Button onClick={loadMore} disabled={loadingMore}>
-              {loadingMore ? 'Loading…' : 'Load more'}
+              {loadingMore ? t('audit.loading') : t('audit.loadMore')}
             </Button>
           )}
         </Box>
         <Typography variant="body2" color="text.secondary" className="audit-page-content__note">
-          Records every mutating admin/API action: users, maps, map permissions and aliases, version
-          uploads, geo objects, API keys, and sync remotes. Most recent first.
+          {t('audit.note')}
         </Typography>
       </Paper>
     </Box>

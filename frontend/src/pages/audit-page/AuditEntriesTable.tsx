@@ -7,23 +7,25 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
+import { useTranslation } from 'react-i18next';
 import type { AuditLogEntry } from '../../api/types';
 import { fmtDate } from '../../lib/format';
 import './AuditEntriesTable.scss';
 
 export default function AuditEntriesTable({ entries }: { entries: AuditLogEntry[] }) {
+  const { t } = useTranslation();
   return (
     <>
       <TableContainer>
         <Table size="small">
           <TableHead>
             <TableRow>
-              <TableCell>Time</TableCell>
-              <TableCell>Actor</TableCell>
-              <TableCell>Action</TableCell>
-              <TableCell>Entity type</TableCell>
-              <TableCell>Entity ID</TableCell>
-              <TableCell>Detail</TableCell>
+              <TableCell>{t('auditEntriesTable.time')}</TableCell>
+              <TableCell>{t('auditEntriesTable.actor')}</TableCell>
+              <TableCell>{t('auditEntriesTable.action')}</TableCell>
+              <TableCell>{t('auditEntriesTable.entityType')}</TableCell>
+              <TableCell>{t('auditEntriesTable.entityId')}</TableCell>
+              <TableCell>{t('auditEntriesTable.detail')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -42,7 +44,7 @@ export default function AuditEntriesTable({ entries }: { entries: AuditLogEntry[
       </TableContainer>
       {entries.length === 0 && (
         <Typography variant="body2" color="text.secondary" className="audit-entries-table__empty">
-          No audit log entries yet.
+          {t('auditEntriesTable.empty')}
         </Typography>
       )}
     </>

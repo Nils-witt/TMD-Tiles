@@ -8,6 +8,7 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
+import { useTranslation } from 'react-i18next';
 import type { MapAlias } from '../../../api/types';
 import { fmtDate } from '../../../lib/format';
 import './AliasesTable.scss';
@@ -19,16 +20,17 @@ export default function AliasesTable({
   aliases: MapAlias[];
   onRemove: (alias: string) => void;
 }) {
+  const { t } = useTranslation();
   return (
     <>
       <TableContainer>
         <Table size="small">
           <TableHead>
             <TableRow>
-              <TableCell>Alias</TableCell>
-              <TableCell>Version</TableCell>
-              <TableCell>Updated</TableCell>
-              <TableCell>Actions</TableCell>
+              <TableCell>{t('aliases.table.alias')}</TableCell>
+              <TableCell>{t('aliases.table.version')}</TableCell>
+              <TableCell>{t('aliases.table.updated')}</TableCell>
+              <TableCell>{t('aliases.table.actions')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -40,12 +42,12 @@ export default function AliasesTable({
                   {fmtDate(a.updatedAt)}
                   <br />
                   <Typography variant="caption" color="text.secondary">
-                    by {a.updatedBy}
+                    {t('aliases.by', { name: a.updatedBy })}
                   </Typography>
                 </TableCell>
                 <TableCell>
                   <Button size="small" color="error" onClick={() => onRemove(a.alias)}>
-                    Delete
+                    {t('common.delete')}
                   </Button>
                 </TableCell>
               </TableRow>
@@ -55,7 +57,7 @@ export default function AliasesTable({
       </TableContainer>
       {aliases.length === 0 && (
         <Typography variant="body2" color="text.secondary" className="aliases-table__empty">
-          No aliases yet.
+          {t('aliases.empty')}
         </Typography>
       )}
     </>

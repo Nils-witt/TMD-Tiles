@@ -1,6 +1,7 @@
 import { type ChangeEvent, useMemo, useState } from 'react';
 import { Alert, Button, Stack, Typography } from '@mui/material';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
+import { useTranslation } from 'react-i18next';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
 import './GeoObjectDialog.scss';
@@ -21,6 +22,7 @@ function ImportForm({
   onClose: () => void;
   onSubmit: (items: GeoObjectImportItem[]) => Promise<void>;
 }) {
+  const { t } = useTranslation();
   const { geoObjects } = useMap();
   const existingUuids = useMemo(() => new Set(geoObjects.map((o) => o.uuid)), [geoObjects]);
 
@@ -38,7 +40,7 @@ function ImportForm({
     if (!file) return;
     setError(null);
     try {
-      setPlan(parseGeoObjectsCsv(await file.text(), existingUuids));
+      setPlan(parseGeoObjectsCsv(await file.text(), existingUuids, t));
       setFileName(file.name);
     } catch (err) {
       setPlan(null);
@@ -66,16 +68,9 @@ function ImportForm({
   return (
     <Stack spacing={2} className="geo-object-dialog__form">
       <ErrorBanner message={error} />
-      {failed && (
-        <Alert severity="warning">
-          Some rows may already have been imported. Close this dialog and check the list before
-          importing again, or the same rows would be created twice.
-        </Alert>
-      )}
+      {failed && <Alert severity="warning">{t('geoObjectsImportDialog.failedWarning')}</Alert>}
       <Typography variant="body2" color="text.secondary">
-        Required columns: name, latitude, longitude. Optional: uuid, externalId, street,
-        housenumber, postcode, city, cityDistrict. A row whose uuid matches an existing object
-        updates it; every other row creates a new one.
+        {t('geoObjectsImportDialog.description')}
       </Typography>
       <div>
         <Button
@@ -84,7 +79,7 @@ function ImportForm({
           startIcon={<UploadFileIcon />}
           disabled={submitting || failed}
         >
-          Choose CSV file
+          {t('geoObjectsImportDialog.chooseFile')}
           <input hidden type="file" accept=".csv,text/csv" onChange={(e) => void handleFile(e)} />
         </Button>
         {fileName && (
@@ -98,37 +93,41 @@ function ImportForm({
         <>
           <Alert severity={plan.items.length > 0 ? 'info' : 'warning'}>
             {plan.items.length === 0
-              ? 'No valid rows to import.'
-              : `${creates} to create, ${updates} to update.`}
+              ? t('geoObjectsImportDialog.noValidRows')
+              : t('geoObjectsImportDialog.summary', { creates, updates })}
             {plan.ignoredColumns.length > 0 &&
-              ` Ignored columns: ${plan.ignoredColumns.join(', ')}.`}
+              t('geoObjectsImportDialog.ignoredColumns', {
+                columns: plan.ignoredColumns.join(', '),
+              })}
           </Alert>
           {plan.errors.length > 0 && (
             <Alert severity="warning">
-              {plan.errors.length} row{plan.errors.length === 1 ? '' : 's'} will be skipped:
+              {t('geoObjectsImportDialog.rowsSkipped', { count: plan.errors.length })}
               <ul>
                 {plan.errors.slice(0, MAX_LISTED_ERRORS).map((e) => (
                   <li key={e.line}>
-                    Line {e.line}: {e.message}
+                    {t('geoObjectsImportDialog.lineError', { line: e.line, message: e.message })}
                   </li>
                 ))}
               </ul>
               {plan.errors.length > MAX_LISTED_ERRORS &&
-                `…and ${plan.errors.length - MAX_LISTED_ERRORS} more.`}
+                t('geoObjectsImportDialog.moreErrors', {
+                  count: plan.errors.length - MAX_LISTED_ERRORS,
+                })}
             </Alert>
           )}
         </>
       )}
       <Stack direction="row" spacing={1} className="geo-object-dialog__actions">
         <Button onClick={onClose} disabled={submitting}>
-          {failed ? 'Close' : 'Cancel'}
+          {failed ? t('common.close') : t('common.cancel')}
         </Button>
         <Button
           variant="contained"
           onClick={() => void handleImport()}
           disabled={submitting || failed || !plan || plan.items.length === 0}
         >
-          Import
+          {t('geoObjectsImportDialog.import')}
         </Button>
       </Stack>
     </Stack>
@@ -145,8 +144,9 @@ export default function GeoObjectsImportDialog({
   onClose: () => void;
   onSubmit: (items: GeoObjectImportItem[]) => Promise<void>;
 }) {
+  const { t } = useTranslation();
   return (
-    <Modal open={open} title="Import CSV" onClose={onClose}>
+    <Modal open={open} title={t('geoObjectsImportDialog.title')} onClose={onClose}>
       <ImportForm onClose={onClose} onSubmit={onSubmit} />
     </Modal>
   );

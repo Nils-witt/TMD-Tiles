@@ -12,6 +12,7 @@ import {
   Typography,
 } from '@mui/material';
 import LoginIcon from '@mui/icons-material/Login';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from '../hooks/useAuth';
 import { useAuthMethods } from '../hooks/useAuthMethods';
 import { useInstanceName } from '../hooks/useInstanceName';
@@ -20,6 +21,7 @@ import './LoginPage.scss';
 import { ROUTES } from '../routes';
 
 export default function LoginPage() {
+  const { t } = useTranslation();
   const auth = useAuth();
   const authMethods = useAuthMethods();
   const routerLocation = useLocation();
@@ -51,7 +53,7 @@ export default function LoginPage() {
       await auth.login(username, password);
       await navigate(from ?? ROUTES.root, { replace: true });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Login failed');
+      setError(err instanceof Error ? err.message : t('login.loginFailed'));
     } finally {
       setSubmitting(false);
     }
@@ -66,13 +68,13 @@ export default function LoginPage() {
       <Container maxWidth="xs" disableGutters>
         <Paper elevation={3}>
           <Typography variant="h5" component="h1" gutterBottom sx={{ textAlign: 'center' }}>
-            {instanceName || 'TileServe'}
+            {instanceName || t('nav.brandFallback')}
           </Typography>
           <Box component="form" onSubmit={handleSubmit} noValidate>
             <Stack spacing={2}>
               <TextField
                 id="username"
-                label="Username"
+                label={t('login.usernameLabel')}
                 autoComplete="username"
                 required
                 fullWidth
@@ -81,7 +83,7 @@ export default function LoginPage() {
               />
               <TextField
                 id="password"
-                label="Password"
+                label={t('login.passwordLabel')}
                 type="password"
                 autoComplete="current-password"
                 required
@@ -96,15 +98,15 @@ export default function LoginPage() {
                 disabled={submitting}
                 startIcon={<LoginIcon />}
               >
-                {submitting ? 'Signing in…' : 'Sign in'}
+                {submitting ? t('login.signingIn') : t('login.signIn')}
               </Button>
             </Stack>
           </Box>
           {authMethods.oidc && (
             <>
-              <Divider>or</Divider>
+              <Divider>{t('login.or')}</Divider>
               <Button type="button" variant="outlined" fullWidth onClick={handleSSO}>
-                Sign in with SSO
+                {t('login.signInWithSso')}
               </Button>
             </>
           )}

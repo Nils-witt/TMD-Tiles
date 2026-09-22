@@ -1,4 +1,5 @@
 import { TextField } from '@mui/material';
+import { useTranslation } from 'react-i18next';
 import type { RemoteFormValues } from './remoteForm';
 
 /** The text fields shared by "register" and "edit" for a sync remote. Renders
@@ -12,10 +13,11 @@ export default function RemoteFormFields({
   onChange: (patch: Partial<RemoteFormValues>) => void;
   fullWidth?: boolean;
 }) {
+  const { t } = useTranslation();
   return (
     <>
       <TextField
-        label="Name"
+        label={t('common.name')}
         size="small"
         required
         fullWidth={fullWidth}
@@ -23,7 +25,7 @@ export default function RemoteFormFields({
         onChange={(e) => onChange({ name: e.target.value })}
       />
       <TextField
-        label="Base URL"
+        label={t('syncRemote.baseUrlLabel')}
         size="small"
         placeholder="https://source.example.com"
         required
@@ -33,9 +35,9 @@ export default function RemoteFormFields({
         onChange={(e) => onChange({ baseUrl: e.target.value })}
       />
       <TextField
-        label="Remote API key ID"
+        label={t('syncRemote.remoteApiKeyIdLabel')}
         size="small"
-        placeholder="uuid returned by the remote"
+        placeholder={t('syncRemote.remoteApiKeyIdPlaceholder')}
         required
         fullWidth={fullWidth}
         className="register-remote-card__api-key-id-field"
@@ -43,7 +45,7 @@ export default function RemoteFormFields({
         onChange={(e) => onChange({ remoteApiKeyId: e.target.value })}
       />
       <TextField
-        label="Poll interval (s)"
+        label={t('syncRemote.pollIntervalLabel')}
         type="number"
         size="small"
         required

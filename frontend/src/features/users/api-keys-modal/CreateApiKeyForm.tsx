@@ -1,4 +1,5 @@
 import { Button, Stack, TextField } from '@mui/material';
+import { useTranslation } from 'react-i18next';
 import './CreateApiKeyForm.scss';
 
 export default function CreateApiKeyForm({
@@ -16,17 +17,18 @@ export default function CreateApiKeyForm({
   onGenerate: () => void;
   onCreate: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <Stack direction="row" spacing={2} useFlexGap className="create-api-key-form">
       <TextField
-        label="Name"
+        label={t('common.name')}
         size="small"
-        placeholder="e.g. edge-server-01 sync"
+        placeholder={t('createApiKeyForm.namePlaceholder')}
         value={name}
         onChange={(e) => onNameChange(e.target.value)}
       />
       <TextField
-        label="Public key (PEM)"
+        label={t('createApiKeyForm.publicKeyLabel')}
         multiline
         minRows={3}
         placeholder="-----BEGIN PUBLIC KEY-----..."
@@ -35,9 +37,9 @@ export default function CreateApiKeyForm({
         value={pubkey}
         onChange={(e) => onPubkeyChange(e.target.value)}
       />
-      <Button onClick={onGenerate}>Generate key pair</Button>
+      <Button onClick={onGenerate}>{t('createApiKeyForm.generateKeyPair')}</Button>
       <Button variant="contained" disabled={!name.trim() || !pubkey.trim()} onClick={onCreate}>
-        Create
+        {t('common.create')}
       </Button>
     </Stack>
   );

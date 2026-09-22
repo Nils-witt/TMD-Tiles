@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from 'react';
 import { Button, Stack, TextField, Typography } from '@mui/material';
+import { useTranslation } from 'react-i18next';
 import type { GeoObject } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
@@ -10,13 +11,21 @@ export type AddressPatch = Pick<
   'street' | 'housenumber' | 'postcode' | 'city' | 'cityDistrict'
 >;
 
-const FIELDS: { key: keyof AddressPatch; label: string }[] = [
-  { key: 'street', label: 'Street' },
-  { key: 'housenumber', label: 'House no.' },
-  { key: 'postcode', label: 'Postcode' },
-  { key: 'city', label: 'City' },
-  { key: 'cityDistrict', label: 'City district' },
+const FIELD_KEYS: (keyof AddressPatch)[] = [
+  'street',
+  'housenumber',
+  'postcode',
+  'city',
+  'cityDistrict',
 ];
+
+const FIELD_LABEL_KEYS: Record<keyof AddressPatch, string> = {
+  street: 'geoObjectsAddressDialog.streetLabel',
+  housenumber: 'geoObjectsAddressDialog.housenumberLabel',
+  postcode: 'geoObjectsAddressDialog.postcodeLabel',
+  city: 'geoObjectsAddressDialog.cityLabel',
+  cityDistrict: 'geoObjectsAddressDialog.cityDistrictLabel',
+};
 
 /** Mounted by the modal only while it is open, so it starts empty each time. */
 function AddressForm({
@@ -28,6 +37,7 @@ function AddressForm({
   onClose: () => void;
   onSubmit: (patch: Partial<AddressPatch>) => Promise<void>;
 }) {
+  const { t } = useTranslation();
   const [values, setValues] = useState<Record<keyof AddressPatch, string>>({
     street: '',
     housenumber: '',
@@ -42,12 +52,12 @@ function AddressForm({
     e.preventDefault();
     // Empty fields are left out, so they keep each object's current value.
     const patch: Partial<AddressPatch> = {};
-    for (const { key } of FIELDS) {
+    for (const key of FIELD_KEYS) {
       const value = values[key].trim();
       if (value) patch[key] = value;
     }
     if (Object.keys(patch).length === 0) {
-      setError('Fill in at least one field.');
+      setError(t('geoObjectsAddressDialog.emptyFieldError'));
       return;
     }
     setError(null);
@@ -65,13 +75,12 @@ function AddressForm({
     <Stack component="form" spacing={2} className="geo-object-dialog__form" onSubmit={handleSubmit}>
       <ErrorBanner message={error} />
       <Typography variant="body2" color="text.secondary">
-        Sets the address of {count} geo object{count === 1 ? '' : 's'}. Empty fields are left
-        unchanged.
+        {t('geoObjectsAddressDialog.description', { count })}
       </Typography>
-      {FIELDS.map(({ key, label }) => (
+      {FIELD_KEYS.map((key) => (
         <TextField
           key={key}
-          label={label}
+          label={t(FIELD_LABEL_KEYS[key])}
           size="small"
           value={values[key]}
           onChange={(e) => setValues((prev) => ({ ...prev, [key]: e.target.value }))}
@@ -79,10 +88,10 @@ function AddressForm({
       ))}
       <Stack direction="row" spacing={1} className="geo-object-dialog__actions">
         <Button onClick={onClose} disabled={submitting}>
-          Cancel
+          {t('common.cancel')}
         </Button>
         <Button type="submit" variant="contained" disabled={submitting}>
-          Apply
+          {t('common.apply')}
         </Button>
       </Stack>
     </Stack>
@@ -101,8 +110,9 @@ export default function GeoObjectsAddressDialog({
   onClose: () => void;
   onSubmit: (patch: Partial<AddressPatch>) => Promise<void>;
 }) {
+  const { t } = useTranslation();
   return (
-    <Modal open={open} title="Edit address" onClose={onClose}>
+    <Modal open={open} title={t('geoObjectsAddressDialog.title')} onClose={onClose}>
       <AddressForm count={count} onClose={onClose} onSubmit={onSubmit} />
     </Modal>
   );

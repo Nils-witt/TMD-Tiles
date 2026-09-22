@@ -8,6 +8,7 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
+import { useTranslation } from 'react-i18next';
 import type { RemoteMap } from '../../../api/types';
 import './RemoteMapsTable.scss';
 
@@ -20,15 +21,16 @@ export default function RemoteMapsTable({
   selected: Set<string>;
   onToggle: (uuid: string, checked: boolean) => void;
 }) {
+  const { t } = useTranslation();
   return (
     <>
       <TableContainer>
         <Table size="small">
           <TableHead>
             <TableRow>
-              <TableCell align="center">Sync</TableCell>
-              <TableCell>Name</TableCell>
-              <TableCell>UUID</TableCell>
+              <TableCell align="center">{t('remoteMapsTable.sync')}</TableCell>
+              <TableCell>{t('common.name')}</TableCell>
+              <TableCell>{t('remoteMapsTable.uuid')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -53,7 +55,7 @@ export default function RemoteMapsTable({
       </TableContainer>
       {remoteMaps.length === 0 && (
         <Typography variant="body2" color="text.secondary" className="remote-maps-table__empty">
-          No maps visible to this remote's API key.
+          {t('remoteMapsTable.empty')}
         </Typography>
       )}
     </>

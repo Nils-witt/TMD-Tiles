@@ -1,0 +1,580 @@
+{
+  "common": {
+    "cancel": "Cancel",
+    "confirm": "Confirm",
+    "areYouSure": "Are you sure?",
+    "close": "Close",
+    "save": "Save",
+    "delete": "Delete",
+    "edit": "Edit",
+    "create": "Create",
+    "search": "Search",
+    "clear": "Clear",
+    "actions": "Actions",
+    "copy": "Copy",
+    "copied": "Copied",
+    "copyFailed": "Copy failed",
+    "view": "View",
+    "loading": "Loading…",
+    "noPermissions": "No permissions",
+    "backToMaps": "Back to maps",
+    "all": "All",
+    "add": "Add",
+    "apply": "Apply",
+    "download": "Download",
+    "name": "Name"
+  },
+  "nav": {
+    "maps": "Maps",
+    "users": "Users",
+    "groups": "Groups",
+    "sync": "Sync",
+    "auditLog": "Audit log",
+    "account": "Account",
+    "logout": "Logout",
+    "openNavMenu": "Open navigation menu",
+    "brandFallback": "TileServe"
+  },
+  "notFound": {
+    "message": "Page not found."
+  },
+  "adminOnly": {
+    "message": "You are not authorized to view this page."
+  },
+  "login": {
+    "usernameLabel": "Username",
+    "passwordLabel": "Password",
+    "signIn": "Sign in",
+    "signingIn": "Signing in…",
+    "or": "or",
+    "signInWithSso": "Sign in with SSO",
+    "loginFailed": "Login failed"
+  },
+  "permissions": {
+    "labels": {
+      "canCreate": "Create maps",
+      "canEdit": "Edit maps",
+      "canDelete": "Delete maps",
+      "canEditGeoObjects": "Edit geo objects",
+      "canDeleteGeoObjects": "Delete geo objects",
+      "canViewAll": "View all maps",
+      "canViewAllVersions": "View all versions",
+      "isAdmin": "Administrator"
+    },
+    "groups": {
+      "maps": "Maps",
+      "geoObjects": "Geo objects",
+      "visibility": "Visibility",
+      "administration": "Administration"
+    }
+  },
+  "mapsList": {
+    "title": "Maps",
+    "createMap": "Create map",
+    "searchLabel": "Search",
+    "searchPlaceholder": "Name, description, UUID, owner, version…",
+    "ownerLabel": "Owner",
+    "allOwners": "All owners",
+    "versionLabel": "Version",
+    "allMaps": "All maps",
+    "hasUploadedVersion": "Has uploaded version",
+    "noUploadedVersion": "No uploaded version",
+    "columns": {
+      "name": "Name",
+      "version": "Version",
+      "owner": "Owner",
+      "created": "Created",
+      "updated": "Updated"
+    },
+    "actions": "Actions",
+    "emptyNoMaps": "No maps yet.",
+    "emptyNoMatches": "No maps match your filters."
+  },
+  "mapRow": {
+    "syncedFrom": "Synced from {{source}}",
+    "visibleToAll": "Visible to all",
+    "anonymousAccessAllowed": "Anonymous access allowed",
+    "view": "View",
+    "noUploadedVersionYet": "No uploaded version yet",
+    "copy": "Copy",
+    "copyAria": "Copy {{name}}",
+    "deleteTooltip": "Delete",
+    "deleteSyncedTooltip": "A synced map is removed when its remote drops it",
+    "by": "by {{name}}",
+    "deleteMapTitle": "Delete map",
+    "deleteMapMessage": "Delete \"{{name}}\" and all its versions? This cannot be undone."
+  },
+  "mapPreview": {
+    "notFound": "Map not found.",
+    "noUploadedVersion": "This map has no uploaded version yet.",
+    "current": "current"
+  },
+  "users": {
+    "searchLabel": "Search users",
+    "newUser": "New user",
+    "deleteSelected": "Delete {{count}} selected",
+    "deleteUserTitle": "Delete user",
+    "deleteUserMessage": "Delete user \"{{username}}\"?",
+    "deleteUsersTitle": "Delete users",
+    "deleteUsersMessage_one": "Delete {{count}} selected user?",
+    "deleteUsersMessage_other": "Delete {{count}} selected users?",
+    "failedToDelete": "Failed to delete: {{names}}"
+  },
+  "groups": {
+    "searchLabel": "Search groups",
+    "newGroup": "New group",
+    "deleteSelected": "Delete {{count}} selected",
+    "deleteGroupTitle": "Delete group",
+    "deleteGroupMessage": "Delete group \"{{name}}\"?",
+    "deleteGroupsTitle": "Delete groups",
+    "deleteGroupsMessage_one": "Delete {{count}} selected group?",
+    "deleteGroupsMessage_other": "Delete {{count}} selected groups?",
+    "failedToDeleteCount_one": "Failed to delete {{count}} group",
+    "failedToDeleteCount_other": "Failed to delete {{count}} groups"
+  },
+  "audit": {
+    "loadMore": "Load more",
+    "loading": "Loading…",
+    "note": "Records every mutating admin/API action: users, maps, map permissions and aliases, version uploads, geo objects, API keys, and sync remotes. Most recent first."
+  },
+  "confirmDialog": {
+    "defaultTitle": "Are you sure?",
+    "defaultConfirmLabel": "Confirm",
+    "cancel": "Cancel"
+  },
+  "languageSwitcher": {
+    "label": "Language",
+    "english": "English",
+    "german": "Deutsch"
+  },
+  "aliases": {
+    "nameLabel": "Alias name",
+    "namePlaceholder": "e.g. stable",
+    "versionLabel": "Version",
+    "versionPlaceholder": "e.g. 7",
+    "table": {
+      "alias": "Alias",
+      "version": "Version",
+      "updated": "Updated",
+      "actions": "Actions"
+    },
+    "empty": "No aliases yet.",
+    "by": "by {{name}}"
+  },
+  "copyMapDialog": {
+    "title": "Copy map — {{name}}",
+    "description": "Creates a new map that you own, with the versions you can see and their geo objects, layers and aliases. Permissions are copied too if you own the map or are an admin.",
+    "nameLabel": "Name",
+    "copying": "Copying…",
+    "copy": "Copy"
+  },
+  "geoObjectDialog": {
+    "editTitle": "Edit geo object",
+    "addTitle": "Add geo object",
+    "nameLabel": "Name",
+    "externalIdLabel": "External ID",
+    "latitudeLabel": "Latitude",
+    "longitudeLabel": "Longitude",
+    "latitudeError": "Latitude must be a number between -90 and 90.",
+    "longitudeError": "Longitude must be a number between -180 and 180.",
+    "pickOnMap": "Pick on map",
+    "streetLabel": "Street",
+    "housenumberLabel": "House no.",
+    "postcodeLabel": "Postcode",
+    "cityLabel": "City",
+    "cityDistrictLabel": "City district",
+    "groupsLabel": "Groups",
+    "groupsPlaceholderEmpty": "No groups yet",
+    "groupsPlaceholderAdd": "Add group"
+  },
+  "geoObjectGroupDialog": {
+    "addTitle": "Add geo object group",
+    "nameLabel": "Group name",
+    "colorLabel": "Color",
+    "existsWarning": "A group with this name already exists in this version. Saving updates its color."
+  },
+  "geoObjectGroupsDialog": {
+    "title": "Geo object groups",
+    "description": "Groups a geo object can belong to, for organizing and color-coding them.",
+    "addGroup": "Add group",
+    "deleteAria": "Delete {{name}}",
+    "colorAria": "Color of {{name}}",
+    "updatedBy": "Updated {{date}} by {{name}}",
+    "empty": "No geo object groups in this version yet",
+    "deleteTitle": "Delete geo object group",
+    "deleteMessage": "Delete the group \"{{name}}\"? Its geo objects will be ungrouped, not deleted."
+  },
+  "geoObjectsAddressDialog": {
+    "title": "Edit address",
+    "streetLabel": "Street",
+    "housenumberLabel": "House no.",
+    "postcodeLabel": "Postcode",
+    "cityLabel": "City",
+    "cityDistrictLabel": "City district",
+    "description_one": "Sets the address of {{count}} geo object. Empty fields are left unchanged.",
+    "description_other": "Sets the address of {{count}} geo objects. Empty fields are left unchanged.",
+    "emptyFieldError": "Fill in at least one field."
+  },
+  "geoObjectsImportDialog": {
+    "title": "Import CSV",
+    "failedWarning": "Some rows may already have been imported. Close this dialog and check the list before importing again, or the same rows would be created twice.",
+    "description": "Required columns: name, latitude, longitude. Optional: uuid, externalId, street, housenumber, postcode, city, cityDistrict. A row whose uuid matches an existing object updates it; every other row creates a new one.",
+    "chooseFile": "Choose CSV file",
+    "noValidRows": "No valid rows to import.",
+    "summary": "{{creates}} to create, {{updates}} to update.",
+    "ignoredColumns": " Ignored columns: {{columns}}.",
+    "rowsSkipped_one": "{{count}} row will be skipped:",
+    "rowsSkipped_other": "{{count}} rows will be skipped:",
+    "lineError": "Line {{line}}: {{message}}",
+    "moreErrors": "…and {{count}} more.",
+    "import": "Import"
+  },
+  "layerDialog": {
+    "title": "Add GeoJSON layer",
+    "nameLabel": "Layer name",
+    "colorLabel": "Color",
+    "replaceWarning": "A layer with this name exists in this version. Saving replaces its data.",
+    "replace": "Replace"
+  },
+  "locationPickerModal": {
+    "title": "Pick location — {{name}}",
+    "titleDefault": "Pick location",
+    "coordinates": "{{lat}}, {{lng}}",
+    "clickToPlace": "Click the map to place a marker",
+    "useThisLocation": "Use this location"
+  },
+  "mapCanvas": {
+    "notAuthorized": "Not authorized to load map tiles. Your session may have expired.",
+    "couldNotLoad": "Could not load the map."
+  },
+  "mapFormModal": {
+    "editTitle": "Edit map — {{name}}",
+    "createTitle": "Create map",
+    "tabs": {
+      "details": "Details",
+      "permissions": "Permissions",
+      "aliases": "Aliases",
+      "transfer": "Transfer owner"
+    }
+  },
+  "mapDetails": {
+    "sectionDetails": "Details",
+    "sectionPermissions": "Permissions",
+    "nameLabel": "Name",
+    "descriptionLabel": "Description (optional)",
+    "currentVersionLabel": "Current version (optional)",
+    "visibleToAll": "Visible to all",
+    "anonymousAccess": "Anonymous tile access",
+    "reset": "Reset",
+    "manageVersions": "Manage versions"
+  },
+  "permissionsPanel": {
+    "groupTitle": "Group permissions",
+    "userTitle": "User permissions",
+    "subjectGroup": "Group",
+    "subjectUser": "User",
+    "emptyGroups": "No per-group grants yet.",
+    "emptyUsers": "No per-map grants yet.",
+    "addSubject": "Add {{subject}}",
+    "editSubject": "Edit permissions — {{name}}",
+    "noAccess": "No access",
+    "editAria": "Edit {{name}}",
+    "revokeAria": "Revoke {{name}}",
+    "revokeTooltip": "Revoke",
+    "revokeTitle": "Revoke permission",
+    "revokeMessage": "Revoke the permissions of {{name}} on this map?",
+    "revoke": "Revoke",
+    "fields": {
+      "canView": "Can view",
+      "canViewAllVersions": "Can view all versions",
+      "canEdit": "Can edit",
+      "canDelete": "Can delete",
+      "canEditGeoObjects": "Can edit geo objects",
+      "canDeleteGeoObjects": "Can delete geo objects"
+    },
+    "chips": {
+      "canView": "View",
+      "canViewAllVersions": "All versions",
+      "canEdit": "Edit",
+      "canDelete": "Delete",
+      "canEditGeoObjects": "Geo edit",
+      "canDeleteGeoObjects": "Geo delete"
+    },
+    "versionNote": "Viewing only covers the map's current version. Editing or deleting, and \"Can view all versions\", also cover the older ones.",
+    "grant": "Grant"
+  },
+  "syncedMapNotice": {
+    "message": "Synced from {{source}}, so it is read-only here. Only its permissions and owner can be changed."
+  },
+  "transferOwnerPanel": {
+    "newOwnerLabel": "New owner username",
+    "transfer": "Transfer"
+  },
+  "versionsModal": {
+    "title": "Versions — {{name}}",
+    "titleDefault": "Versions",
+    "deleteTitle": "Delete version",
+    "deleteMessage": "Delete version {{version}}? Its tiles, geo objects and aliases are removed.",
+    "uploadFailed": "request failed with status {{status}}"
+  },
+  "uploadProgress": {
+    "uploading": "Uploading…"
+  },
+  "uploadVersionButton": {
+    "upload": "Upload version"
+  },
+  "versionsTable": {
+    "columns": {
+      "version": "Version",
+      "created": "Created",
+      "actions": "Actions"
+    },
+    "deleteSyncedTooltip": "Versions of a synced map cannot be deleted",
+    "deleteCurrentTooltip": "The current version cannot be deleted",
+    "empty": "No versions uploaded yet."
+  },
+  "csvImport": {
+    "fileEmpty": "The file is empty.",
+    "missingColumns_one": "Missing required column: {{columns}}.",
+    "missingColumns_other": "Missing required columns: {{columns}}.",
+    "nameEmpty": "Name is empty.",
+    "duplicateUuid": "Duplicate uuid {{uuid}}."
+  },
+  "layerName": {
+    "enterName": "Enter a name.",
+    "noLeadingTrailingSpaces": "The name can’t start or end with spaces.",
+    "tooLong": "The name can have at most {{max}} characters.",
+    "notAllowed": "“{{name}}” is not allowed as a name.",
+    "noSlash": "The name can’t contain “/”.",
+    "noControlChars": "The name can’t contain control characters."
+  },
+  "mapDetailsSideBar": {
+    "tabGeoObjects": "Geo objects",
+    "tabLayers": "Layers",
+    "tabDetails": "Map details"
+  },
+  "layersSidebar": {
+    "title": "GeoJSON layers",
+    "draw": "Draw",
+    "addLayer": "Add layer",
+    "geoJsonFile": "GeoJSON file",
+    "couldNotReadFile": "Could not read the file.",
+    "deleteLayerTitle": "Delete layer",
+    "deleteLayerMessage": "Delete the layer \"{{name}}\"? This cannot be undone.",
+    "colorOf": "Color of {{name}}",
+    "empty": "No layers in this version yet"
+  },
+  "layerDrawPanel": {
+    "tools": {
+      "select": "Select",
+      "point": "Point",
+      "line": "Line",
+      "polygon": "Polygon"
+    },
+    "hintSelectEditing": "Drag a vertex to move it, drag a small handle to add a vertex, right-click a vertex to remove it.",
+    "hintNothingToSelect": "Nothing to select yet.",
+    "hintClickToSelect": "Click a shape to select it.",
+    "hintClickToPlacePoints": "Click the map to place points.",
+    "hintStartShape": "Click the map to start a {{tool}}.",
+    "hintAddVertices_one": "Click the map to add {{count}} more vertex.",
+    "hintAddVertices_other": "Click the map to add {{count}} more vertices.",
+    "hintFinishShape": "Click to add vertices. Double-click or press Enter to finish.",
+    "shapeCount_one": "{{count}} shape",
+    "shapeCount_other": "{{count}} shapes",
+    "drawingName": "Drawing",
+    "editingLayer": "Editing “{{name}}”",
+    "drawLayer": "Draw a layer",
+    "toolAria": "Tool",
+    "undo": "Undo",
+    "deleteShape": "Delete shape",
+    "finishShape": "Finish shape",
+    "discard": "Discard",
+    "saveEllipsis": "Save…",
+    "discardTitle": "Discard drawing",
+    "discardEditingMessage": "Discard your changes to \"{{name}}\"? This cannot be undone.",
+    "discardNewMessage": "Discard everything drawn on the map? This cannot be undone."
+  },
+  "geoObjectsSidebar": {
+    "deleteOneTitle": "Delete geo object",
+    "deleteManyTitle": "Delete geo objects",
+    "deleteOneMessage": "Delete \"{{name}}\"? This cannot be undone.",
+    "deleteManyMessage": "Delete {{count}} geo objects? This cannot be undone.",
+    "createNew": "Create new geo object",
+    "sort": "Sort",
+    "sortAria": "Sort geo objects",
+    "moreActions": "More actions",
+    "ascending": "Ascending",
+    "descending": "Descending",
+    "importCsv": "Import CSV…",
+    "exportSelected": "Export {{count}} selected as CSV",
+    "exportAll": "Export all ({{count}}) as CSV",
+    "manageGroups": "Manage groups…",
+    "hideOnMap": "Hide geo objects on map",
+    "showOnMap": "Show all geo objects on map",
+    "selectAllShown": "Select all shown geo objects",
+    "selectedCount": "{{count}} selected",
+    "selectAll": "Select all",
+    "editAddress": "Edit selected objects' address",
+    "addToGroup": "Add to group",
+    "deleteSelected": "Delete selected objects",
+    "selectAria": "Select {{name}}",
+    "empty": "No geo objects for this version or filter"
+  },
+  "registerRemoteCard": {
+    "title": "Register sync remote",
+    "note": "Pulls a full mirror of every map visible to a registered API key on another tileserve-go instance — versions and aliases included, under the same map UUIDs. This server signs its own short-lived JWTs using its persistent key pair shown above; register that public key as an API key for a user on the remote instance, then paste the key ID that call returns into \"Remote API key ID\" below.",
+    "register": "Register"
+  },
+  "serverPublicKeyCard": {
+    "title": "This server's public key",
+    "note": "Generated once on first startup and persisted across restarts. Every sync remote below authenticates with this same key — register it as an API key for a user on each remote tileserve-go instance you want to pull from (via that instance's \"API keys\" button on its Users tab), then paste the key ID that call returns into \"Remote API key ID\" when registering the remote."
+  },
+  "syncRemote": {
+    "pollIntervalError": "Poll interval must be a whole number of seconds, at least 1.",
+    "enabled": "Enabled",
+    "baseUrlLabel": "Base URL",
+    "remoteApiKeyIdLabel": "Remote API key ID",
+    "remoteApiKeyIdPlaceholder": "uuid returned by the remote",
+    "pollIntervalLabel": "Poll interval (s)",
+    "editTitle": "Edit sync remote — {{name}}",
+    "editTitleDefault": "Edit sync remote",
+    "syncStarted": "Sync started",
+    "removeTitle": "Remove sync remote",
+    "removeMessage": "Remove \"{{name}}\"? Already-mirrored maps keep their local data.",
+    "remove": "Remove",
+    "allMaps": "All maps",
+    "selectedMaps": "Selected maps",
+    "enabledAria": "{{name}}: enabled",
+    "syncGeoObjectsAria": "{{name}}: sync geo objects",
+    "syncing": "Syncing…",
+    "selectMaps": "Select maps",
+    "syncNow": "Sync now",
+    "logs": "Logs",
+    "interval": "Interval",
+    "mapsSynced": "Maps synced",
+    "lastSync": "Last sync",
+    "emptyRemotes": "No sync remotes configured yet.",
+    "removeNote": "Removing a remote stops future syncing; maps already mirrored from it keep their local data. Deletions on the remote are never propagated here.",
+    "neverSynced": "never synced",
+    "error": "error"
+  },
+  "syncLogModal": {
+    "title": "Sync log — {{name}}",
+    "titleDefault": "Sync log",
+    "refresh": "Refresh",
+    "empty": "No log entries yet."
+  },
+  "remoteMapsTable": {
+    "sync": "Sync",
+    "uuid": "UUID",
+    "empty": "No maps visible to this remote's API key."
+  },
+  "syncMapsPickerModal": {
+    "title": "Select maps — {{name}}",
+    "titleDefault": "Select maps"
+  },
+  "syncModeOptions": {
+    "syncAll": "Sync all maps",
+    "syncNew": "Automatically sync new maps",
+    "note": "With \"Sync all maps\" off, only the maps checked below are mirrored. \"Automatically sync new maps\" additionally mirrors any map first noticed on the remote from then on, even if it isn't checked."
+  },
+  "auditEntriesTable": {
+    "time": "Time",
+    "actor": "Actor",
+    "action": "Action",
+    "entityType": "Entity type",
+    "entityId": "Entity ID",
+    "detail": "Detail",
+    "empty": "No audit log entries yet."
+  },
+  "auditFilterForm": {
+    "actorPlaceholder": "username",
+    "actionPlaceholder": "e.g. create",
+    "entityTypePlaceholder": "e.g. map",
+    "filter": "Filter"
+  },
+  "groupDialog": {
+    "membershipNote": "Membership is never assigned here — it's fully derived from each member's LDAP memberOf or OIDC groups claim on every login. Set the LDAP group DN and/or the OIDC groups claim value to link this group to a directory or identity-provider group; leave either blank if this group isn't sourced from that provider.",
+    "ldapGroupDnLabel": "LDAP group DN (optional)",
+    "oidcGroupClaimLabel": "OIDC groups claim value (optional)",
+    "oidcGroupClaimPlaceholder": "e.g. editors",
+    "editTitle": "Edit {{name}}",
+    "newTitle": "New group"
+  },
+  "groupRow": {
+    "notLinked": "not linked",
+    "selectAria": "Select {{name}}"
+  },
+  "groupsListCard": {
+    "selectAll": "Select all groups"
+  },
+  "userDialog": {
+    "newPasswordLabel": "New password",
+    "leaveBlankHint": "Leave blank to keep the current password",
+    "editTitle": "Edit {{name}}",
+    "newTitle": "New user"
+  },
+  "userRow": {
+    "cantDeleteSelf": "You can't delete your own account",
+    "you": "you",
+    "apiKeys": "API keys",
+    "apiKeysOfAria": "API keys of {{name}}"
+  },
+  "usersListCard": {
+    "selectAll": "Select all users",
+    "empty": "No users found"
+  },
+  "apiKeysModal": {
+    "title": "API keys — {{username}}",
+    "titleDefault": "API keys",
+    "revokeTitle": "Revoke API key",
+    "revokeMessage": "Revoke this API key? Anything still using it will lose access immediately.",
+    "registeredPrefix": "API key registered. Key ID (use as the JWT \"kid\" when signing tokens):",
+    "note": "The key authenticates as this user (their full permissions apply, narrowed by \"Scopes\" below if any are set). The caller generates its own RSA key pair and signs short-lived JWTs with the private half — this server only ever stores the public half. Click \"Generate key pair\" to have this server generate one for you (the private key is shown exactly once, copy it immediately), or paste a public key generated elsewhere. Use the resulting key's ID as the \"Remote API key ID\" when registering this server as a sync remote on another instance."
+  },
+  "apiKeysTable": {
+    "lastUsed": "Last used",
+    "scoped": "Scoped",
+    "never": "never",
+    "yes": "Yes",
+    "no": "No",
+    "scopes": "Scopes",
+    "empty": "No API keys yet."
+  },
+  "createApiKeyForm": {
+    "namePlaceholder": "e.g. edge-server-01 sync",
+    "publicKeyLabel": "Public key (PEM)",
+    "generateKeyPair": "Generate key pair"
+  },
+  "privateKeyDialog": {
+    "title": "Save your private key",
+    "warning": "This private key is shown exactly once. The server only keeps the public half, so a lost key can't be recovered — you would have to generate a new key pair.",
+    "privateKeyLabel": "Private key (PEM)",
+    "savedConfirm": "I have saved this private key",
+    "done": "Done"
+  },
+  "addScopeForm": {
+    "mapLabel": "Map",
+    "none": "None",
+    "versionsLabel": "Versions (comma-separated, blank = all)",
+    "clearAll": "Clear all (unrestrict)"
+  },
+  "scopesModal": {
+    "removeTitle": "Remove scope entry",
+    "removeMessage": "Remove this map from the key's scope? If it's the last entry, the key will be locked out of every map until you add another entry or clear its scope entirely.",
+    "clearAllTitle": "Clear all scope restrictions",
+    "clearAllMessage": "Clear all scope restrictions? This key will regain unrestricted access (same as its user).",
+    "clearAll": "Clear all",
+    "title": "Scopes — {{name}}",
+    "titleDefault": "Scopes",
+    "note": "Once this key has any scope entry, it can only access the maps listed here — and, where a version list is given, only those versions of that map — regardless of what its user could otherwise do. Removing entries one at a time only ever narrows access further; a key with an entry removed down to zero remains locked out. Use \"Clear all\" to explicitly restore unrestricted access."
+  },
+  "scopesTable": {
+    "versions": "Versions",
+    "empty": "No scope restrictions — this key can access every map its user can."
+  },
+  "auth": {
+    "sessionExpired": "Your session has expired. Please sign in again.",
+    "loadingAuth": "Loading Auth..."
+  }
+}

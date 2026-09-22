@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Alert, Stack, Typography } from '@mui/material';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../../../hooks/useApi';
 import type { ApiKey } from '../../../api/types';
 import Modal from '../../../components/Modal';
@@ -20,6 +21,7 @@ export default function ApiKeysModal({
   username: string | null;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const api = useApi();
   const confirm = useConfirm();
   const { keys, error: loadError, reloadKeys } = useApiKeys(username);
@@ -78,9 +80,9 @@ export default function ApiKeysModal({
   const revokeKey = async (id: string) => {
     if (!username) return;
     const ok = await confirm({
-      title: 'Revoke API key',
-      message: 'Revoke this API key? Anything still using it will lose access immediately.',
-      confirmLabel: 'Revoke',
+      title: t('apiKeysModal.revokeTitle'),
+      message: t('apiKeysModal.revokeMessage'),
+      confirmLabel: t('permissionsPanel.revoke'),
       destructive: true,
     });
     if (!ok) return;
@@ -97,7 +99,7 @@ export default function ApiKeysModal({
     <>
       <Modal
         open={!!username}
-        title={username ? `API keys — ${username}` : 'API keys'}
+        title={username ? t('apiKeysModal.title', { username }) : t('apiKeysModal.titleDefault')}
         onClose={onClose}
       >
         <ErrorBanner message={error ?? loadError} />
@@ -105,8 +107,7 @@ export default function ApiKeysModal({
           <Alert severity="success" onClose={() => setCreatedKeyId(null)}>
             <Stack direction="row" spacing={1} className="api-keys-modal-content__created-key">
               <span>
-                API key registered. Key ID (use as the JWT "kid" when signing tokens):{' '}
-                <code>{createdKeyId}</code>
+                {t('apiKeysModal.registeredPrefix')} <code>{createdKeyId}</code>
               </span>
               <CopyButton text={createdKeyId} />
             </Stack>
@@ -122,13 +123,7 @@ export default function ApiKeysModal({
           onCreate={createKey}
         />
         <Typography variant="body2" color="text.secondary" className="api-keys-modal-content__note">
-          The key authenticates as this user (their full permissions apply, narrowed by "Scopes"
-          below if any are set). The caller generates its own RSA key pair and signs short-lived
-          JWTs with the private half — this server only ever stores the public half. Click "Generate
-          key pair" to have this server generate one for you (the private key is shown exactly once,
-          copy it immediately), or paste a public key generated elsewhere. Use the resulting key's
-          ID as the "Remote API key ID" when registering this server as a sync remote on another
-          instance.
+          {t('apiKeysModal.note')}
         </Typography>
       </Modal>
       <PrivateKeyDialog privateKeyPem={privateKey} onClose={() => setPrivateKey(null)} />

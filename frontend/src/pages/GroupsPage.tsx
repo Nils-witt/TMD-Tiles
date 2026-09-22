@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Box, Button, TextField } from '@mui/material';
 import DeleteIcon from '@mui/icons-material/Delete';
 import GroupAddIcon from '@mui/icons-material/GroupAdd';
+import { useTranslation } from 'react-i18next';
 import type { Group } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
 import { useApi } from '../hooks/useApi';
@@ -14,6 +15,7 @@ import { filterGroups, sortGroups, type GroupSortKey } from './groups-page/group
 import './users-page/UsersToolbar.scss';
 
 export default function GroupsPage() {
+  const { t } = useTranslation();
   const api = useApi();
   const confirm = useConfirm();
   const { groups, reloadGroups } = useGroups();
@@ -60,9 +62,9 @@ export default function GroupsPage() {
 
   const onDelete = async (g: Group) => {
     const ok = await confirm({
-      title: 'Delete group',
-      message: `Delete group "${g.name}"?`,
-      confirmLabel: 'Delete',
+      title: t('groups.deleteGroupTitle'),
+      message: t('groups.deleteGroupMessage', { name: g.name }),
+      confirmLabel: t('common.delete'),
       destructive: true,
     });
     if (!ok) return;
@@ -92,9 +94,9 @@ export default function GroupsPage() {
     const ids = [...selected];
     if (ids.length === 0) return;
     const ok = await confirm({
-      title: 'Delete groups',
-      message: `Delete ${ids.length} selected group${ids.length === 1 ? '' : 's'}?`,
-      confirmLabel: 'Delete',
+      title: t('groups.deleteGroupsTitle'),
+      message: t('groups.deleteGroupsMessage', { count: ids.length }),
+      confirmLabel: t('common.delete'),
       destructive: true,
     });
     if (!ok) return;
@@ -110,15 +112,15 @@ export default function GroupsPage() {
     setSelected(new Set());
     await reloadGroups();
     if (failed.length > 0) {
-      setError(`Failed to delete ${failed.length} group${failed.length === 1 ? '' : 's'}`);
+      setError(t('groups.failedToDeleteCount', { count: failed.length }));
     }
   };
 
   return (
-    <Box sx={{ overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 2, flexGrow:1 }}>
+    <Box sx={{ overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 2, flexGrow: 1 }}>
       <div className="users-toolbar">
         <TextField
-          label="Search groups"
+          label={t('groups.searchLabel')}
           size="small"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -131,11 +133,11 @@ export default function GroupsPage() {
               startIcon={<DeleteIcon />}
               onClick={() => void onBulkDelete()}
             >
-              Delete {selected.size} selected
+              {t('groups.deleteSelected', { count: selected.size })}
             </Button>
           )}
           <Button variant="contained" startIcon={<GroupAddIcon />} onClick={() => openDialog(null)}>
-            New group
+            {t('groups.newGroup')}
           </Button>
         </Box>
       </div>

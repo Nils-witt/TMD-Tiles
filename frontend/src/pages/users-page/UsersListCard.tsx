@@ -8,6 +8,7 @@ import {
   TableRow,
   TableSortLabel,
 } from '@mui/material';
+import { useTranslation } from 'react-i18next';
 import type { User } from '../../api/types';
 import type { SortDirection } from '../../lib/sort';
 import UserRow from './UserRow';
@@ -39,6 +40,7 @@ export default function UsersListCard({
   onOpenApiKeys: (u: User) => void;
   onDelete: (u: User) => void;
 }) {
+  const { t } = useTranslation();
   // Users other than yourself, since your own account can't be selected for bulk delete.
   const selectableUsers = users.filter((u) => u.username !== currentUsername);
   const allSelected =
@@ -58,47 +60,47 @@ export default function UsersListCard({
   );
 
   return (
-      <TableContainer>
-        <Table size="small">
-          <TableHead>
-            <TableRow>
-              <TableCell padding="checkbox">
-                <Checkbox
-                  checked={allSelected}
-                  indeterminate={someSelected && !allSelected}
-                  disabled={selectableUsers.length === 0}
-                  onChange={(e) => onToggleAll(e.target.checked)}
-                  slotProps={{ input: { 'aria-label': 'Select all users' } }}
-                />
-              </TableCell>
-              {sortCell('username', 'Username')}
-              <TableCell>Permissions</TableCell>
-              {sortCell('createdAt', 'Created')}
-              <TableCell>Actions</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {users.map((u) => (
-              <UserRow
-                key={u.username}
-                u={u}
-                self={u.username === currentUsername}
-                selected={selected.has(u.username)}
-                onToggleSelect={(checked) => onToggleOne(u.username, checked)}
-                onEdit={() => onEdit(u)}
-                onOpenApiKeys={() => onOpenApiKeys(u)}
-                onDelete={() => onDelete(u)}
+    <TableContainer>
+      <Table size="small">
+        <TableHead>
+          <TableRow>
+            <TableCell padding="checkbox">
+              <Checkbox
+                checked={allSelected}
+                indeterminate={someSelected && !allSelected}
+                disabled={selectableUsers.length === 0}
+                onChange={(e) => onToggleAll(e.target.checked)}
+                slotProps={{ input: { 'aria-label': t('usersListCard.selectAll') } }}
               />
-            ))}
-            {users.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={5} align="center">
-                  No users found
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </TableContainer>
+            </TableCell>
+            {sortCell('username', t('login.usernameLabel'))}
+            <TableCell>{t('mapFormModal.tabs.permissions')}</TableCell>
+            {sortCell('createdAt', t('mapsList.columns.created'))}
+            <TableCell>{t('mapsList.actions')}</TableCell>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {users.map((u) => (
+            <UserRow
+              key={u.username}
+              u={u}
+              self={u.username === currentUsername}
+              selected={selected.has(u.username)}
+              onToggleSelect={(checked) => onToggleOne(u.username, checked)}
+              onEdit={() => onEdit(u)}
+              onOpenApiKeys={() => onOpenApiKeys(u)}
+              onDelete={() => onDelete(u)}
+            />
+          ))}
+          {users.length === 0 && (
+            <TableRow>
+              <TableCell colSpan={5} align="center">
+                {t('usersListCard.empty')}
+              </TableCell>
+            </TableRow>
+          )}
+        </TableBody>
+      </Table>
+    </TableContainer>
   );
 }

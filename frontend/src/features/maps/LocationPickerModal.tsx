@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Button, Stack, Typography } from '@mui/material';
+import { useTranslation } from 'react-i18next';
 import type { MapSummary } from '../../api/types';
 import Modal from '../../components/Modal';
 import MapCanvas from './MapCanvas';
@@ -24,6 +25,7 @@ export default function LocationPickerModal({
   initialLongitude?: number;
   onPick: (latitude: number, longitude: number) => void;
 }) {
+  const { t } = useTranslation();
   const [position, setPosition] = useState<{ lat: number; lng: number } | null>(null);
 
   // Only re-sync when the modal opens, not on every keystroke in the form.
@@ -53,7 +55,11 @@ export default function LocationPickerModal({
   return (
     <Modal
       open={!!map}
-      title={map ? `Pick location — ${map.name}` : 'Pick location'}
+      title={
+        map
+          ? t('locationPickerModal.title', { name: map.name })
+          : t('locationPickerModal.titleDefault')
+      }
       onClose={onClose}
       variant="full"
       noPadding
@@ -61,11 +67,14 @@ export default function LocationPickerModal({
         <Stack direction="row" spacing={2} className="location-picker-modal__header-extra">
           <Typography variant="body2" color="text.secondary">
             {position
-              ? `${position.lat.toFixed(6)}, ${position.lng.toFixed(6)}`
-              : 'Click the map to place a marker'}
+              ? t('locationPickerModal.coordinates', {
+                  lat: position.lat.toFixed(6),
+                  lng: position.lng.toFixed(6),
+                })
+              : t('locationPickerModal.clickToPlace')}
           </Typography>
           <Button size="small" variant="contained" disabled={!position} onClick={handleConfirm}>
-            Use this location
+            {t('locationPickerModal.useThisLocation')}
           </Button>
         </Stack>
       }

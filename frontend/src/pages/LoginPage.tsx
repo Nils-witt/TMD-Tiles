@@ -28,6 +28,8 @@ export default function LoginPage() {
 
   const navigate = useNavigate();
 
+  const instanceName = useInstanceName();
+
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -64,8 +66,8 @@ export default function LoginPage() {
     <Box className="login-page">
       <Container maxWidth="xs" disableGutters>
         <Paper elevation={3}>
-          <Typography variant="h5" component="h1" gutterBottom>
-            Sign in to get a token
+          <Typography variant="h5" component="h1" gutterBottom sx={{ textAlign: 'center' }}>
+            {instanceName || 'TileServe'}
           </Typography>
           <Box component="form" onSubmit={handleSubmit} noValidate>
             <Stack spacing={2}>

@@ -1,17 +1,30 @@
 .maps-list-page {
   padding: 24px;
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .maps-list-page__header {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 16px;
+  flex-shrink: 0;
 }
 
 .maps-list-page__filters {
   align-items: center;
   flex-wrap: wrap;
   margin-bottom: 16px;
+  flex-shrink: 0;
+}
+
+.maps-list-page__table {
+  flex-grow: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .maps-list-page__search {
@@ -24,6 +37,7 @@
 
 .maps-list-page__empty {
   margin-top: 16px;
+  flex-shrink: 0;
 }
 
 .maps-list-page__note {

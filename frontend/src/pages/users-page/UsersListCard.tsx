@@ -1,5 +1,5 @@
 import {
-  Paper,
+  Checkbox,
   Table,
   TableBody,
   TableCell,
@@ -17,6 +17,9 @@ import './UsersListCard.scss';
 export default function UsersListCard({
   users,
   currentUsername,
+  selected,
+  onToggleOne,
+  onToggleAll,
   sortKey,
   sortDirection,
   onSort,
@@ -26,6 +29,9 @@ export default function UsersListCard({
 }: {
   users: User[];
   currentUsername: string | null;
+  selected: Set<string>;
+  onToggleOne: (username: string, checked: boolean) => void;
+  onToggleAll: (checked: boolean) => void;
   sortKey: UserSortKey;
   sortDirection: SortDirection;
   onSort: (key: UserSortKey) => void;
@@ -33,6 +39,12 @@ export default function UsersListCard({
   onOpenApiKeys: (u: User) => void;
   onDelete: (u: User) => void;
 }) {
+  // Users other than yourself, since your own account can't be selected for bulk delete.
+  const selectableUsers = users.filter((u) => u.username !== currentUsername);
+  const allSelected =
+    selectableUsers.length > 0 && selectableUsers.every((u) => selected.has(u.username));
+  const someSelected = selectableUsers.some((u) => selected.has(u.username));
+
   const sortCell = (key: UserSortKey, label: string) => (
     <TableCell sortDirection={sortKey === key ? sortDirection : false}>
       <TableSortLabel
@@ -46,11 +58,19 @@ export default function UsersListCard({
   );
 
   return (
-    <Paper className="users-list-card">
       <TableContainer>
         <Table size="small">
           <TableHead>
             <TableRow>
+              <TableCell padding="checkbox">
+                <Checkbox
+                  checked={allSelected}
+                  indeterminate={someSelected && !allSelected}
+                  disabled={selectableUsers.length === 0}
+                  onChange={(e) => onToggleAll(e.target.checked)}
+                  slotProps={{ input: { 'aria-label': 'Select all users' } }}
+                />
+              </TableCell>
               {sortCell('username', 'Username')}
               <TableCell>Permissions</TableCell>
               {sortCell('createdAt', 'Created')}
@@ -63,6 +83,8 @@ export default function UsersListCard({
                 key={u.username}
                 u={u}
                 self={u.username === currentUsername}
+                selected={selected.has(u.username)}
+                onToggleSelect={(checked) => onToggleOne(u.username, checked)}
                 onEdit={() => onEdit(u)}
                 onOpenApiKeys={() => onOpenApiKeys(u)}
                 onDelete={() => onDelete(u)}
@@ -70,7 +92,7 @@ export default function UsersListCard({
             ))}
             {users.length === 0 && (
               <TableRow>
-                <TableCell colSpan={4} align="center">
+                <TableCell colSpan={5} align="center">
                   No users found
                 </TableCell>
               </TableRow>
@@ -78,6 +100,5 @@ export default function UsersListCard({
           </TableBody>
         </Table>
       </TableContainer>
-    </Paper>
   );
 }

@@ -1,5 +1,5 @@
 import {
-  Paper,
+  Checkbox,
   Table,
   TableBody,
   TableCell,
@@ -7,7 +7,6 @@ import {
   TableHead,
   TableRow,
   TableSortLabel,
-  Typography,
 } from '@mui/material';
 import type { Group } from '../../api/types';
 import type { SortDirection } from '../../lib/sort';
@@ -17,7 +16,9 @@ import './GroupsListCard.scss';
 
 export default function GroupsListCard({
   groups,
-  totalCount,
+  selected,
+  onToggleOne,
+  onToggleAll,
   sortKey,
   sortDirection,
   onSort,
@@ -27,12 +28,18 @@ export default function GroupsListCard({
   groups: Group[];
   /** Groups before filtering, to tell "none yet" from "none match". */
   totalCount: number;
+  selected: Set<string>;
+  onToggleOne: (id: string, checked: boolean) => void;
+  onToggleAll: (checked: boolean) => void;
   sortKey: GroupSortKey;
   sortDirection: SortDirection;
   onSort: (key: GroupSortKey) => void;
   onEdit: (g: Group) => void;
   onDelete: (g: Group) => void;
 }) {
+  const allSelected = groups.length > 0 && groups.every((g) => selected.has(g.id));
+  const someSelected = groups.some((g) => selected.has(g.id));
+
   const sortCell = (key: GroupSortKey, label: string) => (
     <TableCell sortDirection={sortKey === key ? sortDirection : false}>
       <TableSortLabel
@@ -46,11 +53,19 @@ export default function GroupsListCard({
   );
 
   return (
-    <Paper className="groups-list-card">
       <TableContainer>
-        <Table size="small">
+        <Table stickyHeader size="small">
           <TableHead>
             <TableRow>
+              <TableCell padding="checkbox">
+                <Checkbox
+                  checked={allSelected}
+                  indeterminate={someSelected && !allSelected}
+                  disabled={groups.length === 0}
+                  onChange={(e) => onToggleAll(e.target.checked)}
+                  slotProps={{ input: { 'aria-label': 'Select all groups' } }}
+                />
+              </TableCell>
               {sortCell('name', 'Name')}
               <TableCell>Permissions</TableCell>
               <TableCell>LDAP group DN</TableCell>
@@ -61,20 +76,17 @@ export default function GroupsListCard({
           </TableHead>
           <TableBody>
             {groups.map((g) => (
-              <GroupRow key={g.id} g={g} onEdit={() => onEdit(g)} onDelete={() => onDelete(g)} />
+              <GroupRow
+                key={g.id}
+                g={g}
+                selected={selected.has(g.id)}
+                onToggleSelect={(checked) => onToggleOne(g.id, checked)}
+                onEdit={() => onEdit(g)}
+                onDelete={() => onDelete(g)}
+              />
             ))}
           </TableBody>
         </Table>
       </TableContainer>
-      {groups.length === 0 && (
-        <Typography variant="body2" color="text.secondary" className="groups-list-card__empty">
-          {totalCount === 0 ? 'No groups yet.' : 'No groups match your search.'}
-        </Typography>
-      )}
-      <Typography variant="body2" color="text.secondary" className="groups-list-card__note">
-        Every member of a group inherits its permission flags (OR'd with their own) and any per-map
-        grants made to the group under a map's "Permissions" — see "Group permissions" there.
-      </Typography>
-    </Paper>
   );
 }

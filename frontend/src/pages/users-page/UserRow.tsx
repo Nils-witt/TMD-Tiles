@@ -1,4 +1,4 @@
-import { Button, Stack, TableCell, TableRow } from '@mui/material';
+import { Button, Checkbox, Stack, TableCell, TableRow } from '@mui/material';
 import type { User } from '../../api/types';
 import PermissionChips from '../../components/PermissionChips';
 import { fmtDate } from '../../lib/format';
@@ -7,18 +7,31 @@ import './UserRow.scss';
 export default function UserRow({
   u,
   self,
+  selected,
+  onToggleSelect,
   onEdit,
   onOpenApiKeys,
   onDelete,
 }: {
   u: User;
   self: boolean;
+  selected: boolean;
+  onToggleSelect: (checked: boolean) => void;
   onEdit: () => void;
   onOpenApiKeys: () => void;
   onDelete: () => void;
 }) {
   return (
-    <TableRow hover>
+    <TableRow hover selected={selected}>
+      <TableCell padding="checkbox">
+        <Checkbox
+          checked={selected}
+          disabled={self}
+          title={self ? "You can't delete your own account" : undefined}
+          onChange={(e) => onToggleSelect(e.target.checked)}
+          slotProps={{ input: { 'aria-label': `Select ${u.username}` } }}
+        />
+      </TableCell>
       <TableCell>
         {u.username}
         {self ? ' (you)' : ''}

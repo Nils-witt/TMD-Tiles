@@ -1,4 +1,4 @@
-import { Button, Stack, TableCell, TableRow, Typography } from '@mui/material';
+import { Button, Checkbox, Stack, TableCell, TableRow, Typography } from '@mui/material';
 import type { Group } from '../../api/types';
 import PermissionChips from '../../components/PermissionChips';
 import { fmtDate } from '../../lib/format';
@@ -18,15 +18,26 @@ function LinkCell({ value }: { value?: string }) {
 
 export default function GroupRow({
   g,
+  selected,
+  onToggleSelect,
   onEdit,
   onDelete,
 }: {
   g: Group;
+  selected: boolean;
+  onToggleSelect: (checked: boolean) => void;
   onEdit: () => void;
   onDelete: () => void;
 }) {
   return (
-    <TableRow hover>
+    <TableRow hover selected={selected}>
+      <TableCell padding="checkbox">
+        <Checkbox
+          checked={selected}
+          onChange={(e) => onToggleSelect(e.target.checked)}
+          slotProps={{ input: { 'aria-label': `Select ${g.name}` } }}
+        />
+      </TableCell>
       <TableCell>{g.name}</TableCell>
       <TableCell>
         <PermissionChips perms={g} />

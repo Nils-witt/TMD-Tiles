@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Box, Button, TextField } from '@mui/material';
+import DeleteIcon from '@mui/icons-material/Delete';
 import GroupAddIcon from '@mui/icons-material/GroupAdd';
 import type { Group } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
@@ -25,6 +26,7 @@ export default function GroupsPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingGroup, setEditingGroup] = useState<Group | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const visibleGroups = useMemo(
     () => sortGroups(filterGroups(groups, search), sortKey, sortDirection),
@@ -73,8 +75,47 @@ export default function GroupsPage() {
     }
   };
 
+  const toggleOne = (id: string, checked: boolean) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
+  const toggleAll = (checked: boolean) => {
+    setSelected(checked ? new Set(visibleGroups.map((g) => g.id)) : new Set());
+  };
+
+  const onBulkDelete = async () => {
+    const ids = [...selected];
+    if (ids.length === 0) return;
+    const ok = await confirm({
+      title: 'Delete groups',
+      message: `Delete ${ids.length} selected group${ids.length === 1 ? '' : 's'}?`,
+      confirmLabel: 'Delete',
+      destructive: true,
+    });
+    if (!ok) return;
+    setError(null);
+    const failed: string[] = [];
+    for (const id of ids) {
+      try {
+        await api.deleteGroup(id);
+      } catch {
+        failed.push(id);
+      }
+    }
+    setSelected(new Set());
+    await reloadGroups();
+    if (failed.length > 0) {
+      setError(`Failed to delete ${failed.length} group${failed.length === 1 ? '' : 's'}`);
+    }
+  };
+
   return (
-    <Box>
+    <Box sx={{ overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 2, flexGrow:1 }}>
       <div className="users-toolbar">
         <TextField
           label="Search groups"
@@ -82,14 +123,29 @@ export default function GroupsPage() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <Button variant="contained" startIcon={<GroupAddIcon />} onClick={() => openDialog(null)}>
-          New group
-        </Button>
+        <Box sx={{ display: 'flex', gap: 2 }}>
+          {selected.size > 0 && (
+            <Button
+              variant="outlined"
+              color="error"
+              startIcon={<DeleteIcon />}
+              onClick={() => void onBulkDelete()}
+            >
+              Delete {selected.size} selected
+            </Button>
+          )}
+          <Button variant="contained" startIcon={<GroupAddIcon />} onClick={() => openDialog(null)}>
+            New group
+          </Button>
+        </Box>
       </div>
       <ErrorBanner message={error} />
       <GroupsListCard
         groups={visibleGroups}
         totalCount={groups.length}
+        selected={selected}
+        onToggleOne={toggleOne}
+        onToggleAll={toggleAll}
         sortKey={sortKey}
         sortDirection={sortDirection}
         onSort={onSort}

@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  Box,
   Button,
   MenuItem,
   Paper,
@@ -120,7 +119,7 @@ export default function MapsListPage() {
   };
 
   return (
-    <Box>
+    <>
       <Paper className="maps-list-page">
         <Stack direction="row" className="maps-list-page__header">
           <Typography variant="h6" component="h2">
@@ -174,8 +173,8 @@ export default function MapsListPage() {
           </TextField>
           {hasActiveFilters && <Button onClick={clearFilters}>Clear</Button>}
         </Stack>
-        <TableContainer>
-          <Table size="small">
+        <TableContainer className="maps-list-page__table">
+          <Table stickyHeader size="small">
             <TableHead>
               <TableRow>
                 {COLUMNS.map(({ key, label }) => (
@@ -211,6 +210,6 @@ export default function MapsListPage() {
         onClose={() => setCreateOpen(false)}
         onSaved={reloadMaps}
       />
-    </Box>
+    </>
   );
 }

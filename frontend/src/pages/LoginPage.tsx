@@ -22,7 +22,6 @@ import { ROUTES } from '../routes';
 export default function LoginPage() {
   const auth = useAuth();
   const authMethods = useAuthMethods();
-  useInstanceName();
   const routerLocation = useLocation();
   const from = (routerLocation.state as { from?: string } | null)?.from ?? null;
 

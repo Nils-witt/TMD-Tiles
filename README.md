@@ -349,6 +349,44 @@ curl -X DELETE localhost:8085/users/alice -H "Authorization: Bearer <token>"
 `PUT` always replaces every permission flag (they're not optional/partial); `password` is the one optional field,
 left unchanged when omitted or empty.
 
+### Realtime events (WebSocket)
+
+`GET /ws` upgrades to a WebSocket over which the server pushes a notice whenever an entity changes, so a client
+(the built-in UI uses it) can refresh instead of polling. The socket is send-only: a client that sends data is
+disconnected.
+
+A browser can't set an `Authorization` header on a WebSocket, so pass the token as `?token=` (any login or API-key
+token works). The token is checked once, when the connection opens; reconnect after renewing the session.
+Connections must be same-origin (the request's `Origin` must match its `Host`; clients that send no `Origin`, such
+as `websocat`, are fine).
+
+```sh
+websocat "ws://localhost:8085/ws?token=<token>"
+```
+
+Each message is a JSON object carrying identifiers only, never the entity itself. Fetch the data through the normal
+endpoint, which applies the usual permission checks:
+
+```json
+{"type":"change","entity":"geo_object","action":"update","id":"<uuid>","mapId":"<uuid>","version":"3"}
+{"type":"resync"}
+```
+
+- `entity` is one of `map`, `map_version`, `map_version_layer`, `map_alias`, `map_owner`, `map_permission`,
+  `group_map_permission`, `geo_object`, `user`, `group`, `api_key`, `api_key_scope`, `sync_remote`, `audit_log`;
+  `action` is `create`, `update`, `delete`, `grant`, `revoke`, `upload`, `copy`, `trigger`, or `sync` (a change
+  mirrored in by a [sync](#synced-maps) worker; sent once per changed map/version, not per object). `mapId` and
+  `version` are present where they apply.
+- `{"type":"resync"}` means the client fell behind and notices were dropped; refetch everything you show. Do the
+  same after every reconnect, since notices sent while disconnected are not replayed.
+- Notices are filtered per connection: map-related ones reach only users who can view that map (owner, visible to
+  all, or a global/per-map grant; API keys also need the map in their scope), and the user who is the target of a
+  permission grant or revoke (or, for a group grant, its members) also hears of it. `user`, `group`, `api_key`,
+  `api_key_scope`, `sync_remote` and `audit_log` notices go to admins only. One exception: a `map` `delete` notice
+  goes to every connected user (it carries only the deleted map's id), since the map can no longer be checked.
+- A map that is switched to private is not pushed to users who just lost access to it; their next fetch returns 403.
+- Behind a reverse proxy, forward the `Upgrade` and `Connection` headers and allow long-lived connections.
+
 ## OpenID Connect login
 
 Set all four of `-oidc-issuer-url`/`OIDC_ISSUER_URL`, `-oidc-client-id`/`OIDC_CLIENT_ID`,

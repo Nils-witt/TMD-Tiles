@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"nilswitt.dev/tileserve-go/internal/auth"
+	"nilswitt.dev/tileserve-go/internal/events"
 	"nilswitt.dev/tileserve-go/internal/httputil"
 	"nilswitt.dev/tileserve-go/internal/store"
 )
@@ -16,6 +17,10 @@ import (
 // failure here is logged (mirroring package sync's LogStore precedent, where
 // observability is additive, not load-bearing) rather than turned into an
 // error response for an action that has already taken effect.
+//
+// Because every successful mutation passes through here, it is also where
+// the change is published to WebSocket subscribers (see package events) —
+// whether or not the audit entry itself could be persisted.
 func RecordAudit(r *http.Request, st *store.Store, action, entityType, entityID, detail string) {
 	actor := auth.UsernameFromContext(r.Context())
 
@@ -25,7 +30,11 @@ func RecordAudit(r *http.Request, st *store.Store, action, entityType, entityID,
 		// embedded newline so it can't forge what looks like a second,
 		// unrelated log line.
 		log.Printf("record audit log (actor=%q action=%s entityType=%s entityId=%q): %v", actor, action, entityType, entityID, err)
+	} else {
+		st.PublishEvent(events.Event{Type: events.TypeChange, Entity: events.EntityAuditLog, Action: events.ActionCreate})
 	}
+
+	st.PublishEvent(eventFromAudit(action, entityType, entityID, detail))
 }
 
 // AuditLogsCollectionHandler serves GET /audit-logs: an admin-only listing

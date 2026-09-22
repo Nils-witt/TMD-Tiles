@@ -257,3 +257,16 @@ export interface AuditLogQuery {
   limit: number;
   offset: number;
 }
+
+/** One message pushed over the realtime WebSocket (GET /ws). A `change` names
+ * the entity that changed by identifiers only; the data itself is refetched
+ * through the normal endpoints. A `resync` means events may have been missed. */
+export interface RealtimeMessage {
+  type: 'change' | 'resync';
+  /** Audit-log entity type, e.g. `map`, `geo_object`, `user`. */
+  entity?: string;
+  action?: string;
+  id?: string;
+  mapId?: string;
+  version?: string;
+}

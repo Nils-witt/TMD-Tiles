@@ -31,4 +31,17 @@ export const queryKeys = {
   syncLog: (remoteId: string) => ['sync', 'remotes', remoteId, 'log'] as const,
 
   auditLogs: (filter: unknown) => ['audit-logs', filter] as const,
+
+  // Prefixes covering many keys at once, for invalidating a whole family (a
+  // realtime notice says "something about this map changed", not which query).
+  under: {
+    allMaps: ['maps'] as const,
+    map: (mapUuid: string) => ['maps', mapUuid] as const,
+    mapGeoObjects: (mapUuid: string) => ['maps', mapUuid, 'geo-objects'] as const,
+    mapLayers: (mapUuid: string) => ['maps', mapUuid, 'layers'] as const,
+    users: ['users'] as const,
+    groups: ['groups'] as const,
+    sync: ['sync'] as const,
+    auditLogs: ['audit-logs'] as const,
+  },
 };

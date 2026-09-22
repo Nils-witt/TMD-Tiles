@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/sync/errgroup"
 
+	"nilswitt.dev/tileserve-go/internal/events"
 	"nilswitt.dev/tileserve-go/internal/store"
 	"nilswitt.dev/tileserve-go/internal/tilearchive"
 )
@@ -238,6 +239,8 @@ func removeVanishedMaps(ctx context.Context, st *store.Store, dataRoot string, r
 			return err
 		}
 
+		st.PublishEvent(events.Event{Type: events.TypeChange, Entity: events.EntityMap, Action: events.ActionDelete, ID: id.String(), MapID: id.String()})
+
 		if err := os.RemoveAll(tilearchive.MapDir(dataRoot, id)); err != nil {
 			// The row is already gone; a leftover directory is only wasted disk.
 			logs.errf(remote.ID, "sync remote %s (%s): remove files of map %s: %v", remote.Name, remote.ID, id, err)
@@ -302,6 +305,12 @@ func syncRemoteOnce(ctx context.Context, st *store.Store, dataRoot string, clien
 // remote's current_version or an alias races ahead of what's been pulled,
 // that's picked up on a later tick rather than treated as an error now.
 func syncMap(ctx context.Context, st *store.Store, dataRoot string, client *Client, remote store.SyncRemote, rm store.MapRecord, actor string, logs *LogStore) error {
+	change := beginMapChange(ctx, st, rm.UUID)
+
+	// Deferred so a pass that fails part-way still announces what it did
+	// apply (e.g. versions pulled before a later alias error).
+	defer change.publish(ctx)
+
 	if _, err := st.UpsertSyncedMap(ctx, rm.UUID, rm.Name, rm.Description, rm.VisibleToAll, rm.AnonymousAllowed, remote.ID, actor); err != nil {
 		logs.errf(remote.ID, "sync map %s (%s): upsert local map: %v", rm.Name, rm.UUID, err)
 		return fmt.Errorf("upsert local map: %w", err)
@@ -331,6 +340,8 @@ func syncMap(ctx context.Context, st *store.Store, dataRoot string, client *Clie
 
 			return err
 		}
+
+		change.pulled = true
 	}
 
 	if err := reconcileMapAliases(ctx, st, client, rm.UUID, actor, remote.ID, logs); err != nil {
@@ -401,6 +412,15 @@ func reconcileMapAliases(ctx context.Context, st *store.Store, client *Client, m
 		logs.logf(remoteID, "sync map %s: setting %d alias(es), deleting %d alias(es)", mapID, len(toSet), len(toDelete))
 	}
 
+	// Announce whatever was applied even if a later alias fails.
+	changed := false
+
+	defer func() {
+		if changed {
+			publishSynced(st, events.EntityMapAlias, mapID, "")
+		}
+	}()
+
 	for _, a := range toSet {
 		has, err := st.HasMapVersion(ctx, mapID, a.Version)
 		if err != nil {
@@ -416,6 +436,8 @@ func reconcileMapAliases(ctx context.Context, st *store.Store, client *Client, m
 			logs.errf(remoteID, "sync map %s: set alias %s: %v", mapID, a.Alias, err)
 			return fmt.Errorf("set alias %s: %w", a.Alias, err)
 		}
+
+		changed = true
 	}
 
 	for _, alias := range toDelete {
@@ -423,6 +445,8 @@ func reconcileMapAliases(ctx context.Context, st *store.Store, client *Client, m
 			logs.errf(remoteID, "sync map %s: delete alias %s: %v", mapID, alias, err)
 			return fmt.Errorf("delete alias %s: %w", alias, err)
 		}
+
+		changed = true
 	}
 
 	return nil
@@ -467,6 +491,12 @@ func syncGeoObjectsForVersion(ctx context.Context, st *store.Store, client *Clie
 	toUpsert, toDelete := reconcileGeoObjects(localObjs, remoteObjs)
 	if len(toUpsert) > 0 || len(toDelete) > 0 {
 		logs.logf(remoteID, "sync map %s: upserting %d geo object(s), deleting %d geo object(s) for version %s", mapID, len(toUpsert), len(toDelete), version)
+	}
+
+	// One notice per version, not per object, and even if a later object
+	// fails: a sync can touch thousands of objects.
+	if len(toUpsert) > 0 || len(toDelete) > 0 {
+		defer publishSynced(st, events.EntityGeoObject, mapID, version)
 	}
 
 	for _, g := range toUpsert {

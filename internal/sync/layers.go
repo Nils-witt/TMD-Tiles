@@ -7,6 +7,8 @@ import (
 	"net/http"
 
 	"github.com/google/uuid"
+
+	"nilswitt.dev/tileserve-go/internal/events"
 	"nilswitt.dev/tileserve-go/internal/store"
 )
 
@@ -61,6 +63,11 @@ func syncLayersForVersion(ctx context.Context, st *store.Store, client *Client, 
 	toUpsert, toDelete := reconcileLayers(localLayers, remoteLayers)
 	if len(toUpsert) > 0 || len(toDelete) > 0 {
 		logs.logf(remoteID, "sync map %s: upserting %d layer(s), deleting %d layer(s) for version %s", mapID, len(toUpsert), len(toDelete), version)
+	}
+
+	// One notice per version, not per layer, and even if a later layer fails.
+	if len(toUpsert) > 0 || len(toDelete) > 0 {
+		defer publishSynced(st, events.EntityMapVersionLayer, mapID, version)
 	}
 
 	for _, info := range toUpsert {

@@ -13,6 +13,8 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
+
+	"nilswitt.dev/tileserve-go/internal/events"
 )
 
 // ErrInvalidCredentials is returned when a login's username/password pair does not match.
@@ -55,6 +57,10 @@ type Store struct {
 	mapAliasCache       *ttlCache[mapAliasKey, string]
 	apiKeyCache         *ttlCache[uuid.UUID, apiKeySigningKey]
 	apiKeyScopeCache    *ttlCache[apiKeyScopeKey, apiKeyScopeEntry]
+
+	// publisher receives entity-change notices; nil (the default) discards
+	// them. Set once via SetPublisher before the Store is shared.
+	publisher events.Publisher
 }
 
 // NewStore opens a GORM connection to the postgres database at dsn and
@@ -100,6 +106,23 @@ func NewStore(ctx context.Context, dsn string) (*Store, error) {
 		apiKeyCache:         newTTLCache[uuid.UUID, apiKeySigningKey](cacheTTL),
 		apiKeyScopeCache:    newTTLCache[apiKeyScopeKey, apiKeyScopeEntry](cacheTTL),
 	}, nil
+}
+
+// SetPublisher makes s announce entity changes to p. It is not safe for
+// concurrent use with PublishEvent, so call it once, right after NewStore and
+// before handing s to any other goroutine.
+func (s *Store) SetPublisher(p events.Publisher) {
+	s.publisher = p
+}
+
+// PublishEvent announces an entity change to the configured publisher, or does
+// nothing if there is none. It never blocks and never fails: like the audit
+// log, notification is additive and must not turn an already-applied change
+// into an error.
+func (s *Store) PublishEvent(ev events.Event) {
+	if s.publisher != nil {
+		s.publisher.Publish(ev)
+	}
 }
 
 // Close releases the underlying database connection pool.

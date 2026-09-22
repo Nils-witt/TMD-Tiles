@@ -3,6 +3,10 @@ import { createContext } from 'react';
 export interface AuthState {
   username: string | null;
   isAuthenticated: boolean;
+  /** The current bearer token, or null with no session. Changes when the
+   * session is renewed, for consumers (the realtime connection) that must
+   * re-authenticate with the new one. */
+  token: string | null;
   /** Set when the session ended on its own (expired and could not be
    * renewed), so the login page can say why. Cleared by `logout` and
    * `clearSessionMessage`. */

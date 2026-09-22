@@ -20,6 +20,7 @@ import (
 	"nilswitt.dev/tileserve-go/internal/auth"
 	"nilswitt.dev/tileserve-go/internal/auth/ldap"
 	"nilswitt.dev/tileserve-go/internal/auth/oidc"
+	"nilswitt.dev/tileserve-go/internal/events"
 	"nilswitt.dev/tileserve-go/internal/serverkey"
 	"nilswitt.dev/tileserve-go/internal/store"
 	"nilswitt.dev/tileserve-go/internal/sync"
@@ -237,6 +238,12 @@ func run(config *ApplicationConfig) error {
 	}
 	defer st.Close()
 
+	// hub fans entity-change notices out to WebSocket clients. The store (for
+	// handler mutations, via auditlog.RecordAudit) and the sync manager both
+	// publish through st; it must be set before anything else uses st.
+	hub := events.NewHub()
+	st.SetPublisher(hub)
+
 	go func() {
 		if err := tilearchive.EnsureTileIndexes(config.DataRoot); err != nil {
 			log.Printf("backfill tile indexes: %v", err)
@@ -256,7 +263,7 @@ func run(config *ApplicationConfig) error {
 		return fmt.Errorf("build frontend handler: %w", err)
 	}
 
-	mux := registerRoutes(st, config, secret, ldapAuth, oidcAuth, syncManager, spaHandler)
+	mux := registerRoutes(st, config, secret, ldapAuth, oidcAuth, syncManager, hub, spaHandler)
 
 	addr := ":" + config.Port
 	srv := &http.Server{
@@ -271,6 +278,10 @@ func run(config *ApplicationConfig) error {
 	go func() {
 		<-ctx.Done()
 		syncManager.Stop()
+
+		// srv.Shutdown doesn't wait for hijacked (WebSocket) connections, so
+		// close them explicitly, telling each client the server is going away.
+		hub.Close()
 
 		_ = srv.Shutdown(context.Background())
 	}()
@@ -298,9 +309,17 @@ func registerLayerRoutes(mux *http.ServeMux, st *store.Store, guardAuth func(htt
 	mux.Handle("DELETE /maps/{id}/version/{version}/layers/{name}", guardAuth(webserver.MapLayerDeleteHandler(st)))
 }
 
+// registerServiceRoutes wires up the routes that aren't about a domain entity:
+// the API description and the WebSocket over which entity changes are pushed.
+// Split out of registerRoutes to keep that function's length in check.
+func registerServiceRoutes(mux *http.ServeMux, st *store.Store, hub *events.Hub, guardAuth func(http.Handler) http.Handler) {
+	mux.Handle("GET /openapi.yaml", webserver.OpenAPIHandler())
+	mux.Handle("GET /ws", guardAuth(webserver.WebSocketHandler(st, hub)))
+}
+
 // registerRoutes builds the mux and wires up the full route table. See the
 // mux.Handle calls below for the route table itself.
-func registerRoutes(st *store.Store, config *ApplicationConfig, secret []byte, ldapAuth *ldap.Authenticator, oidcAuth *oidc.Authenticator, syncManager *sync.Manager, spaHandler http.Handler) *http.ServeMux {
+func registerRoutes(st *store.Store, config *ApplicationConfig, secret []byte, ldapAuth *ldap.Authenticator, oidcAuth *oidc.Authenticator, syncManager *sync.Manager, hub *events.Hub, spaHandler http.Handler) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -351,7 +370,8 @@ func registerRoutes(st *store.Store, config *ApplicationConfig, secret []byte, l
 	// and neither dominates the other.
 	mux.Handle("/", spaHandler)
 
-	mux.Handle("GET /openapi.yaml", webserver.OpenAPIHandler())
+	registerServiceRoutes(mux, st, hub, guardAuth)
+
 	mux.Handle("GET /maps", guardAuth(webserver.MapsListHandler(st)))
 	mux.Handle("POST /maps", guardAuth(webserver.MapCreateHandler(st)))
 

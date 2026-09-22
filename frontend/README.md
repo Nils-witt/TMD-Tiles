@@ -48,6 +48,10 @@ See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rule
   `src/api/queryKeys.ts`. Hooks return `{ data, error, reload }`-style values; call the returned
   `reloadX()` after a mutation. The cache is cleared when the session ends, so it never outlives
   the user it belongs to. Data behind a dialog that is edited from what it shows uses `fresh: true`.
+- **Staying current:** while signed in, `RealtimeProvider` (`src/contexts/`) listens to the server's
+  WebSocket (`GET /ws`) and invalidates the affected query keys when someone else changes something
+  (`src/api/realtimeInvalidation.ts` maps each notice to keys). A new query needs no wiring beyond having
+  its key under a prefix that mapping already covers; add a case there for a new entity type.
 - **Talking to the server:** only through `ApiClient` (`src/api/ApiClient.ts`); it handles the
   session (silent refresh on 401) so components don't.
 - **Styling:** SCSS next to the component, using MUI's CSS variables (`var(--mui-palette-*)`).

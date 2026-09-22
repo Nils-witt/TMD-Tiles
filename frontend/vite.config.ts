@@ -22,6 +22,11 @@ const proxiedPaths = [
 
 const targetConfig = { target: backendTarget, changeOrigin: true };
 
+// The realtime WebSocket. Unlike the paths above it must keep the browser's
+// Host header (changeOrigin: false): the server only accepts a WebSocket whose
+// Origin matches its Host, and the dev page's Origin is this dev server.
+const websocketConfig = { target: backendTarget, ws: true, changeOrigin: false };
+
 export default defineConfig({
   plugins: [react()],
   build: {
@@ -48,6 +53,9 @@ export default defineConfig({
     },
   },
   server: {
-    proxy: Object.fromEntries(proxiedPaths.map((path) => [path, targetConfig])),
+    proxy: {
+      ...Object.fromEntries(proxiedPaths.map((path) => [path, targetConfig])),
+      '/ws': websocketConfig,
+    },
   },
 });

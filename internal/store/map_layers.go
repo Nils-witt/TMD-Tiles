@@ -70,11 +70,19 @@ type MapLayerRecord struct {
 // MaxLayerNameRunes characters without surrounding whitespace, control
 // characters or "/" (names are also URL path segments), and not "." or "..".
 func ValidLayerName(name string) bool {
+	return validEntityName(name, MaxLayerNameRunes)
+}
+
+// validEntityName is the shared rule behind ValidLayerName and
+// ValidGeoObjectGroupName (see geo_object_groups.go): 1 to maxRunes
+// characters without surrounding whitespace, control characters or "/"
+// (both names are also used as URL path segments), and not "." or "..".
+func validEntityName(name string, maxRunes int) bool {
 	if name == "" || name == "." || name == ".." || name != strings.TrimSpace(name) {
 		return false
 	}
 
-	if utf8.RuneCountInString(name) > MaxLayerNameRunes || !utf8.ValidString(name) {
+	if utf8.RuneCountInString(name) > maxRunes || !utf8.ValidString(name) {
 		return false
 	}
 

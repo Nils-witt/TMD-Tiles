@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from 'react';
-import { Button, Stack, TextField } from '@mui/material';
+import { Autocomplete, Button, Stack, TextField } from '@mui/material';
 import type { GeoObject } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
@@ -25,7 +25,7 @@ function GeoObjectForm({
   onClose: () => void;
   onSubmit: (payload: Partial<GeoObject>) => Promise<void>;
 }) {
-  const { map, selectedVersion: mapVersion } = useMap();
+  const { map, selectedVersion: mapVersion, geoObjectGroups } = useMap();
   const isEdit = !!geoObject.uuid;
 
   const [name, setName] = useState(geoObject.name ?? '');
@@ -41,6 +41,7 @@ function GeoObjectForm({
   const [postcode, setPostcode] = useState(geoObject.postcode ?? '');
   const [city, setCity] = useState(geoObject.city ?? '');
   const [cityDistrict, setCityDistrict] = useState(geoObject.cityDistrict ?? '');
+  const [groups, setGroups] = useState<string[]>(geoObject.groups ?? []);
 
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -78,6 +79,7 @@ function GeoObjectForm({
         postcode,
         city,
         cityDistrict,
+        groups,
       });
       onClose();
     } catch (err) {
@@ -166,6 +168,20 @@ function GeoObjectForm({
           size="small"
           value={cityDistrict}
           onChange={(e) => setCityDistrict(e.target.value)}
+        />
+        <Autocomplete
+          multiple
+          size="small"
+          options={geoObjectGroups.map((g) => g.name)}
+          value={groups}
+          onChange={(_, value) => setGroups(value)}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              label="Groups"
+              placeholder={geoObjectGroups.length === 0 ? 'No groups yet' : 'Add group'}
+            />
+          )}
         />
         <Stack direction="row" spacing={1} className="geo-object-dialog__actions">
           <Button onClick={onClose} disabled={submitting}>

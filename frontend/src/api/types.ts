@@ -124,6 +124,19 @@ export interface GeoObject {
   cityDistrict?: string;
   createdAt?: string;
   updatedAt?: string;
+  /** Names of the geo object groups (see GeoObjectGroup) this object belongs to. */
+  groups?: string[];
+}
+
+/** A named group geo objects of a map version may belong to (many groups per object). */
+export interface GeoObjectGroup {
+  name: string;
+  /** The `#rrggbb` color geo objects of this group are drawn in, or null when none was picked. */
+  color: string | null;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+  updatedBy: string;
 }
 
 export interface ApiKey {

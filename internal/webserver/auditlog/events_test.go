@@ -44,6 +44,10 @@ func TestEventFromAudit(t *testing.T) {
 			want: events.Event{Entity: "map_version_layer", Action: actionDelete, ID: "roads", MapID: mapID, Version: "7"},
 		},
 		{
+			name: "geo object group", action: actionDelete, entityType: "geo_object_group", entityID: mapID + ":7:residential",
+			want: events.Event{Entity: "geo_object_group", Action: actionDelete, ID: "residential", MapID: mapID, Version: "7"},
+		},
+		{
 			name: "map alias", action: actionUpdate, entityType: "map_alias", entityID: mapID + ":stable", detail: "version=7",
 			want: events.Event{Entity: "map_alias", Action: actionUpdate, ID: "stable", MapID: mapID},
 		},

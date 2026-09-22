@@ -23,9 +23,10 @@ type MapCopy struct {
 	NewID uuid.UUID
 	// Name is the copy's name.
 	Name string
-	// Versions are the versions to copy, with their geo objects, layers and
-	// the aliases pointing at them. It is the caller's job to pass only
-	// versions the acting user may see.
+	// Versions are the versions to copy, with their geo object groups, geo
+	// objects (and their group membership), layers and the aliases pointing
+	// at them. It is the caller's job to pass only versions the acting user
+	// may see.
 	Versions []string
 	// Permissions copies the source's per-user and per-group grants too.
 	Permissions bool
@@ -116,9 +117,11 @@ type copyStep struct {
 }
 
 // copyMapContents copies m's versions and everything attached to them (geo
-// objects, layers, aliases) and, if asked, the source's grants, into the
-// already-inserted copy m.NewID. The version rows go first: everything else
-// references them.
+// object groups, geo objects and their group membership, layers, aliases)
+// and, if asked, the source's grants, into the already-inserted copy
+// m.NewID. The version rows go first: everything else references them. Geo
+// object groups go before geo objects: their membership join rows FK-
+// reference the groups by name (see copyGeoObjectsAndGroupMembers).
 func copyMapContents(tx *gorm.DB, m MapCopy) error {
 	res := tx.Exec(`
 		INSERT INTO map_versions (map_uuid, version, created_at, created_by)
@@ -133,14 +136,19 @@ func copyMapContents(tx *gorm.DB, m MapCopy) error {
 		return ErrMapCopyStale
 	}
 
+	if err := tx.Exec(`
+		INSERT INTO geo_object_groups (map_uuid, version, name, color, created_at, updated_at, created_by, updated_by)
+		SELECT ?, version, name, color, created_at, updated_at, created_by, updated_by
+		FROM geo_object_groups WHERE map_uuid = ? AND version IN ?
+	`, m.NewID, m.SourceID, m.Versions).Error; err != nil {
+		return fmt.Errorf("copy map geo object groups: %w", err)
+	}
+
+	if err := copyGeoObjectsAndGroupMembers(tx, m); err != nil {
+		return err
+	}
+
 	steps := []copyStep{
-		{
-			"geo objects", `
-			INSERT INTO geo_objects (uuid, map_uuid, version, name, external_id, latitude, longitude, street, housenumber, postcode, city, city_district, created_at, updated_at, created_by, updated_by)
-			SELECT gen_random_uuid(), ?, version, name, external_id, latitude, longitude, street, housenumber, postcode, city, city_district, created_at, updated_at, created_by, updated_by
-			FROM geo_objects WHERE map_uuid = ? AND version IN ?`,
-			[]any{m.NewID, m.SourceID, m.Versions},
-		},
 		{
 			"layers", `
 			INSERT INTO map_version_layers (map_uuid, version, name, data, color, created_at, updated_at, created_by, updated_by)
@@ -180,6 +188,43 @@ func copyMapContents(tx *gorm.DB, m MapCopy) error {
 		if err := tx.Exec(step.sql, step.args...).Error; err != nil {
 			return fmt.Errorf("copy map %s: %w", step.what, err)
 		}
+	}
+
+	return nil
+}
+
+// copyGeoObjectsAndGroupMembers copies m's geo objects (assigning each a
+// fresh UUID, as CopyMap documents) together with their geo object group
+// membership, which is keyed by that UUID and must therefore be rewritten to
+// match. A CTE remembers each source row's old and new UUID side by side, so
+// one statement can both insert the copied objects and, joining
+// geo_object_group_members back against the old UUID, their membership under
+// the new one. src is referenced twice (by the geo_objects insert and by the
+// final membership insert) but, per Postgres's WITH semantics, is evaluated
+// only once, so both see the same old-to-new mapping; ins (the geo_objects
+// insert) isn't referenced again but, being a data-modifying CTE, still runs
+// to completion regardless.
+func copyGeoObjectsAndGroupMembers(tx *gorm.DB, m MapCopy) error {
+	err := tx.Exec(`
+		WITH src AS (
+			SELECT
+				uuid AS old_uuid, gen_random_uuid() AS new_uuid,
+				version, name, external_id, latitude, longitude, street, housenumber,
+				postcode, city, city_district, created_at, updated_at, created_by, updated_by
+			FROM geo_objects WHERE map_uuid = ? AND version IN ?
+		),
+		ins AS (
+			INSERT INTO geo_objects (uuid, map_uuid, version, name, external_id, latitude, longitude, street, housenumber, postcode, city, city_district, created_at, updated_at, created_by, updated_by)
+			SELECT new_uuid, ?, version, name, external_id, latitude, longitude, street, housenumber, postcode, city, city_district, created_at, updated_at, created_by, updated_by
+			FROM src
+		)
+		INSERT INTO geo_object_group_members (geo_object_uuid, map_uuid, version, group_name)
+		SELECT src.new_uuid, ?, src.version, gm.group_name
+		FROM src
+		JOIN geo_object_group_members gm ON gm.geo_object_uuid = src.old_uuid
+	`, m.SourceID, m.Versions, m.NewID, m.NewID).Error
+	if err != nil {
+		return fmt.Errorf("copy map geo objects: %w", err)
 	}
 
 	return nil

@@ -15,6 +15,8 @@ export const queryKeys = {
   mapLayers: (mapUuid: string, version: string) => ['maps', mapUuid, 'layers', version] as const,
   mapLayer: (mapUuid: string, version: string, name: string) =>
     ['maps', mapUuid, 'layers', version, name] as const,
+  geoObjectGroups: (mapUuid: string, version: string) =>
+    ['maps', mapUuid, 'geo-object-groups', version] as const,
   mapAliases: (mapUuid: string) => ['maps', mapUuid, 'aliases'] as const,
   mapPermissions: (mapUuid: string) => ['maps', mapUuid, 'permissions'] as const,
   mapGroupPermissions: (mapUuid: string) => ['maps', mapUuid, 'group-permissions'] as const,
@@ -39,6 +41,7 @@ export const queryKeys = {
     map: (mapUuid: string) => ['maps', mapUuid] as const,
     mapGeoObjects: (mapUuid: string) => ['maps', mapUuid, 'geo-objects'] as const,
     mapLayers: (mapUuid: string) => ['maps', mapUuid, 'layers'] as const,
+    mapGeoObjectGroups: (mapUuid: string) => ['maps', mapUuid, 'geo-object-groups'] as const,
     users: ['users'] as const,
     groups: ['groups'] as const,
     sync: ['sync'] as const,

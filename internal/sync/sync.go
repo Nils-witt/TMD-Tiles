@@ -351,11 +351,7 @@ func syncMap(ctx context.Context, st *store.Store, dataRoot string, client *Clie
 		return err
 	}
 
-	if err := syncMapGeoObjects(ctx, st, client, remote, rm, remoteVersions, logs); err != nil {
-		return err
-	}
-
-	if err := syncMapLayers(ctx, st, client, remote, rm, remoteVersions, logs); err != nil {
+	if err := syncMapGeoData(ctx, st, client, remote, rm, remoteVersions, logs); err != nil {
 		return err
 	}
 
@@ -371,6 +367,25 @@ func syncMap(ctx context.Context, st *store.Store, dataRoot string, client *Clie
 	}
 
 	return nil
+}
+
+// syncMapGeoData syncs the three kinds of per-version data attached to rm's
+// geometry: geo object groups, the geo objects themselves, and GeoJSON
+// layers. Split out of syncMap purely to keep that function's cyclomatic
+// complexity within gocyclo's limit. Groups sync before objects: a geo
+// object's synced membership references its map version's groups by name,
+// so they must already exist locally by the time syncMapGeoObjects runs
+// (see syncMapGeoObjectGroups).
+func syncMapGeoData(ctx context.Context, st *store.Store, client *Client, remote store.SyncRemote, rm store.MapRecord, remoteVersions []store.MapVersionRecord, logs *LogStore) error {
+	if err := syncMapGeoObjectGroups(ctx, st, client, remote, rm, remoteVersions, logs); err != nil {
+		return err
+	}
+
+	if err := syncMapGeoObjects(ctx, st, client, remote, rm, remoteVersions, logs); err != nil {
+		return err
+	}
+
+	return syncMapLayers(ctx, st, client, remote, rm, remoteVersions, logs)
 }
 
 // localVersionSet reports, for each of remoteVersions, whether it's already

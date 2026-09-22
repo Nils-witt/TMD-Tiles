@@ -17,6 +17,7 @@ const (
 	EntityMap                = "map"
 	EntityMapVersion         = "map_version"
 	EntityMapVersionLayer    = "map_version_layer"
+	EntityGeoObjectGroup     = "geo_object_group"
 	EntityMapAlias           = "map_alias"
 	EntityMapOwner           = "map_owner"
 	EntityMapPermission      = "map_permission"

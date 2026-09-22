@@ -17,6 +17,10 @@ tags:
     description: CRUD and version uploads for maps
   - name: geo-objects
     description: CRUD for geo objects (addresses/points of interest) tied to a map version
+  - name: geo-object-groups
+    description: >-
+      Named groups tied to a map version that its geo objects may belong to
+      (many groups per object), for organizing and color-coding them
   - name: layers
     description: Named GeoJSON layers tied to a map version, drawn over its tiles
   - name: users
@@ -1939,6 +1943,204 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
 
+  /maps/{id}/version/{version}/geo-object-groups:
+    parameters:
+      - $ref: "#/components/parameters/MapId"
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: string
+        description: >-
+          A real (numeric) version identifier, the literal keyword
+          "current" (resolves to the map's currentVersion), or a
+          user-defined alias created via `PUT /maps/{id}/aliases/{alias}`.
+    get:
+      tags: [geo-object-groups]
+      summary: List a map version's geo object groups
+      description: >-
+        Requires view access to this map (see `GET /maps`). Returns the
+        groups' metadata ordered by name.
+      responses:
+        "200":
+          description: The version's geo object groups (empty if it has none)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/GeoObjectGroup"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /maps/{id}/version/{version}/geo-object-groups/{name}:
+    parameters:
+      - $ref: "#/components/parameters/MapId"
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: string
+        description: >-
+          A real (numeric) version identifier, the literal keyword
+          "current" (resolves to the map's currentVersion), or a
+          user-defined alias created via `PUT /maps/{id}/aliases/{alias}`.
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 64
+        description: >-
+          The group's name (URL-encoded). 1 to 64 characters, without
+          leading or trailing whitespace, control characters or `/`, and not
+          `.` or `..`. A group's name is its identity: there is no rename,
+          only delete and recreate under a new name, same as a layer's.
+    put:
+      tags: [geo-object-groups]
+      summary: Create or update a geo object group
+      description: >-
+        Creates the group, or updates its color if it already exists. The
+        optional `color` query parameter sets the color geo objects of this
+        group are drawn in; without it an existing group keeps its color and
+        a new one has none. Requires the acting user's global
+        `can_edit_geo_objects` or a per-map `can_edit_geo_objects` grant —
+        the same permission that gates the geo objects the group organizes,
+        separate from the map's own `can_edit`. Groups of a map mirrored
+        from a sync remote are read-only (409), because the next sync would
+        overwrite them.
+      parameters:
+        - name: color
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/LayerColor"
+      responses:
+        "200":
+          description: Group saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GeoObjectGroup"
+        "400":
+          description: Invalid group name or color
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The map is mirrored from a sync remote
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+    delete:
+      tags: [geo-object-groups]
+      summary: Delete a geo object group
+      description: >-
+        Its geo objects are not deleted, only ungrouped. Requires the acting
+        user's global `can_delete_geo_objects` or a per-map
+        `can_delete_geo_objects` grant. Same 409 for synced maps as `PUT`.
+      responses:
+        "204":
+          description: Group deleted
+        "400":
+          description: Invalid group name
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The map is mirrored from a sync remote
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+  /maps/{id}/version/{version}/geo-object-groups/{name}/color:
+    parameters:
+      - $ref: "#/components/parameters/MapId"
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: string
+        description: >-
+          A real (numeric) version identifier, the literal keyword
+          "current" (resolves to the map's currentVersion), or a
+          user-defined alias created via `PUT /maps/{id}/aliases/{alias}`.
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 64
+        description: The group's name (URL-encoded), as in `/geo-object-groups/{name}`.
+    put:
+      tags: [geo-object-groups]
+      summary: Set a geo object group's color
+      description: >-
+        Changes the color geo objects of an existing group are drawn in.
+        Counts as an update of the group, so a sync notices it. Same
+        permission rule, and the same 409 for synced maps, as
+        `PUT /maps/{id}/version/{version}/geo-object-groups/{name}`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [color]
+              properties:
+                color:
+                  type: string
+                  nullable: true
+                  pattern: "^#[0-9a-fA-F]{6}$"
+                  description: The new color as `#rrggbb`, or null to remove it.
+      responses:
+        "200":
+          description: Color saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GeoObjectGroup"
+        "400":
+          description: Invalid group name, or the body has no valid color
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The map is mirrored from a sync remote
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
   /maps/{id}/version/{version}/layers:
     parameters:
       - $ref: "#/components/parameters/MapId"
@@ -2523,6 +2725,16 @@ components:
           type: string
         cityDistrict:
           type: string
+        groups:
+          type: array
+          items:
+            type: string
+          description: >-
+            Names of the geo object groups (see
+            `/maps/{id}/version/{version}/geo-object-groups`) this object
+            should belong to; omitted or empty means none. This fully
+            replaces the object's current group membership. Naming a group
+            that doesn't exist on this version is rejected with 400.
 
     GeoObject:
       type: object
@@ -2563,6 +2775,35 @@ components:
           format: date-time
         createdBy:
           type: string
+        updatedBy:
+          type: string
+        groups:
+          type: array
+          items:
+            type: string
+          description: Names of the geo object groups this object currently belongs to, sorted.
+
+    GeoObjectGroup:
+      type: object
+      description: A named group geo objects of a map version may belong to.
+      properties:
+        name:
+          type: string
+        color:
+          type: string
+          nullable: true
+          pattern: "^#[0-9a-f]{6}$"
+          description: >-
+            The color geo objects of this group are drawn in as `#rrggbb`,
+            or null when none was set and the client picks one.
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
         updatedBy:
           type: string
 

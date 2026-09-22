@@ -38,15 +38,26 @@ type GeoObjectRecord struct {
 	UpdatedAt    time.Time `json:"updatedAt" gorm:"column:updated_at;not null;default:now()"`
 	CreatedBy    string    `json:"createdBy" gorm:"column:created_by;not null"`
 	UpdatedBy    string    `json:"updatedBy" gorm:"column:updated_by;not null"`
+	// Groups are the names of the geo_object_groups (of the same map
+	// version) this object currently belongs to, sorted. It has no column of
+	// its own (gorm:"-"): it's populated from geo_object_group_members by
+	// ListGeoObjects/GetGeoObject, and written back to it by
+	// CreateGeoObject/UpdateGeoObject/UpsertSyncedGeoObject via
+	// replaceGeoObjectGroups.
+	Groups []string `json:"groups" gorm:"-"`
 }
 
 // TableName implements the gorm.Tabler interface.
 func (GeoObjectRecord) TableName() string { return "geo_objects" }
 
 // CreateGeoObject inserts a new geo object row with a fresh UUID, tied to
-// mapID's version. It returns ErrGeoObjectInvalid if that map/version
-// combination doesn't exist in map_versions.
-func (s *Store) CreateGeoObject(ctx context.Context, mapID uuid.UUID, version, name, externalID string, latitude, longitude float64, street, houseNumber, postcode, city, cityDistrict, createdBy string) (GeoObjectRecord, error) {
+// mapID's version, and gives it exactly the group membership in groups
+// (unknown or blank/duplicate names are handled as documented on
+// replaceGeoObjectGroups). It returns ErrGeoObjectInvalid if that
+// map/version combination doesn't exist in map_versions, or
+// ErrGeoObjectGroupInvalid if groups names a group that doesn't exist on
+// that version.
+func (s *Store) CreateGeoObject(ctx context.Context, mapID uuid.UUID, version, name, externalID string, latitude, longitude float64, street, houseNumber, postcode, city, cityDistrict, createdBy string, groups []string) (GeoObjectRecord, error) {
 	g := GeoObjectRecord{
 		UUID:         uuid.New(),
 		MapUUID:      mapID,
@@ -64,13 +75,26 @@ func (s *Store) CreateGeoObject(ctx context.Context, mapID uuid.UUID, version, n
 		UpdatedBy:    createdBy,
 	}
 
-	if err := s.db.WithContext(ctx).Create(&g).Error; err != nil {
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&g).Error; err != nil {
+			return err
+		}
+
+		return replaceGeoObjectGroups(tx, mapID, version, g.UUID, groups)
+	})
+	if err != nil {
+		if errors.Is(err, ErrGeoObjectGroupInvalid) {
+			return GeoObjectRecord{}, ErrGeoObjectGroupInvalid
+		}
+
 		if isPgErrCode(err, "23503") {
 			return GeoObjectRecord{}, ErrGeoObjectInvalid
 		}
 
 		return GeoObjectRecord{}, fmt.Errorf("create geo object: %w", err)
 	}
+
+	g.Groups = dedupSortedStrings(groups)
 
 	return g, nil
 }
@@ -145,6 +169,15 @@ func (s *Store) ListGeoObjects(ctx context.Context, mapID uuid.UUID, version str
 		return nil, fmt.Errorf("list geo objects: %w", err)
 	}
 
+	groupsByObject, err := geoObjectGroupsByObject(ctx, s.db, mapID, version)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range objects {
+		objects[i].Groups = groupsByObject[objects[i].UUID]
+	}
+
 	return objects, nil
 }
 
@@ -162,42 +195,65 @@ func (s *Store) GetGeoObject(ctx context.Context, id uuid.UUID) (GeoObjectRecord
 		return GeoObjectRecord{}, fmt.Errorf("get geo object: %w", err)
 	}
 
+	names, err := geoObjectGroupNames(ctx, s.db, g.UUID)
+	if err != nil {
+		return GeoObjectRecord{}, err
+	}
+
+	g.Groups = names
+
 	return g, nil
 }
 
 // UpdateGeoObject overwrites a geo object's fields other than its map/version,
-// which are immutable after creation. mapID and version scope the update to
+// which are immutable after creation, and its group membership to exactly
+// groups (see replaceGeoObjectGroups). mapID and version scope the update to
 // the caller's URL, so a mismatched id, map, or version all report as
 // ErrGeoObjectNotFound in one query rather than requiring a separate lookup
-// first.
-func (s *Store) UpdateGeoObject(ctx context.Context, mapID uuid.UUID, version string, id uuid.UUID, name, externalID string, latitude, longitude float64, street, houseNumber, postcode, city, cityDistrict, updatedBy string) (GeoObjectRecord, error) {
-	res := s.db.WithContext(ctx).Model(&GeoObjectRecord{}).
-		Where("uuid = ? AND map_uuid = ? AND version = ?", id, mapID, version).
-		Updates(map[string]any{
-			colName:         name,
-			"external_id":   externalID,
-			"latitude":      latitude,
-			"longitude":     longitude,
-			"street":        street,
-			"housenumber":   houseNumber,
-			"postcode":      postcode,
-			"city":          city,
-			"city_district": cityDistrict,
-			colUpdatedBy:    updatedBy,
-			colUpdatedAt:    gorm.Expr("now()"),
-		})
-	if res.Error != nil {
-		return GeoObjectRecord{}, fmt.Errorf("update geo object: %w", res.Error)
-	}
-
-	if res.RowsAffected == 0 {
-		return GeoObjectRecord{}, ErrGeoObjectNotFound
-	}
-
+// first. It returns ErrGeoObjectGroupInvalid if groups names a group that
+// doesn't exist on that version.
+func (s *Store) UpdateGeoObject(ctx context.Context, mapID uuid.UUID, version string, id uuid.UUID, name, externalID string, latitude, longitude float64, street, houseNumber, postcode, city, cityDistrict, updatedBy string, groups []string) (GeoObjectRecord, error) {
 	var g GeoObjectRecord
-	if err := s.db.WithContext(ctx).Where("uuid = ?", id).Take(&g).Error; err != nil {
+
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&GeoObjectRecord{}).
+			Where("uuid = ? AND map_uuid = ? AND version = ?", id, mapID, version).
+			Updates(map[string]any{
+				colName:         name,
+				"external_id":   externalID,
+				"latitude":      latitude,
+				"longitude":     longitude,
+				"street":        street,
+				"housenumber":   houseNumber,
+				"postcode":      postcode,
+				"city":          city,
+				"city_district": cityDistrict,
+				colUpdatedBy:    updatedBy,
+				colUpdatedAt:    gorm.Expr("now()"),
+			})
+		if res.Error != nil {
+			return res.Error
+		}
+
+		if res.RowsAffected == 0 {
+			return ErrGeoObjectNotFound
+		}
+
+		if err := replaceGeoObjectGroups(tx, mapID, version, id, groups); err != nil {
+			return err
+		}
+
+		return tx.Where("uuid = ?", id).Take(&g).Error
+	})
+	if err != nil {
+		if errors.Is(err, ErrGeoObjectNotFound) || errors.Is(err, ErrGeoObjectGroupInvalid) {
+			return GeoObjectRecord{}, err
+		}
+
 		return GeoObjectRecord{}, fmt.Errorf("update geo object: %w", err)
 	}
+
+	g.Groups = dedupSortedStrings(groups)
 
 	return g, nil
 }

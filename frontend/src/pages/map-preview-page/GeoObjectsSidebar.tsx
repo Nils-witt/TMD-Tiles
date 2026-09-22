@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Button,
   Checkbox,
   Divider,
   IconButton,
@@ -20,12 +19,13 @@ import './GeoObjectsSidebar.scss';
 import AddLocationAltIcon from '@mui/icons-material/AddLocationAlt';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
+import EditRoadIcon from '@mui/icons-material/EditRoad';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import SortIcon from '@mui/icons-material/Sort';
-import VisibilityIcon from '@mui/icons-material/Visibility';
-import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
+import WorkspacesIcon from '@mui/icons-material/Workspaces';
 import { useMap } from '../../hooks/useMap.ts';
 import GeoObjectDialog from '../../features/maps/GeoObjectDialog.tsx';
+import GeoObjectGroupsDialog from '../../features/maps/GeoObjectGroupsDialog.tsx';
 import GeoObjectsAddressDialog from '../../features/maps/GeoObjectsAddressDialog.tsx';
 import GeoObjectsImportDialog from '../../features/maps/GeoObjectsImportDialog.tsx';
 import { geoObjectsToCsv } from '../../features/maps/geoObjectsCsv.ts';
@@ -61,6 +61,8 @@ export default function GeoObjectsSidebar() {
     deleteGeoObjects,
     patchGeoObjects,
     importGeoObjects,
+    addGeoObjectsToGroup,
+    geoObjectGroups,
     map,
     selectedVersion,
   } = useMap();
@@ -68,11 +70,13 @@ export default function GeoObjectsSidebar() {
   // A synced map's geo objects come from its remote, so they can't be changed here.
   const readOnly = isSyncedMap(map);
 
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [editingObject, setEditingObject] = useState<Partial<GeoObject> | null>(null);
   const [addressDialogOpen, setAddressDialogOpen] = useState(false);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [groupsDialogOpen, setGroupsDialogOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
+  const [addToGroupAnchor, setAddToGroupAnchor] = useState<HTMLElement | null>(null);
   const [sortAnchor, setSortAnchor] = useState<HTMLElement | null>(null);
   const [sortKey, setSortKey] = useState<GeoObjectSortKey>('name');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
@@ -141,11 +145,24 @@ export default function GeoObjectsSidebar() {
       destructive: true,
     });
     if (!ok) return;
-    setDeleteError(null);
+    setActionError(null);
     try {
       await deleteGeoObjects(objects.map((o) => o.uuid));
     } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : String(err));
+      setActionError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const onAddToGroup = async (groupName: string) => {
+    setAddToGroupAnchor(null);
+    setActionError(null);
+    try {
+      await addGeoObjectsToGroup(
+        checkedObjects.map((o) => o.uuid),
+        groupName,
+      );
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -160,28 +177,15 @@ export default function GeoObjectsSidebar() {
             size={'small'}
           />
           <div className="geo-objects-sidebar__header-actions">
-            <Button
-              size="small"
-              variant="contained"
-              startIcon={<AddLocationAltIcon />}
-              disabled={readOnly}
-              onClick={onCreateObject}
-            >
-              New
-            </Button>
-            <Tooltip
-              title={
-                showGeoObjectsOnMap ? 'Hide geo objects on map' : 'Show all geo objects on map'
-              }
-            >
+            <Tooltip title={"Create new geo object"}>
               <IconButton
                 size="small"
-                aria-label="Show all geo objects on map"
-                aria-pressed={showGeoObjectsOnMap}
-                color={showGeoObjectsOnMap ? 'primary' : 'default'}
-                onClick={() => setShowGeoObjectsOnMap(!showGeoObjectsOnMap)}
+                aria-label="Create new geo object"
+                disabled={readOnly}
+                onClick={onCreateObject}
+                color={"primary"}
               >
-                {showGeoObjectsOnMap ? <VisibilityIcon /> : <VisibilityOffIcon />}
+                <AddLocationAltIcon />
               </IconButton>
             </Tooltip>
             <Tooltip title="Sort">
@@ -190,18 +194,22 @@ export default function GeoObjectsSidebar() {
                 aria-label="Sort geo objects"
                 aria-haspopup="menu"
                 onClick={(e) => setSortAnchor(e.currentTarget)}
+                color={"primary"}
               >
                 <SortIcon />
               </IconButton>
             </Tooltip>
+            <Tooltip title={"More actions"}>
             <IconButton
               size="small"
               aria-label="More actions"
               aria-haspopup="menu"
               onClick={(e) => setMenuAnchor(e.currentTarget)}
+              color={"primary"}
             >
               <MoreVertIcon />
             </IconButton>
+            </Tooltip>
           </div>
           <Menu anchorEl={sortAnchor} open={sortAnchor != null} onClose={() => setSortAnchor(null)}>
             {GEO_OBJECT_SORT_OPTIONS.map(({ key, label }) => (
@@ -251,6 +259,20 @@ export default function GeoObjectsSidebar() {
                 ? `Export ${checkedObjects.length} selected as CSV`
                 : `Export all (${geoObjects.length}) as CSV`}
             </MenuItem>
+            <Divider />
+            <MenuItem
+              onClick={() => {
+                setMenuAnchor(null);
+                setGroupsDialogOpen(true);
+              }}
+            >
+              Manage groups…
+            </MenuItem>
+            <MenuItem
+                onClick={() => setShowGeoObjectsOnMap(!showGeoObjectsOnMap)}
+                >
+              {showGeoObjectsOnMap ? 'Hide geo objects on map' : 'Show all geo objects on map'}
+            </MenuItem>
           </Menu>
         </div>
         <div className="geo-objects-sidebar__selection">
@@ -268,32 +290,52 @@ export default function GeoObjectsSidebar() {
           </span>
           {checkedObjects.length > 0 && (
             <>
-              <Button size="small" onClick={() => setSelectedGeoObjects([])}>
-                Clear
-              </Button>
-              <Button
-                size="small"
-                color="warning"
-                startIcon={<EditIcon />}
-                disabled={readOnly}
-                onClick={() => setAddressDialogOpen(true)}
+              <Tooltip title={"Edit selected objects' address"}>
+                <IconButton
+                    size={"small"}
+                    disabled={readOnly}
+                    aria-haspopup="menu"
+                    color="warning"
+                    onClick={() => setAddressDialogOpen(true)}>
+                  <EditRoadIcon />
+                </IconButton>
+              </Tooltip>
+              <Tooltip title={"Add to group"}>
+                <IconButton
+                    size={"small"}
+                    disabled={readOnly || geoObjectGroups.length === 0}
+                    aria-haspopup="menu"
+                    color={"primary"}
+                    onClick={(e) => setAddToGroupAnchor(e.currentTarget)}>
+                  <WorkspacesIcon />
+                </IconButton>
+              </Tooltip>
+              <Menu
+                anchorEl={addToGroupAnchor}
+                open={addToGroupAnchor != null}
+                onClose={() => setAddToGroupAnchor(null)}
               >
-                Address
-              </Button>
-              <Button
-                size="small"
-                color="error"
-                startIcon={<DeleteIcon />}
-                disabled={readOnly}
-                onClick={() => void onDeleteObjects(checkedObjects)}
-              >
-                Delete
-              </Button>
+                {geoObjectGroups.map((g) => (
+                  <MenuItem key={g.name} onClick={() => void onAddToGroup(g.name)}>
+                    {g.name}
+                  </MenuItem>
+                ))}
+              </Menu>
+              <Tooltip title={"Delete selected objects"}>
+                <IconButton
+                    size={"small"}
+                    disabled={readOnly}
+                    aria-haspopup="menu"
+                    color="error"
+                    onClick={() => void onDeleteObjects(checkedObjects)}>
+                  <DeleteIcon />
+                </IconButton>
+              </Tooltip>
             </>
           )}
         </div>
         {map && <SyncedMapNotice map={map} />}
-        <ErrorBanner message={deleteError} />
+        <ErrorBanner message={actionError} />
         <List dense disablePadding className="geo-objects-sidebar__list">
           {sortedGeoObjects.map((o) => (
             <ListItem
@@ -375,6 +417,7 @@ export default function GeoObjectsSidebar() {
         onClose={() => setImportDialogOpen(false)}
         onSubmit={importGeoObjects}
       />
+      <GeoObjectGroupsDialog open={groupsDialogOpen} onClose={() => setGroupsDialogOpen(false)} />
       <GeoObjectsAddressDialog
         open={addressDialogOpen}
         count={checkedObjects.length}

@@ -300,13 +300,28 @@ func run(config *ApplicationConfig) error {
 }
 
 // registerLayerRoutes wires up the routes for the GeoJSON layers of a map
-// version. Split out of registerRoutes to keep that function's length in check.
+// version, and (registerGeoObjectGroupRoutes) its geo object groups — kept
+// in one call from registerRoutes, alongside that other per-version
+// sub-resource, purely to keep that function's own statement count within
+// funlen's limit.
 func registerLayerRoutes(mux *http.ServeMux, st *store.Store, guardAuth func(http.Handler) http.Handler) {
 	mux.Handle("GET /maps/{id}/version/{version}/layers", guardAuth(webserver.MapLayersListHandler(st)))
 	mux.Handle("GET /maps/{id}/version/{version}/layers/{name}", guardAuth(webserver.MapLayerGetHandler(st)))
 	mux.Handle("PUT /maps/{id}/version/{version}/layers/{name}", guardAuth(webserver.MapLayerPutHandler(st)))
 	mux.Handle("PUT /maps/{id}/version/{version}/layers/{name}/color", guardAuth(webserver.MapLayerColorPutHandler(st)))
 	mux.Handle("DELETE /maps/{id}/version/{version}/layers/{name}", guardAuth(webserver.MapLayerDeleteHandler(st)))
+
+	registerGeoObjectGroupRoutes(mux, st, guardAuth)
+}
+
+// registerGeoObjectGroupRoutes wires up the routes for the named groups geo
+// objects of a map version may belong to. Split out of registerRoutes to
+// keep that function's length in check, mirroring registerLayerRoutes.
+func registerGeoObjectGroupRoutes(mux *http.ServeMux, st *store.Store, guardAuth func(http.Handler) http.Handler) {
+	mux.Handle("GET /maps/{id}/version/{version}/geo-object-groups", guardAuth(webserver.GeoObjectGroupsListHandler(st)))
+	mux.Handle("PUT /maps/{id}/version/{version}/geo-object-groups/{name}", guardAuth(webserver.GeoObjectGroupPutHandler(st)))
+	mux.Handle("PUT /maps/{id}/version/{version}/geo-object-groups/{name}/color", guardAuth(webserver.GeoObjectGroupColorPutHandler(st)))
+	mux.Handle("DELETE /maps/{id}/version/{version}/geo-object-groups/{name}", guardAuth(webserver.GeoObjectGroupDeleteHandler(st)))
 }
 
 // registerServiceRoutes wires up the routes that aren't about a domain entity:

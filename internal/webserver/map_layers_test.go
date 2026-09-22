@@ -46,6 +46,15 @@ func TestValidateGeoJSON(t *testing.T) {
 func TestReadLayerColorBody(t *testing.T) {
 	t.Parallel()
 
+	testColorBodyReader(t, readLayerColorBody)
+}
+
+// testColorBodyReader exercises read against the shared rules readColorBody
+// enforces (see readLayerColorBody/readGeoObjectGroupColorBody, its two
+// callers): a JSON object with a "#rrggbb" (or null) "color" field.
+func testColorBodyReader(t *testing.T, read func(http.ResponseWriter, *http.Request) (*string, bool)) {
+	t.Helper()
+
 	color := "#1976d2"
 
 	tests := []struct {
@@ -74,7 +83,7 @@ func TestReadLayerColorBody(t *testing.T) {
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/color", strings.NewReader(tc.body))
 
-			got, ok := readLayerColorBody(rec, req)
+			got, ok := read(rec, req)
 			if ok != tc.wantOK {
 				t.Fatalf("ok = %v, want %v (status %d)", ok, tc.wantOK, rec.Code)
 			}

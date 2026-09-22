@@ -257,6 +257,7 @@ func TestReconcileLayersUpsertNew(t *testing.T) {
 	}
 }
 
+//nolint:dupl // structurally the same as TestReconcileGeoObjectGroupsUpsertChanged; reconcileLayers/reconcileGeoObjectGroups share the same "upsert if UpdatedAt differs" rule and a shared generic test helper isn't worth the indirection here
 func TestReconcileLayersUpsertChanged(t *testing.T) {
 	t.Parallel()
 
@@ -329,6 +330,102 @@ func TestReconcileLayersEmptyBothSides(t *testing.T) {
 
 	if len(toUpsert) != 0 || len(toDelete) != 0 {
 		t.Fatalf("reconcileLayers(nil, nil) = (%+v, %+v), want (nil, nil)", toUpsert, toDelete)
+	}
+}
+
+// groupResidential is a geo object group name shared by the
+// reconcileGeoObjectGroups tests.
+const groupResidential = "residential"
+
+func TestReconcileGeoObjectGroupsUpsertNew(t *testing.T) {
+	t.Parallel()
+
+	remoteOnly := store.GeoObjectGroupInfo{Name: "new-group", UpdatedAt: time.Now()}
+
+	toUpsert, toDelete := reconcileGeoObjectGroups(nil, []store.GeoObjectGroupInfo{remoteOnly})
+
+	if len(toUpsert) != 1 || toUpsert[0].Name != "new-group" {
+		t.Fatalf("toUpsert = %+v, want [new-group]", toUpsert)
+	}
+
+	if len(toDelete) != 0 {
+		t.Fatalf("toDelete = %+v, want empty", toDelete)
+	}
+}
+
+//nolint:dupl // structurally the same as TestReconcileLayersUpsertChanged; see that test's nolint for why
+func TestReconcileGeoObjectGroupsUpsertChanged(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now()
+
+	local := []store.GeoObjectGroupInfo{{Name: groupResidential, UpdatedAt: now}}
+	remote := []store.GeoObjectGroupInfo{{Name: groupResidential, UpdatedAt: now.Add(time.Second)}}
+
+	toUpsert, toDelete := reconcileGeoObjectGroups(local, remote)
+
+	if len(toUpsert) != 1 || !toUpsert[0].UpdatedAt.Equal(now.Add(time.Second)) {
+		t.Fatalf("toUpsert = %+v, want the remote copy", toUpsert)
+	}
+
+	if len(toDelete) != 0 {
+		t.Fatalf("toDelete = %+v, want empty", toDelete)
+	}
+}
+
+func TestReconcileGeoObjectGroupsUnchangedSkipped(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now()
+
+	local := []store.GeoObjectGroupInfo{{Name: groupResidential, UpdatedAt: now}}
+	remote := []store.GeoObjectGroupInfo{{Name: groupResidential, UpdatedAt: now}}
+
+	toUpsert, toDelete := reconcileGeoObjectGroups(local, remote)
+
+	if len(toUpsert) != 0 || len(toDelete) != 0 {
+		t.Fatalf("reconcileGeoObjectGroups = (%+v, %+v), want (empty, empty)", toUpsert, toDelete)
+	}
+}
+
+func TestReconcileGeoObjectGroupsDeleteStale(t *testing.T) {
+	t.Parallel()
+
+	localOnly := store.GeoObjectGroupInfo{Name: "old-group", UpdatedAt: time.Now()}
+
+	toUpsert, toDelete := reconcileGeoObjectGroups([]store.GeoObjectGroupInfo{localOnly}, nil)
+
+	if len(toUpsert) != 0 {
+		t.Fatalf("toUpsert = %+v, want empty", toUpsert)
+	}
+
+	if len(toDelete) != 1 || toDelete[0] != "old-group" {
+		t.Fatalf("toDelete = %+v, want [old-group]", toDelete)
+	}
+}
+
+func TestReconcileGeoObjectGroupsIgnoresInvalidRemoteNames(t *testing.T) {
+	t.Parallel()
+
+	remote := []store.GeoObjectGroupInfo{
+		{Name: "../escape", UpdatedAt: time.Now()},
+		{Name: "", UpdatedAt: time.Now()},
+	}
+
+	toUpsert, toDelete := reconcileGeoObjectGroups(nil, remote)
+
+	if len(toUpsert) != 0 || len(toDelete) != 0 {
+		t.Fatalf("reconcileGeoObjectGroups = (%+v, %+v), want (empty, empty)", toUpsert, toDelete)
+	}
+}
+
+func TestReconcileGeoObjectGroupsEmptyBothSides(t *testing.T) {
+	t.Parallel()
+
+	toUpsert, toDelete := reconcileGeoObjectGroups(nil, nil)
+
+	if len(toUpsert) != 0 || len(toDelete) != 0 {
+		t.Fatalf("reconcileGeoObjectGroups(nil, nil) = (%+v, %+v), want (nil, nil)", toUpsert, toDelete)
 	}
 }
 

@@ -1,5 +1,12 @@
 import { createContext } from 'react';
-import type { GeoObject, MapLayer, MapLayerData, MapSummary, MapVersion } from '../api/types.ts';
+import type {
+  GeoObject,
+  GeoObjectGroup,
+  MapLayer,
+  MapLayerData,
+  MapSummary,
+  MapVersion,
+} from '../api/types.ts';
 import type { GeoObjectImportItem } from '../features/maps/geoObjectsCsv.ts';
 import type { LayerDraftControls } from '../features/maps/useLayerDraft.ts';
 
@@ -41,6 +48,28 @@ export interface MapData {
   /** Creates or updates one geo object per item (see `GeoObjectImportItem`), then
    * reloads the list. Rejects like `deleteGeoObjects` on (partial) failure. */
   importGeoObjects: (items: GeoObjectImportItem[]) => Promise<void>;
+  /** Adds groupName to each geo object's existing group membership (objects
+   * already in it are left alone), then reloads the list. Rejects like
+   * `deleteGeoObjects` on (partial) failure. */
+  addGeoObjectsToGroup: (geoObjectIds: string[], groupName: string) => Promise<void>;
+  /** The geo object groups of the selected version, by name. */
+  geoObjectGroups: GeoObjectGroup[];
+  /** The color each geo object group is drawn in, by name: the one saved
+   * with the group, else one from the palette by the group's place in the list. */
+  geoObjectGroupColors: Record<string, string>;
+  /** The color the geo object group `name` has, or would get if it were added now. */
+  suggestGeoObjectGroupColor: (name: string) => string;
+  /** Creates the geo object group, or updates its color if it exists (without
+   * one, a replaced group keeps its color and a new one has none), then
+   * reloads the list. Rejects with the API error so the caller can show it. */
+  saveGeoObjectGroup: (name: string, color?: string) => Promise<void>;
+  /** Sets an existing geo object group's color on the server, then reloads
+   * the list. Rejects with the API error so the caller can show it. */
+  setGeoObjectGroupColor: (name: string, color: string) => Promise<void>;
+  /** Deletes the geo object group (its geo objects are only ungrouped, not
+   * deleted), then reloads the list and the geo objects. Rejects with the
+   * API error so the caller can show it. */
+  deleteGeoObjectGroup: (name: string) => Promise<void>;
   /** The GeoJSON layers of the selected version, by name. */
   layers: MapLayer[];
   /** Names of the layers drawn on the map. Only names of existing layers in the selected version. */

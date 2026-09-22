@@ -152,6 +152,8 @@ func (s *Store) Migrate(ctx context.Context) error {
 		&mapVersionModel{},
 		&GeoObjectRecord{},
 		&mapLayerModel{},
+		&geoObjectGroupModel{},
+		&geoObjectGroupMemberModel{},
 		&mapPermissionModel{},
 		&refreshTokenModel{},
 		&mapVersionAliasModel{},
@@ -197,15 +199,20 @@ type namedConstraint struct {
 // deliberately not expressed via GORM association tags, so the exact
 // on-delete behavior of each relationship (cascade, set null, or the
 // default restrict) stays as plainly auditable as the hand-written SQL it
-// replaces. Three of these (geo_objects, map_version_layers and
-// map_version_aliases) are composite foreign keys against map_versions'
-// composite primary key, which GORM struct tags cannot express at all.
+// replaces. Several of these (geo_objects, map_version_layers,
+// map_version_aliases and geo_object_groups) are composite foreign keys
+// against map_versions' composite primary key, which GORM struct tags cannot
+// express at all — as is fk_geo_object_group_members_group, against
+// geo_object_groups' own composite primary key.
 var foreignKeys = []namedConstraint{
 	{"fk_maps_owner", `ALTER TABLE maps ADD CONSTRAINT fk_maps_owner FOREIGN KEY (owner_id) REFERENCES users(id)`},
 	{"fk_maps_sync_remote", `ALTER TABLE maps ADD CONSTRAINT fk_maps_sync_remote FOREIGN KEY (sync_remote_id) REFERENCES sync_remotes(id) ON DELETE SET NULL`},
 	{"fk_map_versions_map", `ALTER TABLE map_versions ADD CONSTRAINT fk_map_versions_map FOREIGN KEY (map_uuid) REFERENCES maps(uuid) ON DELETE CASCADE`},
 	{"fk_geo_objects_map_version", `ALTER TABLE geo_objects ADD CONSTRAINT fk_geo_objects_map_version FOREIGN KEY (map_uuid, version) REFERENCES map_versions(map_uuid, version) ON DELETE CASCADE`},
 	{"fk_map_version_layers_map_version", `ALTER TABLE map_version_layers ADD CONSTRAINT fk_map_version_layers_map_version FOREIGN KEY (map_uuid, version) REFERENCES map_versions(map_uuid, version) ON DELETE CASCADE`},
+	{"fk_geo_object_groups_map_version", `ALTER TABLE geo_object_groups ADD CONSTRAINT fk_geo_object_groups_map_version FOREIGN KEY (map_uuid, version) REFERENCES map_versions(map_uuid, version) ON DELETE CASCADE`},
+	{"fk_geo_object_group_members_object", `ALTER TABLE geo_object_group_members ADD CONSTRAINT fk_geo_object_group_members_object FOREIGN KEY (geo_object_uuid) REFERENCES geo_objects(uuid) ON DELETE CASCADE`},
+	{"fk_geo_object_group_members_group", `ALTER TABLE geo_object_group_members ADD CONSTRAINT fk_geo_object_group_members_group FOREIGN KEY (map_uuid, version, group_name) REFERENCES geo_object_groups(map_uuid, version, name) ON DELETE CASCADE`},
 	{"fk_map_permissions_map", `ALTER TABLE map_permissions ADD CONSTRAINT fk_map_permissions_map FOREIGN KEY (map_uuid) REFERENCES maps(uuid) ON DELETE CASCADE`},
 	{"fk_map_permissions_user", `ALTER TABLE map_permissions ADD CONSTRAINT fk_map_permissions_user FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE`},
 	{"fk_refresh_tokens_user", `ALTER TABLE refresh_tokens ADD CONSTRAINT fk_refresh_tokens_user FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE`},
@@ -251,6 +258,7 @@ func addConstraintsIfMissing(db *gorm.DB, constraints []namedConstraint) error {
 // SQL for the same auditability reason as foreignKeys above.
 var secondaryIndexes = []string{
 	`CREATE INDEX IF NOT EXISTS idx_geo_objects_map_version ON geo_objects (map_uuid, version)`,
+	`CREATE INDEX IF NOT EXISTS idx_geo_object_group_members_group ON geo_object_group_members (map_uuid, version, group_name)`,
 	`CREATE INDEX IF NOT EXISTS idx_api_keys_username ON api_keys (username)`,
 	`CREATE INDEX IF NOT EXISTS idx_api_key_scopes_api_key ON api_key_scopes (api_key_id)`,
 	`CREATE INDEX IF NOT EXISTS idx_group_members_username ON group_members (username)`,

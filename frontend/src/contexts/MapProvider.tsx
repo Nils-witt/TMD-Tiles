@@ -3,6 +3,7 @@ import { type QueryObserverResult, useQueries, useQueryClient } from '@tanstack/
 import { useMaps } from '../hooks/useMaps.ts';
 import type {
   GeoObject,
+  GeoObjectGroup,
   MapLayer,
   MapLayerContent,
   MapLayerData,
@@ -28,6 +29,7 @@ const NO_GEO_OBJECTS: GeoObject[] = [];
 const NO_SELECTION: string[] = [];
 const NO_LAYERS: MapLayer[] = [];
 const NO_LAYER_NAMES: string[] = [];
+const NO_GEO_OBJECT_GROUPS: GeoObjectGroup[] = [];
 
 // Module-level so its identity is stable: react-query then only recombines
 // when a layer's query result changes, and `loadedLayers` keeps its identity
@@ -146,6 +148,61 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
       });
     },
     [geoKey],
+  );
+
+  // ---- geo object groups ---------------------------------------------------
+
+  const {
+    data: geoObjectGroups,
+    error: geoObjectGroupsError,
+    reload: reloadGeoObjectGroups,
+  } = useApiQuery(
+    {
+      queryKey: queryKeys.geoObjectGroups(mapUuid ?? '', selectedVersionId ?? ''),
+      queryFn: () => api.listGeoObjectGroups(mapUuid!, selectedVersionId!),
+      enabled: !!mapUuid && !!selectedVersionId,
+    },
+    NO_GEO_OBJECT_GROUPS,
+  );
+
+  // Without a color of its own, a group's color follows its place in the
+  // version's list, same as layerColors (see setLayerColor above).
+  const geoObjectGroupColors = useMemo(
+    () => Object.fromEntries(geoObjectGroups.map((g, i) => [g.name, g.color ?? layerColor(i)])),
+    [geoObjectGroups],
+  );
+
+  const suggestGeoObjectGroupColor = useCallback(
+    (name: string) => geoObjectGroupColors[name] ?? layerColor(geoObjectGroups.length),
+    [geoObjectGroupColors, geoObjectGroups.length],
+  );
+
+  const saveGeoObjectGroup = useCallback(
+    async (name: string, color?: string) => {
+      if (!mapUuid || !selectedVersionId) throw new Error('No map version selected');
+      await api.putGeoObjectGroup(mapUuid, selectedVersionId, name, color);
+      await reloadGeoObjectGroups();
+    },
+    [api, mapUuid, selectedVersionId, reloadGeoObjectGroups],
+  );
+
+  const setGeoObjectGroupColorAction = useCallback(
+    async (name: string, color: string) => {
+      if (!mapUuid || !selectedVersionId) throw new Error('No map version selected');
+      await api.setGeoObjectGroupColor(mapUuid, selectedVersionId, name, color);
+      await reloadGeoObjectGroups();
+    },
+    [api, mapUuid, selectedVersionId, reloadGeoObjectGroups],
+  );
+
+  const deleteGeoObjectGroup = useCallback(
+    async (name: string) => {
+      if (!mapUuid || !selectedVersionId) throw new Error('No map version selected');
+      await api.deleteGeoObjectGroup(mapUuid, selectedVersionId, name);
+      // The group's geo objects lose it (ungrouped, not deleted): refresh both.
+      await Promise.all([reloadGeoObjectGroups(), reloadGeoObjects()]);
+    },
+    [api, mapUuid, selectedVersionId, reloadGeoObjectGroups, reloadGeoObjects],
   );
 
   // ---- layers ------------------------------------------------------------
@@ -370,9 +427,32 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
     [api, mapUuid, selectedVersionId, runBulk, updateMerged],
   );
 
+  // Unlike patchGeoObjects, the patch isn't the same for every object: each
+  // one keeps its own existing groups plus groupName, so updateMerged (a
+  // single shared `fields`) doesn't fit.
+  const addGeoObjectsToGroup = useCallback(
+    async (geoObjectIds: string[], groupName: string) => {
+      if (!mapUuid || !selectedVersionId) throw new Error('No map version selected');
+      await runBulk(
+        geoObjectIds,
+        (id) => {
+          const current = geoObjects.find((o) => o.uuid === id);
+          if (!current) return Promise.reject(new Error('Geo object no longer exists'));
+          const groups = current.groups?.includes(groupName)
+            ? current.groups
+            : [...(current.groups ?? []), groupName];
+          return api.updateGeoObject(mapUuid, selectedVersionId, id, { ...current, groups });
+        },
+        'updates',
+      );
+    },
+    [api, mapUuid, selectedVersionId, geoObjects, runBulk],
+  );
+
   const error =
     versionsError ??
     geoObjectsError ??
+    geoObjectGroupsError ??
     layersError ??
     (layerDataError ? errorMessage(layerDataError) : null);
 
@@ -397,6 +477,13 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
       deleteGeoObjects,
       patchGeoObjects,
       importGeoObjects,
+      addGeoObjectsToGroup,
+      geoObjectGroups,
+      geoObjectGroupColors,
+      suggestGeoObjectGroupColor,
+      saveGeoObjectGroup,
+      setGeoObjectGroupColor: setGeoObjectGroupColorAction,
+      deleteGeoObjectGroup,
       layers,
       visibleLayers,
       toggleLayerVisible,
@@ -430,6 +517,13 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
       deleteGeoObjects,
       patchGeoObjects,
       importGeoObjects,
+      addGeoObjectsToGroup,
+      geoObjectGroups,
+      geoObjectGroupColors,
+      suggestGeoObjectGroupColor,
+      saveGeoObjectGroup,
+      setGeoObjectGroupColorAction,
+      deleteGeoObjectGroup,
       layers,
       visibleLayers,
       toggleLayerVisible,

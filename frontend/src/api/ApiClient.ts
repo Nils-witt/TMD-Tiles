@@ -19,6 +19,7 @@ import type {
   CurrentPermissions,
   GeneratedKeyPair,
   GeoObject,
+  GeoObjectGroup,
   Group,
   GroupInput,
   LoginResponse,
@@ -490,6 +491,41 @@ export class ApiClient {
 
   deleteMapLayer(mapUuid: string, version: string, name: string): Promise<void> {
     return this.del(this.layersPath(mapUuid, version, name));
+  }
+
+  // ---- geo object groups --------------------------------------------------
+
+  private geoObjectGroupsPath(mapUuid: string, version: string, name?: string): string {
+    const base = `/maps/${mapUuid}/version/${enc(version)}/geo-object-groups`;
+    return name === undefined ? base : `${base}/${enc(name)}`;
+  }
+
+  listGeoObjectGroups(mapUuid: string, version: string): Promise<GeoObjectGroup[]> {
+    return this.getJson(this.geoObjectGroupsPath(mapUuid, version));
+  }
+
+  /** Creates the group, or updates its color if the name is taken. `color`
+   * (`#rrggbb`) is the group's new color; without it a replaced group keeps
+   * its color and a new one has none. */
+  putGeoObjectGroup(mapUuid: string, version: string, name: string, color?: string): Promise<GeoObjectGroup> {
+    const query = color ? `?${new URLSearchParams({ color })}` : '';
+    return this.sendJsonForJson(this.geoObjectGroupsPath(mapUuid, version, name) + query, 'PUT', {});
+  }
+
+  /** Sets the color (`#rrggbb`) of an existing group, or removes it with null. */
+  setGeoObjectGroupColor(
+    mapUuid: string,
+    version: string,
+    name: string,
+    color: string | null,
+  ): Promise<GeoObjectGroup> {
+    return this.sendJsonForJson(`${this.geoObjectGroupsPath(mapUuid, version, name)}/color`, 'PUT', {
+      color,
+    });
+  }
+
+  deleteGeoObjectGroup(mapUuid: string, version: string, name: string): Promise<void> {
+    return this.del(this.geoObjectGroupsPath(mapUuid, version, name));
   }
 
   // ---- users -------------------------------------------------------------

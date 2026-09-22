@@ -1,7 +1,9 @@
 package webserver
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -51,6 +53,49 @@ func writeStoreError(w http.ResponseWriter, err, sentinel error, sentinelStatus 
 	}
 
 	http.Error(w, failMsg, http.StatusInternalServerError)
+}
+
+// readColorBody reads the body of a "set the color" request — a JSON object
+// {"color": "#rrggbb" | null} — returning the color to store, or nil to
+// remove it. normalize (store.NormalizeLayerColor or
+// store.NormalizeGeoObjectGroupColor) validates and normalizes a non-null
+// color, carrying its own sentinel error for the message. It writes the
+// error response (400 for a body without "color" or with something that
+// isn't a valid color) and returns ok=false otherwise. Shared by the layer
+// and geo object group color handlers, which differ only in maxSize (though
+// currently equal) and normalize.
+func readColorBody(w http.ResponseWriter, r *http.Request, maxSize int64, normalize func(string) (string, error)) (color *string, ok bool) {
+	var body struct {
+		Color json.RawMessage `json:"color"`
+	}
+
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxSize)).Decode(&body); err != nil {
+		http.Error(w, "body must be a JSON object with a color", http.StatusBadRequest)
+		return nil, false
+	}
+
+	if len(body.Color) == 0 {
+		http.Error(w, "missing color; use null to remove it", http.StatusBadRequest)
+		return nil, false
+	}
+
+	if bytes.Equal(body.Color, []byte("null")) {
+		return nil, true
+	}
+
+	var raw string
+	if err := json.Unmarshal(body.Color, &raw); err != nil {
+		http.Error(w, "color must be a string or null", http.StatusBadRequest)
+		return nil, false
+	}
+
+	c, err := normalize(raw)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return nil, false
+	}
+
+	return &c, true
 }
 
 // apiKeyMapAllowed reports whether the API key (if any) authenticating this

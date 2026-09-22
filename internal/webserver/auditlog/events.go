@@ -21,7 +21,7 @@ func eventFromAudit(action, entityType, entityID, detail string) events.Event {
 	case events.EntityMapVersion:
 		ev.MapID, ev.Version = cut(entityID)
 		ev.ID = ev.Version
-	case events.EntityMapVersionLayer:
+	case events.EntityMapVersionLayer, events.EntityGeoObjectGroup:
 		parts := strings.SplitN(entityID, ":", 3)
 		if len(parts) == 3 {
 			ev.MapID, ev.Version, ev.ID = parts[0], parts[1], parts[2]

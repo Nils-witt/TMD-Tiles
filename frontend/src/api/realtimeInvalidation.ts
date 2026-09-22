@@ -39,6 +39,9 @@ export function invalidationsFor(message: RealtimeMessage): Invalidation {
     case 'map_version_layer':
       if (!mapId) return [under.allMaps];
       return [version ? queryKeys.mapLayers(mapId, version) : under.mapLayers(mapId)];
+    case 'geo_object_group':
+      if (!mapId) return [under.allMaps];
+      return [version ? queryKeys.geoObjectGroups(mapId, version) : under.mapGeoObjectGroups(mapId)];
     case 'map_alias':
       return [mapId ? queryKeys.mapAliases(mapId) : under.allMaps];
     case 'map_permission':

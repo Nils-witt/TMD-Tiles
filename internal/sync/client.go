@@ -237,6 +237,22 @@ func layersPath(mapID uuid.UUID, version string) string {
 	return "/maps/" + mapID.String() + "/version/" + url.PathEscape(version) + "/layers"
 }
 
+// ListGeoObjectGroups returns the geo object groups of mapID's version on
+// the remote. A remote that predates groups answers 404, which callers see
+// as a *StatusError.
+func (c *Client) ListGeoObjectGroups(ctx context.Context, mapID uuid.UUID, version string) ([]store.GeoObjectGroupInfo, error) {
+	var groups []store.GeoObjectGroupInfo
+	if err := c.getJSON(ctx, geoObjectGroupsPath(mapID, version), &groups); err != nil {
+		return nil, err
+	}
+
+	return groups, nil
+}
+
+func geoObjectGroupsPath(mapID uuid.UUID, version string) string {
+	return "/maps/" + mapID.String() + "/version/" + url.PathEscape(version) + "/geo-object-groups"
+}
+
 // DownloadArchive streams mapID's version archive
 // (GET .../version/{version}/archive) from the remote to a fresh temp file,
 // returning its path. On success the caller is responsible for removing it.

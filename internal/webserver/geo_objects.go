@@ -1,6 +1,7 @@
 package webserver
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -22,6 +23,10 @@ type geoObjectRequest struct {
 	Postcode     string   `json:"postcode"`
 	City         string   `json:"city"`
 	CityDistrict string   `json:"cityDistrict"`
+	// Groups are the names of the geo object groups (see
+	// GeoObjectGroupsListHandler) this object should belong to; omitted or
+	// empty means none. Unknown names are rejected with 400.
+	Groups []string `json:"groups"`
 }
 
 // decodeGeoObjectRequest decodes and validates req's body, writing a 400
@@ -168,9 +173,15 @@ func GeoObjectCreateHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		g, err := st.CreateGeoObject(r.Context(), mapID, version, req.Name, req.ExternalID, *req.Latitude, *req.Longitude, req.Street, req.HouseNumber, req.Postcode, req.City, req.CityDistrict, auth.UsernameFromContext(r.Context()))
+		g, err := st.CreateGeoObject(r.Context(), mapID, version, req.Name, req.ExternalID, *req.Latitude, *req.Longitude, req.Street, req.HouseNumber, req.Postcode, req.City, req.CityDistrict, auth.UsernameFromContext(r.Context()), req.Groups)
 		if err != nil {
+			if errors.Is(err, store.ErrGeoObjectGroupInvalid) {
+				http.Error(w, "unknown geo object group", http.StatusBadRequest)
+				return
+			}
+
 			writeStoreError(w, err, store.ErrGeoObjectInvalid, http.StatusBadRequest, "map or version does not exist", "failed to create geo object")
+
 			return
 		}
 
@@ -270,9 +281,15 @@ func GeoObjectUpdateHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		g, err := st.UpdateGeoObject(r.Context(), mapID, version, id, req.Name, req.ExternalID, *req.Latitude, *req.Longitude, req.Street, req.HouseNumber, req.Postcode, req.City, req.CityDistrict, auth.UsernameFromContext(r.Context()))
+		g, err := st.UpdateGeoObject(r.Context(), mapID, version, id, req.Name, req.ExternalID, *req.Latitude, *req.Longitude, req.Street, req.HouseNumber, req.Postcode, req.City, req.CityDistrict, auth.UsernameFromContext(r.Context()), req.Groups)
 		if err != nil {
+			if errors.Is(err, store.ErrGeoObjectGroupInvalid) {
+				http.Error(w, "unknown geo object group", http.StatusBadRequest)
+				return
+			}
+
 			writeStoreError(w, err, store.ErrGeoObjectNotFound, http.StatusNotFound, "geo object not found", "failed to update geo object")
+
 			return
 		}
 

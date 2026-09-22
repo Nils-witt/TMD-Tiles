@@ -114,6 +114,8 @@ func pullLayer(ctx context.Context, st *store.Store, client *Client, mapID uuid.
 // and names to delete (present locally, absent remotely). Remote layers whose
 // name isn't a valid layer name are ignored. Pure and DB-free so it's
 // directly unit-testable.
+//
+//nolint:dupl // structurally the same as reconcileGeoObjectGroups; see that function's nolint for why
 func reconcileLayers(local, remote []store.MapLayerInfo) (toUpsert []store.MapLayerInfo, toDelete []string) {
 	localByName := make(map[string]store.MapLayerInfo, len(local))
 	for _, l := range local {

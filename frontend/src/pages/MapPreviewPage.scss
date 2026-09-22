@@ -2,6 +2,7 @@
   flex-grow: 1;
   display: flex;
   flex-direction: row;
+  overflow: hidden;
 
   > :first-child {
     flex-grow: 1;

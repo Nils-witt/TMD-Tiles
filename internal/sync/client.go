@@ -56,9 +56,11 @@ type Client struct {
 // authenticating every request with a freshly-signed RS256 JWT (see
 // signToken) naming keyID as its `kid` and signed with privateKey — this
 // server's own persistent key pair (see internal/serverkey), whose public
-// half was registered as API key keyID on the remote. Every remote this
-// server pulls from shares the same privateKey; there is no longer a
-// separate key pair per remote.
+// half was registered as an API key on the remote under id keyID. Callers
+// always pass this server's own persistent serverUUID (see
+// internal/serverid.EnsureServerUUID) as keyID — the same identity for every
+// remote this server pulls from, just as privateKey is the same key pair for
+// every remote; there is no per-remote identity or key pair to store.
 func NewClient(baseURL string, keyID uuid.UUID, privateKey *rsa.PrivateKey) *Client {
 	return &Client{
 		baseURL:    strings.TrimSuffix(baseURL, "/"),

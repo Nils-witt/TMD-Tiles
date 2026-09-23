@@ -53,7 +53,6 @@ export default function SyncRemoteRow({
       await api.updateSyncRemote(r.id, {
         name: r.name,
         baseUrl: r.baseUrl,
-        remoteApiKeyId: r.remoteApiKeyId,
         pollIntervalSec: r.pollIntervalSec,
         enabled: r.enabled,
         syncAllMaps: r.syncAllMaps,

@@ -3,15 +3,19 @@ import { useTranslation } from 'react-i18next';
 import './CreateApiKeyForm.scss';
 
 export default function CreateApiKeyForm({
+  id,
   name,
   pubkey,
+  onIdChange,
   onNameChange,
   onPubkeyChange,
   onGenerate,
   onCreate,
 }: {
+  id: string;
   name: string;
   pubkey: string;
+  onIdChange: (id: string) => void;
   onNameChange: (name: string) => void;
   onPubkeyChange: (pubkey: string) => void;
   onGenerate: () => void;
@@ -20,6 +24,13 @@ export default function CreateApiKeyForm({
   const { t } = useTranslation();
   return (
     <Stack direction="row" spacing={2} useFlexGap className="create-api-key-form">
+      <TextField
+        label={t('createApiKeyForm.idLabel')}
+        size="small"
+        placeholder={t('createApiKeyForm.idPlaceholder')}
+        value={id}
+        onChange={(e) => onIdChange(e.target.value)}
+      />
       <TextField
         label={t('common.name')}
         size="small"
@@ -38,7 +49,11 @@ export default function CreateApiKeyForm({
         onChange={(e) => onPubkeyChange(e.target.value)}
       />
       <Button onClick={onGenerate}>{t('createApiKeyForm.generateKeyPair')}</Button>
-      <Button variant="contained" disabled={!name.trim() || !pubkey.trim()} onClick={onCreate}>
+      <Button
+        variant="contained"
+        disabled={!id.trim() || !name.trim() || !pubkey.trim()}
+        onClick={onCreate}
+      >
         {t('common.create')}
       </Button>
     </Stack>

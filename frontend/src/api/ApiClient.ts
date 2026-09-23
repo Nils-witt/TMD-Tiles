@@ -568,7 +568,10 @@ export class ApiClient {
     return this.getJson(`/users/${enc(username)}/api-keys`);
   }
 
-  createApiKey(username: string, input: { name: string; publicKeyPem: string }): Promise<ApiKey> {
+  createApiKey(
+    username: string,
+    input: { id: string; name: string; publicKeyPem: string },
+  ): Promise<ApiKey> {
     return this.sendJsonForJson(`/users/${enc(username)}/api-keys`, 'POST', input);
   }
 

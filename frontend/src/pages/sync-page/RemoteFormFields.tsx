@@ -35,16 +35,6 @@ export default function RemoteFormFields({
         onChange={(e) => onChange({ baseUrl: e.target.value })}
       />
       <TextField
-        label={t('syncRemote.remoteApiKeyIdLabel')}
-        size="small"
-        placeholder={t('syncRemote.remoteApiKeyIdPlaceholder')}
-        required
-        fullWidth={fullWidth}
-        className="register-remote-card__api-key-id-field"
-        value={values.remoteApiKeyId}
-        onChange={(e) => onChange({ remoteApiKeyId: e.target.value })}
-      />
-      <TextField
         label={t('syncRemote.pollIntervalLabel')}
         type="number"
         size="small"

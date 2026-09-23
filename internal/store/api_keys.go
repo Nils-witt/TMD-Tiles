@@ -27,6 +27,9 @@ var (
 	// ErrInvalidPublicKeyPEM is returned when a submitted public key isn't a
 	// PEM-encoded RSA public key of at least minRSAKeyBits.
 	ErrInvalidPublicKeyPEM = errors.New("public key must be a PEM-encoded RSA public key of at least 2048 bits")
+	// ErrAPIKeyIDExists is returned when the caller-supplied id for a new API
+	// key is already registered.
+	ErrAPIKeyIDExists = errors.New("api key id already exists")
 )
 
 // APIKeyRecord is the persisted (non-secret) form of an API key. ID doubles
@@ -75,18 +78,24 @@ func validateRSAPublicKeyPEM(pemStr string) error {
 }
 
 // CreateAPIKey registers publicKeyPEM (caller-generated, >=2048-bit RSA,
-// PKIX-encoded PEM) as a new API key for username, labeled name. The server
-// never sees a private key: the caller alone is responsible for signing JWTs
-// with the matching private key and presenting them as bearer tokens (see
+// PKIX-encoded PEM) as a new API key for username, labeled name, under the
+// caller-supplied id. id is always explicit — for an ordinary human key it's
+// typically a freshly generated UUID; for a key representing another
+// tileserve-go server (see internal/sync), it must be that server's own
+// persistent serverUuid (see internal/serverid), since that's the value the
+// remote server signs its JWTs' `kid` with. The server never sees a private
+// key: the caller alone is responsible for signing JWTs with the matching
+// private key and presenting them as bearer tokens (see
 // ResolveAPIKeySigningKey). It returns ErrInvalidPublicKeyPEM if publicKeyPEM
-// doesn't parse as required, or ErrUserNotFound if username doesn't exist.
-func (s *Store) CreateAPIKey(ctx context.Context, username, name, createdBy, publicKeyPEM string) (APIKeyRecord, error) {
+// doesn't parse as required, ErrUserNotFound if username doesn't exist, or
+// ErrAPIKeyIDExists if id is already registered.
+func (s *Store) CreateAPIKey(ctx context.Context, username, name, createdBy, publicKeyPEM string, id uuid.UUID) (APIKeyRecord, error) {
 	if err := validateRSAPublicKeyPEM(publicKeyPEM); err != nil {
 		return APIKeyRecord{}, err
 	}
 
 	rec := APIKeyRecord{
-		ID:           uuid.New(),
+		ID:           id,
 		PublicKeyPEM: publicKeyPEM,
 		Username:     username,
 		Name:         name,
@@ -96,6 +105,10 @@ func (s *Store) CreateAPIKey(ctx context.Context, username, name, createdBy, pub
 	if err := s.db.WithContext(ctx).Create(&rec).Error; err != nil {
 		if isPgErrCode(err, "23503") {
 			return APIKeyRecord{}, ErrUserNotFound
+		}
+
+		if isPgErrCode(err, "23505") {
+			return APIKeyRecord{}, ErrAPIKeyIDExists
 		}
 
 		return APIKeyRecord{}, fmt.Errorf("create api key: %w", err)

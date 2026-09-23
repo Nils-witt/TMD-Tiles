@@ -10,7 +10,6 @@ import './RegisterRemoteCard.scss';
 const emptyValues: RemoteFormValues = {
   name: '',
   baseUrl: '',
-  remoteApiKeyId: '',
   pollIntervalSec: '300',
 };
 
@@ -39,7 +38,6 @@ export default function RegisterRemoteCard({
       await api.createSyncRemote({
         name: values.name,
         baseUrl: values.baseUrl,
-        remoteApiKeyId: values.remoteApiKeyId,
         pollIntervalSec,
         enabled,
         // A freshly registered remote starts in "sync everything" mode;

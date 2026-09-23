@@ -25,7 +25,6 @@ function EditForm({
   const [values, setValues] = useState<RemoteFormValues>({
     name: remote.name,
     baseUrl: remote.baseUrl,
-    remoteApiKeyId: remote.remoteApiKeyId,
     pollIntervalSec: String(remote.pollIntervalSec),
   });
   const [error, setError] = useState<string | null>(null);
@@ -44,7 +43,6 @@ function EditForm({
       await api.updateSyncRemote(remote.id, {
         name: values.name,
         baseUrl: values.baseUrl,
-        remoteApiKeyId: values.remoteApiKeyId,
         pollIntervalSec,
         enabled: remote.enabled,
         syncAllMaps: remote.syncAllMaps,

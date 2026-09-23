@@ -185,6 +185,12 @@ func (s *Store) Migrate(ctx context.Context) error {
 		}
 	}
 
+	for _, stmt := range droppedColumns {
+		if err := db.Exec(stmt).Error; err != nil {
+			return fmt.Errorf("drop column: %w", err)
+		}
+	}
+
 	return nil
 }
 
@@ -299,6 +305,18 @@ var columnDefaults = []string{
 	`ALTER TABLE sync_remotes ALTER COLUMN enabled SET DEFAULT true`,
 	`ALTER TABLE sync_remotes ALTER COLUMN sync_all_maps SET DEFAULT true`,
 	`ALTER TABLE sync_remotes ALTER COLUMN poll_interval_sec SET DEFAULT 300`,
+}
+
+// droppedColumns removes columns AutoMigrate created in a previous schema
+// shape but no longer creates from the current struct tags — AutoMigrate
+// only ever adds columns, never drops them, so a field removed from a model
+// needs an explicit drop here to actually leave the schema.
+var droppedColumns = []string{
+	// SyncRemote no longer stores a per-remote API key id: every sync remote
+	// is now authenticated with this server's own persistent serverUuid (see
+	// internal/serverid), the same value for every remote, so there is
+	// nothing per-remote left to store here.
+	`ALTER TABLE sync_remotes DROP COLUMN IF EXISTS remote_api_key_id`,
 }
 
 // Authenticate looks up username and verifies password against its bcrypt hash.

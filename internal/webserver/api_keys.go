@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/google/uuid"
+
 	"nilswitt.dev/tileserve-go/internal/auth"
 	"nilswitt.dev/tileserve-go/internal/httputil"
 	"nilswitt.dev/tileserve-go/internal/webserver/auditlog"
@@ -14,8 +16,12 @@ import (
 )
 
 // apiKeyRequest carries a caller-generated public key to register — the
-// server never sees or stores a private key (see store.CreateAPIKey).
+// server never sees or stores a private key (see store.CreateAPIKey). ID is
+// always required: for an ordinary key it's typically a freshly generated
+// UUID; for a key representing another tileserve-go server (see
+// internal/sync), it must be that server's own persistent serverUuid.
 type apiKeyRequest struct {
+	ID           string `json:"id"`
 	Name         string `json:"name"`
 	PublicKeyPEM string `json:"publicKeyPem"`
 }
@@ -52,10 +58,26 @@ func APIKeyCreateHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		rec, err := st.CreateAPIKey(r.Context(), username, req.Name, auth.UsernameFromContext(r.Context()), req.PublicKeyPEM)
+		if req.ID == "" {
+			http.Error(w, "id is required", http.StatusBadRequest)
+			return
+		}
+
+		id, err := uuid.Parse(req.ID)
+		if err != nil {
+			http.Error(w, "id must be a valid uuid", http.StatusBadRequest)
+			return
+		}
+
+		rec, err := st.CreateAPIKey(r.Context(), username, req.Name, auth.UsernameFromContext(r.Context()), req.PublicKeyPEM, id)
 		if err != nil {
 			if errors.Is(err, store.ErrInvalidPublicKeyPEM) {
 				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+
+			if errors.Is(err, store.ErrAPIKeyIDExists) {
+				http.Error(w, err.Error(), http.StatusConflict)
 				return
 			}
 

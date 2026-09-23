@@ -1,7 +1,6 @@
 export interface RemoteFormValues {
   name: string;
   baseUrl: string;
-  remoteApiKeyId: string;
   /** Kept as typed; see `parsePollInterval`. */
   pollIntervalSec: string;
 }

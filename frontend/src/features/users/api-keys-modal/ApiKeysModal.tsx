@@ -26,6 +26,11 @@ export default function ApiKeysModal({
   const confirm = useConfirm();
   const { keys, error: loadError, reloadKeys } = useApiKeys(username);
   const [error, setError] = useState<string | null>(null);
+  // Defaults to a fresh random id for the ordinary case; an admin
+  // registering another tileserve-go server overwrites it with that
+  // server's own serverUuid (see ServerPublicKeyCard) so it can sign its
+  // sync JWTs' `kid` with that same id.
+  const [id, setId] = useState<string>(() => crypto.randomUUID());
   const [name, setName] = useState('');
   const [pubkey, setPubkey] = useState('');
   const [scopesKey, setScopesKey] = useState<ApiKey | null>(null);
@@ -38,6 +43,7 @@ export default function ApiKeysModal({
   if (username !== prevUsername) {
     setPrevUsername(username);
     if (username) {
+      setId(crypto.randomUUID());
       setName('');
       setPubkey('');
       setCreatedKeyId(null);
@@ -58,13 +64,15 @@ export default function ApiKeysModal({
   };
 
   const createKey = async () => {
-    if (!username || !name.trim() || !pubkey.trim()) return;
+    if (!username || !id.trim() || !name.trim() || !pubkey.trim()) return;
     setError(null);
     try {
       const created = await api.createApiKey(username, {
+        id: id.trim(),
         name: name.trim(),
         publicKeyPem: pubkey.trim(),
       });
+      setId(crypto.randomUUID());
       setName('');
       setPubkey('');
       await reloadKeys();
@@ -115,8 +123,10 @@ export default function ApiKeysModal({
         )}
         <ApiKeysTable keys={keys} onOpenScopes={setScopesKey} onRevoke={revokeKey} />
         <CreateApiKeyForm
+          id={id}
           name={name}
           pubkey={pubkey}
+          onIdChange={setId}
           onNameChange={setName}
           onPubkeyChange={setPubkey}
           onGenerate={generateKeyPair}

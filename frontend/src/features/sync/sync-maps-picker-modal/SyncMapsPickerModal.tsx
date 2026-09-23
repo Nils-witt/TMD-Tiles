@@ -59,7 +59,6 @@ export default function SyncMapsPickerModal({
       await api.updateSyncRemote(remote.id, {
         name: remote.name,
         baseUrl: remote.baseUrl,
-        remoteApiKeyId: remote.remoteApiKeyId,
         pollIntervalSec: remote.pollIntervalSec,
         enabled: remote.enabled,
         syncAllMaps: syncAll,

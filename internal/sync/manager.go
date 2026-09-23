@@ -36,13 +36,15 @@ type runningWorker struct {
 // Manager starts, stops, and restarts one background sync worker
 // (see runRemote) per enabled sync_remotes row, keeping them in sync with
 // the database via a periodic reconciler loop (see Start). Every worker
-// authenticates using the same privateKey — this server's own persistent
-// key pair (see internal/serverkey) — rather than a key pair per remote.
+// authenticates using the same privateKey and serverUUID — this server's own
+// persistent key pair (see internal/serverkey) and persistent identity (see
+// internal/serverid) — rather than a key pair or identity per remote.
 // The zero value is not usable; construct via NewManager.
 type Manager struct {
 	st         *store.Store
 	dataRoot   string
 	privateKey *rsa.PrivateKey
+	serverUUID uuid.UUID
 	logs       *LogStore
 
 	mu      sync.Mutex
@@ -58,12 +60,17 @@ type Manager struct {
 }
 
 // NewManager returns a Manager for dataRoot, backed by st, signing every
-// outbound sync request with privateKey (see internal/serverkey.LoadPrivateKey).
-func NewManager(st *store.Store, dataRoot string, privateKey *rsa.PrivateKey) *Manager {
+// outbound sync request with privateKey (see
+// internal/serverkey.LoadPrivateKey) and naming serverUUID (see
+// internal/serverid.EnsureServerUUID) as its JWT `kid` — the same identity
+// for every remote, since it's this server's own persistent identity, not a
+// per-remote one.
+func NewManager(st *store.Store, dataRoot string, privateKey *rsa.PrivateKey, serverUUID uuid.UUID) *Manager {
 	return &Manager{
 		st:         st,
 		dataRoot:   dataRoot,
 		privateKey: privateKey,
+		serverUUID: serverUUID,
 		logs:       newLogStore(),
 		workers:    make(map[uuid.UUID]*runningWorker),
 	}
@@ -208,7 +215,6 @@ func (m *Manager) reconcile(ctx context.Context) {
 // mapsForRemote), not captured in the worker's remote snapshot.
 func configChanged(running, current store.SyncRemote) bool {
 	return running.BaseURL != current.BaseURL ||
-		running.RemoteAPIKeyID != current.RemoteAPIKeyID ||
 		running.PollIntervalSec != current.PollIntervalSec ||
 		running.SyncAllMaps != current.SyncAllMaps ||
 		running.SyncNewMaps != current.SyncNewMaps ||
@@ -231,7 +237,7 @@ func (m *Manager) startWorkerLocked(remote store.SyncRemote) {
 	go func() {
 		defer close(done)
 
-		runRemote(workerCtx, m.st, m.dataRoot, remote, m.privateKey, trigger, m.logs)
+		runRemote(workerCtx, m.st, m.dataRoot, remote, m.privateKey, m.serverUUID, trigger, m.logs)
 	}()
 }
 
@@ -265,7 +271,7 @@ func (m *Manager) ListRemoteMaps(ctx context.Context, id uuid.UUID) ([]store.Map
 		return nil, fmt.Errorf("get sync remote: %w", err)
 	}
 
-	client := NewClient(remote.BaseURL, remote.RemoteAPIKeyID, m.privateKey)
+	client := NewClient(remote.BaseURL, m.serverUUID, m.privateKey)
 
 	maps, err := client.ListMaps(ctx)
 	if err != nil {

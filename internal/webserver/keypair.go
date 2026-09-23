@@ -67,10 +67,13 @@ type serverPublicKeyResponse struct {
 // ServerPublicKeyHandler serves GET /server/public-key (admin-only): returns
 // this server's own persistent RSA public key (see internal/serverkey,
 // generated once on first startup and reused thereafter), PEM-encoded. An
-// admin copies this into another tileserve-go instance's "API keys" form to
-// register this server as a sync client there — every sync remote this
-// server pulls from is authenticated with this same key (see
-// internal/sync.Manager), not a key pair generated per remote.
+// admin copies this, together with this server's own serverUuid (see
+// GET /version), into another tileserve-go instance's "API keys" form to
+// register this server as a sync client there — the key must be registered
+// under id = this server's serverUuid, since that's the value this server
+// signs its JWTs' `kid` with. Every sync remote this server pulls from is
+// authenticated with this same key and identity (see internal/sync.Manager),
+// not a key pair or id generated per remote.
 func ServerPublicKeyHandler(_ *store.Store, keysDir string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		pemBytes, err := os.ReadFile(filepath.Join(keysDir, serverkey.PublicKeyFileName)) //nolint:gosec // G304: keysDir is a server-operator-supplied startup flag, not request input

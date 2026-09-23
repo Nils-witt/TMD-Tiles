@@ -15,16 +15,16 @@ var ErrSyncRemoteNotFound = errors.New("sync remote not found")
 
 // SyncRemote is the persisted configuration for one remote tileserve-go
 // instance this server periodically pulls a full mirror from (see
-// internal/sync). RemoteAPIKeyID is the id of the API key this server's
-// own persistent public key (see internal/serverkey) was registered as *on
-// the remote* — not a local foreign key, since that row lives in a
-// different database. Every sync remote is authenticated with that same
-// server key; there is no per-remote private key to store.
+// internal/sync). Every sync remote is authenticated with this server's own
+// persistent key pair and serverUuid (see internal/serverkey and
+// internal/serverid) — this server signs the same identity for every remote
+// it pulls from, so there is no per-remote identity or private key to store
+// here; the admin instead registers this server's public key and serverUuid
+// as an API key *on* each remote.
 type SyncRemote struct {
 	ID              uuid.UUID `json:"id" gorm:"column:id;type:uuid;primaryKey"`
 	Name            string    `json:"name" gorm:"column:name;not null"`
 	BaseURL         string    `json:"baseUrl" gorm:"column:base_url;not null"`
-	RemoteAPIKeyID  uuid.UUID `json:"remoteApiKeyId" gorm:"column:remote_api_key_id;type:uuid"`
 	PollIntervalSec int       `json:"pollIntervalSec" gorm:"column:poll_interval_sec;not null"`
 	Enabled         bool      `json:"enabled" gorm:"column:enabled;not null"`
 	// SyncAllMaps, if true, mirrors every map visible to the configured API
@@ -67,20 +67,17 @@ type SyncLogEntry struct {
 	Message string    `json:"message"`
 }
 
-// CreateSyncRemote registers a new remote to sync from. remoteAPIKeyID is
-// the id of the API key this server's own persistent public key (see
-// internal/serverkey) was registered as on that remote. syncAllMaps and
+// CreateSyncRemote registers a new remote to sync from. syncAllMaps and
 // syncNewMaps set the remote's initial selective-sync policy (see
 // SyncRemote.SyncAllMaps/SyncNewMaps); syncGeoObjects sets
 // SyncRemote.SyncGeoObjects. The explicit map selection itself is set
 // separately via SetSyncRemoteSelectedMaps, once this call has returned an
 // id to attach it to.
-func (s *Store) CreateSyncRemote(ctx context.Context, name, baseURL string, remoteAPIKeyID uuid.UUID, pollIntervalSec int, enabled, syncAllMaps, syncNewMaps, syncGeoObjects bool, createdBy string) (SyncRemote, error) {
+func (s *Store) CreateSyncRemote(ctx context.Context, name, baseURL string, pollIntervalSec int, enabled, syncAllMaps, syncNewMaps, syncGeoObjects bool, createdBy string) (SyncRemote, error) {
 	sr := SyncRemote{
 		ID:              uuid.New(),
 		Name:            name,
 		BaseURL:         baseURL,
-		RemoteAPIKeyID:  remoteAPIKeyID,
 		PollIntervalSec: pollIntervalSec,
 		Enabled:         enabled,
 		SyncAllMaps:     syncAllMaps,
@@ -125,17 +122,14 @@ func (s *Store) GetSyncRemote(ctx context.Context, id uuid.UUID) (SyncRemote, er
 	return sr, nil
 }
 
-// UpdateSyncRemote overwrites a sync remote's configuration. remoteAPIKeyID
-// is always applied (it isn't secret — GET/list responses echo it back, so
-// the UI always has a current value to resend). It returns
+// UpdateSyncRemote overwrites a sync remote's configuration. It returns
 // ErrSyncRemoteNotFound if id doesn't exist. As with CreateSyncRemote, the
 // explicit map selection is updated separately via
 // SetSyncRemoteSelectedMaps.
-func (s *Store) UpdateSyncRemote(ctx context.Context, id uuid.UUID, name, baseURL string, remoteAPIKeyID uuid.UUID, pollIntervalSec int, enabled, syncAllMaps, syncNewMaps, syncGeoObjects bool, updatedBy string) (SyncRemote, error) {
+func (s *Store) UpdateSyncRemote(ctx context.Context, id uuid.UUID, name, baseURL string, pollIntervalSec int, enabled, syncAllMaps, syncNewMaps, syncGeoObjects bool, updatedBy string) (SyncRemote, error) {
 	res := s.db.WithContext(ctx).Model(&SyncRemote{}).Where("id = ?", id).Updates(map[string]any{
 		colName:             name,
 		"base_url":          baseURL,
-		"remote_api_key_id": remoteAPIKeyID,
 		"poll_interval_sec": pollIntervalSec,
 		"enabled":           enabled,
 		"sync_all_maps":     syncAllMaps,

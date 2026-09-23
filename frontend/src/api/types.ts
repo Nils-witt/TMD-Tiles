@@ -162,7 +162,6 @@ export interface SyncRemote {
   id: string;
   name: string;
   baseUrl: string;
-  remoteApiKeyId: string;
   pollIntervalSec: number;
   enabled: boolean;
   syncAllMaps: boolean;
@@ -255,7 +254,6 @@ export interface GroupInput extends AccountPermissions {
 export interface SyncRemoteInput {
   name: string;
   baseUrl: string;
-  remoteApiKeyId: string;
   pollIntervalSec: number;
   enabled: boolean;
   syncAllMaps: boolean;

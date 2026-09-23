@@ -36,7 +36,6 @@ type syncManager interface {
 type syncRemoteRequest struct {
 	Name            string `json:"name"`
 	BaseURL         string `json:"baseUrl"`
-	RemoteAPIKeyID  string `json:"remoteApiKeyId"`
 	PollIntervalSec int    `json:"pollIntervalSec"`
 	Enabled         bool   `json:"enabled"`
 	SyncAllMaps     bool   `json:"syncAllMaps"`
@@ -75,8 +74,7 @@ func SyncRemoteCreateHandler(st *store.Store, mgr syncManager) http.HandlerFunc 
 			return
 		}
 
-		remoteAPIKeyID, ok := validateSyncRemoteRequest(w, req)
-		if !ok {
+		if !validateSyncRemoteRequest(w, req) {
 			return
 		}
 
@@ -90,7 +88,7 @@ func SyncRemoteCreateHandler(st *store.Store, mgr syncManager) http.HandlerFunc 
 			return
 		}
 
-		sr, err := st.CreateSyncRemote(r.Context(), req.Name, req.BaseURL, remoteAPIKeyID, req.PollIntervalSec, req.Enabled, req.SyncAllMaps, req.SyncNewMaps, req.SyncGeoObjects, auth.UsernameFromContext(r.Context()))
+		sr, err := st.CreateSyncRemote(r.Context(), req.Name, req.BaseURL, req.PollIntervalSec, req.Enabled, req.SyncAllMaps, req.SyncNewMaps, req.SyncGeoObjects, auth.UsernameFromContext(r.Context()))
 		if err != nil {
 			http.Error(w, "failed to create sync remote", http.StatusInternalServerError)
 			return
@@ -110,27 +108,19 @@ func SyncRemoteCreateHandler(st *store.Store, mgr syncManager) http.HandlerFunc 
 }
 
 // validateSyncRemoteRequest checks req's required fields, writing a 400 and
-// returning ok=false if invalid, along with the parsed remoteApiKeyId on
-// success. remoteApiKeyId is always required — it isn't secret, so GET/list
-// responses always echo it back for the UI to resubmit.
-func validateSyncRemoteRequest(w http.ResponseWriter, req syncRemoteRequest) (uuid.UUID, bool) {
-	if req.Name == "" || req.BaseURL == "" || req.RemoteAPIKeyID == "" {
-		http.Error(w, "name, baseUrl, and remoteApiKeyId are required", http.StatusBadRequest)
-		return uuid.UUID{}, false
-	}
-
-	remoteAPIKeyID, err := uuid.Parse(req.RemoteAPIKeyID)
-	if err != nil {
-		http.Error(w, "remoteApiKeyId must be a valid uuid", http.StatusBadRequest)
-		return uuid.UUID{}, false
+// returning ok=false if invalid.
+func validateSyncRemoteRequest(w http.ResponseWriter, req syncRemoteRequest) bool {
+	if req.Name == "" || req.BaseURL == "" {
+		http.Error(w, "name and baseUrl are required", http.StatusBadRequest)
+		return false
 	}
 
 	if req.PollIntervalSec <= 0 {
 		http.Error(w, "pollIntervalSec must be positive", http.StatusBadRequest)
-		return uuid.UUID{}, false
+		return false
 	}
 
-	return remoteAPIKeyID, true
+	return true
 }
 
 // parseUUIDList parses raw as a list of UUID strings, writing a 400 and
@@ -186,8 +176,7 @@ func SyncRemoteUpdateHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		remoteAPIKeyID, ok := validateSyncRemoteRequest(w, req)
-		if !ok {
+		if !validateSyncRemoteRequest(w, req) {
 			return
 		}
 
@@ -202,7 +191,7 @@ func SyncRemoteUpdateHandler(st *store.Store) http.HandlerFunc {
 			}
 		}
 
-		sr, err := st.UpdateSyncRemote(r.Context(), id, req.Name, req.BaseURL, remoteAPIKeyID, req.PollIntervalSec, req.Enabled, req.SyncAllMaps, req.SyncNewMaps, req.SyncGeoObjects, auth.UsernameFromContext(r.Context()))
+		sr, err := st.UpdateSyncRemote(r.Context(), id, req.Name, req.BaseURL, req.PollIntervalSec, req.Enabled, req.SyncAllMaps, req.SyncNewMaps, req.SyncGeoObjects, auth.UsernameFromContext(r.Context()))
 		if err != nil {
 			writeStoreError(w, err, store.ErrSyncRemoteNotFound, http.StatusNotFound, "sync remote not found", "failed to update sync remote")
 			return

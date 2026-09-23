@@ -258,7 +258,7 @@ func run(config *ApplicationConfig) error {
 		}
 	}()
 
-	syncManager := sync.NewManager(st, config.DataRoot, serverPrivateKey)
+	syncManager := sync.NewManager(st, config.DataRoot, serverPrivateKey, serverUUID)
 	go syncManager.Start(ctx)
 
 	oidcAuth, ldapAuth, err := newAuthenticators(ctx, config.LDAP, config.OIDC)

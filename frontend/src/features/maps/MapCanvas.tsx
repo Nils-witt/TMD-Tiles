@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GeoJSON } from 'geojson';
-import type { GeoJSONSource, Map as MapLibreMap, Marker } from 'maplibre-gl';
+import type { GeoJSONSource, Map as MapLibreMap, Marker, RasterTileSource } from 'maplibre-gl';
 import { Box } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import type { MapLayerData } from '../../api/types';
 import { useApi } from '../../hooks/useApi';
+import { useAuth } from '../../hooks/useAuth';
 import ErrorBanner from '../../components/ErrorBanner';
 import './MapCanvas.scss';
 
@@ -296,6 +297,7 @@ export default function MapCanvas({
 }) {
   const { t } = useTranslation();
   const api = useApi();
+  const { refreshSession, expireSession } = useAuth();
   const containerRef = useRef<HTMLDivElement | null>(null);
   // Read at init time only, so typing in a surrounding form doesn't rebuild the map.
   const [error, setError] = useState<string | null>(null);
@@ -322,6 +324,9 @@ export default function MapCanvas({
   const appliedLayersRef = useRef<AppliedLayers>(new Map());
   const onPointClickRef = useRef(onPointClick);
   const mapRef = useRef<MapLibreMap | undefined>(undefined);
+  // Guards against a burst of 401s from many tiles at once triggering
+  // concurrent refresh-and-reload cycles; see the 'error' handler below.
+  const reloadingTilesRef = useRef(false);
   const focusMarkerRef = useRef<Marker | undefined>(undefined);
   const markerCtorRef = useRef<typeof Marker | undefined>(undefined);
   const pointMarkersRef = useRef<Marker[]>([]);
@@ -464,10 +469,32 @@ export default function MapCanvas({
         });
       });
       // 404s are normal for tiles outside the tileset's coverage; only an
-      // auth failure means the map will stay blank.
+      // auth failure means the map will stay blank. Tile requests bypass
+      // ApiClient (MapLibre fetches them itself), so a 401 here - the
+      // session's token expired - gets the same renew-and-retry treatment as
+      // any other request, instead of just reporting the map as blocked.
       instance.on('error', (e) => {
         const status = (e.error as { status?: number } | undefined)?.status;
-        if (status === 401 || status === 403) {
+        if (status === 401) {
+          if (reloadingTilesRef.current) return;
+          reloadingTilesRef.current = true;
+          void refreshSession()
+            .then((renewed) => {
+              if (renewed) {
+                instance
+                  ?.getSource<RasterTileSource>('tiles')
+                  ?.setTiles([api.mapTileUrl(mapUuid, version)]);
+              } else {
+                expireSession();
+              }
+            })
+            .catch(() => setError(t('mapCanvas.notAuthorized')))
+            .finally(() => {
+              reloadingTilesRef.current = false;
+            });
+          return;
+        }
+        if (status === 403) {
           setError(t('mapCanvas.notAuthorized'));
         }
       });
@@ -499,7 +526,17 @@ export default function MapCanvas({
       focusMarkerRef.current = undefined;
       markerCtorRef.current = undefined;
     };
-  }, [api, mapUuid, version, handlePointClick, handleMove, handleRemove, t]);
+  }, [
+    api,
+    mapUuid,
+    version,
+    handlePointClick,
+    handleMove,
+    handleRemove,
+    t,
+    refreshSession,
+    expireSession,
+  ]);
 
   useEffect(() => {
     applyFocus(mapRef.current, focusMarkerRef.current, focus, true);

@@ -205,6 +205,8 @@ export interface VersionInfo {
   version?: string;
   commit: string;
   instanceName?: string;
+  /** This server's own persistent identifier, stable across restarts. */
+  serverUuid?: string;
 }
 
 export interface LoginResponse {

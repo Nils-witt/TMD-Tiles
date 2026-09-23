@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"nilswitt.dev/tileserve-go/internal/events"
 )
 
@@ -20,7 +22,7 @@ func TestRegisterRoutes(t *testing.T) {
 		w.Header().Set("X-Matched", "spa")
 	})
 
-	mux := registerRoutes(nil, &ApplicationConfig{}, []byte("secret"), nil, nil, nil, events.NewHub(), spaHandler)
+	mux := registerRoutes(nil, &ApplicationConfig{}, []byte("secret"), nil, nil, nil, events.NewHub(), spaHandler, uuid.New())
 
 	// Both are answered before any handler needing a store runs: the SPA
 	// catch-all for an unknown path, and the auth guard for /ws without a

@@ -16,11 +16,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
+
 	"nilswitt.dev/tileserve-go/frontend"
 	"nilswitt.dev/tileserve-go/internal/auth"
 	"nilswitt.dev/tileserve-go/internal/auth/ldap"
 	"nilswitt.dev/tileserve-go/internal/auth/oidc"
 	"nilswitt.dev/tileserve-go/internal/events"
+	"nilswitt.dev/tileserve-go/internal/serverid"
 	"nilswitt.dev/tileserve-go/internal/serverkey"
 	"nilswitt.dev/tileserve-go/internal/store"
 	"nilswitt.dev/tileserve-go/internal/sync"
@@ -232,6 +235,11 @@ func run(config *ApplicationConfig) error {
 		return fmt.Errorf("ensure/load server key: %w", err)
 	}
 
+	serverUUID, err := serverid.EnsureServerUUID(config.KeysDir)
+	if err != nil {
+		return fmt.Errorf("ensure server uuid: %w", err)
+	}
+
 	st, err := initStore(ctx, config.DBDSN, config.SeedUsername, config.SeedPassword)
 	if err != nil {
 		return err
@@ -263,7 +271,7 @@ func run(config *ApplicationConfig) error {
 		return fmt.Errorf("build frontend handler: %w", err)
 	}
 
-	mux := registerRoutes(st, config, secret, ldapAuth, oidcAuth, syncManager, hub, spaHandler)
+	mux := registerRoutes(st, config, secret, ldapAuth, oidcAuth, syncManager, hub, spaHandler, serverUUID)
 
 	addr := ":" + config.Port
 	srv := &http.Server{
@@ -287,9 +295,9 @@ func run(config *ApplicationConfig) error {
 	}()
 
 	if config.InstanceName != "" {
-		log.Printf("tileserve-go %q listening on %s", config.InstanceName, addr)
+		log.Printf("tileserve-go %q (%s) listening on %s", config.InstanceName, serverUUID, addr)
 	} else {
-		log.Printf("tileserve-go listening on %s", addr)
+		log.Printf("tileserve-go (%s) listening on %s", serverUUID, addr)
 	}
 
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -334,13 +342,13 @@ func registerServiceRoutes(mux *http.ServeMux, st *store.Store, hub *events.Hub,
 
 // registerRoutes builds the mux and wires up the full route table. See the
 // mux.Handle calls below for the route table itself.
-func registerRoutes(st *store.Store, config *ApplicationConfig, secret []byte, ldapAuth *ldap.Authenticator, oidcAuth *oidc.Authenticator, syncManager *sync.Manager, hub *events.Hub, spaHandler http.Handler) *http.ServeMux {
+func registerRoutes(st *store.Store, config *ApplicationConfig, secret []byte, ldapAuth *ldap.Authenticator, oidcAuth *oidc.Authenticator, syncManager *sync.Manager, hub *events.Hub, spaHandler http.Handler, serverUUID uuid.UUID) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
-	mux.HandleFunc("/version", webserver.VersionHandler(config.InstanceName))
+	mux.HandleFunc("/version", webserver.VersionHandler(config.InstanceName, serverUUID))
 	mux.Handle("POST /login", auth.LoginHandler(secret, st, ldapAuth))
 	mux.HandleFunc("/refresh", auth.RefreshHandler(secret, st))
 	mux.HandleFunc("/auth/methods", oidc.AuthMethodsHandler(oidcAuth != nil))

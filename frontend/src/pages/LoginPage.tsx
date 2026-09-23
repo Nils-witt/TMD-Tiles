@@ -17,6 +17,7 @@ import { useAuth } from '../hooks/useAuth';
 import { useAuthMethods } from '../hooks/useAuthMethods';
 import { useInstanceName } from '../hooks/useInstanceName';
 import Footer from '../components/Footer';
+import LanguageSwitcher from '../components/LanguageSwitcher';
 import './LoginPage.scss';
 import { ROUTES } from '../routes';
 
@@ -65,6 +66,9 @@ export default function LoginPage() {
 
   return (
     <Box className="login-page">
+      <Box className="login-page__language-switcher">
+        <LanguageSwitcher />
+      </Box>
       <Container maxWidth="xs" disableGutters>
         <Paper elevation={3}>
           <Typography variant="h5" component="h1" gutterBottom sx={{ textAlign: 'center' }}>

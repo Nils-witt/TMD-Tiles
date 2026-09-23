@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type MouseEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Badge,
   Checkbox,
@@ -90,6 +90,11 @@ export default function GeoObjectsSidebar() {
   const [filterAnchor, setFilterAnchor] = useState<HTMLElement | null>(null);
   const [sortKey, setSortKey] = useState<GeoObjectSortKey>('name');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
+  // The fixed end of a Shift-click range: the last item clicked without Shift,
+  // or the anchor pinned by the first Shift-click in a run. Stored as an id
+  // (not index) so it survives resorting/filtering; resolved against
+  // sortedGeoObjects at click time.
+  const [anchorId, setAnchorId] = useState<string | null>(null);
 
   const sortedGeoObjects = useMemo(
     () => sortGeoObjects(filteredGeoObjects, sortKey, sortDirection),
@@ -119,6 +124,47 @@ export default function GeoObjectsSidebar() {
       setSelectedGeoObjects([]);
     } else {
       setSelectedGeoObjects(filteredGeoObjects.map((o) => o.uuid));
+    }
+  };
+
+  // Plain click selects just this item; Ctrl/Cmd-click toggles it. Shift-click
+  // selects the range from the anchor (the last plain/ctrl-clicked item, or
+  // the map's current focus) to this item, replacing the selection; Ctrl/Cmd
+  // + Shift-click unions that range into the existing selection instead. The
+  // anchor doesn't move on Shift-click, so repeated Shift-clicks extend or
+  // shrink the same range.
+  const onItemClick = (e: MouseEvent, o: GeoObject) => {
+    const clickedIndex = sortedGeoObjects.findIndex((g) => g.uuid === o.uuid);
+    if (clickedIndex === -1) return;
+
+    if (e.shiftKey) {
+      const candidateAnchorId = anchorId ?? focusedId ?? o.uuid;
+      let anchorIndex = sortedGeoObjects.findIndex((g) => g.uuid === candidateAnchorId);
+      if (anchorIndex === -1) anchorIndex = clickedIndex; // stale/filtered/deleted anchor
+
+      const step = anchorIndex <= clickedIndex ? 1 : -1;
+      const rangeIds: string[] = [];
+      for (let i = anchorIndex; i !== clickedIndex + step; i += step) {
+        rangeIds.push(sortedGeoObjects[i].uuid);
+      }
+
+      if (e.ctrlKey || e.metaKey) {
+        // Move the range's ids to the end so the clicked item stays the map
+        // "focus", mirroring toggleSelectedGeoObject's append-to-end.
+        const rest = selectedGeoObjects.filter((id) => !rangeIds.includes(id));
+        setSelectedGeoObjects([...rest, ...rangeIds]);
+      } else {
+        setSelectedGeoObjects(rangeIds);
+      }
+      // Pin the anchor to whatever was actually used; a no-op once it's
+      // already pinned there.
+      setAnchorId(sortedGeoObjects[anchorIndex].uuid);
+    } else if (e.ctrlKey || e.metaKey) {
+      toggleSelectedGeoObject(o.uuid);
+      setAnchorId(o.uuid);
+    } else {
+      setSelectedGeoObjects([o.uuid]);
+      setAnchorId(o.uuid);
     }
   };
 
@@ -460,11 +506,7 @@ export default function GeoObjectsSidebar() {
                 className="geo-objects-sidebar__item"
                 selected={selectedSet.has(o.uuid)}
                 ref={o.uuid === focusedId ? focusedItemRef : undefined}
-                onClick={(e) => {
-                  // Ctrl/Cmd-click builds up a multi-selection, a plain click replaces it.
-                  if (e.ctrlKey || e.metaKey) toggleSelectedGeoObject(o.uuid);
-                  else setSelectedGeoObjects([o.uuid]);
-                }}
+                onClick={(e) => onItemClick(e, o)}
               >
                 <ListItemIcon className="geo-objects-sidebar__check">
                   <Checkbox

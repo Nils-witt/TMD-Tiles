@@ -61,3 +61,38 @@ export function sortGeoObjects(
     return primary || collator.compare(a.name, b.name);
   });
 }
+
+export interface GeoObjectGroupFilter {
+  /** Names of groups an object may belong to (OR'd together). */
+  groups: string[];
+  /** Also match objects that belong to no group at all. */
+  ungrouped: boolean;
+}
+
+export const NO_GEO_OBJECT_GROUP_FILTER: GeoObjectGroupFilter = { groups: [], ungrouped: false };
+
+export function isGeoObjectGroupFilterActive(filter: GeoObjectGroupFilter): boolean {
+  return filter.groups.length > 0 || filter.ungrouped;
+}
+
+function matchesGroupFilter(o: GeoObject, filter: GeoObjectGroupFilter): boolean {
+  const groups = o.groups ?? [];
+  if (groups.length === 0) return filter.ungrouped;
+  return filter.groups.some((g) => groups.includes(g));
+}
+
+/** `objects` narrowed by name (matched against `search`) and by group
+ * membership (`groupFilter`); both conditions must hold (AND), while
+ * multiple selected groups match on any (OR). An inactive `groupFilter`
+ * (see `isGeoObjectGroupFilterActive`) matches everything. */
+export function filterGeoObjects(
+  objects: GeoObject[],
+  search: string,
+  groupFilter: GeoObjectGroupFilter,
+): GeoObject[] {
+  const term = search.trim().toLowerCase();
+  const byName = term ? objects.filter((o) => o.name.toLowerCase().includes(term)) : objects;
+  return isGeoObjectGroupFilterActive(groupFilter)
+    ? byName.filter((o) => matchesGroupFilter(o, groupFilter))
+    : byName;
+}

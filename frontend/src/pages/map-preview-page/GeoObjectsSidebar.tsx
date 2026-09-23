@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Badge,
   Checkbox,
   Divider,
   IconButton,
@@ -17,9 +18,11 @@ import {
 import type { GeoObject } from '../../api/types';
 import './GeoObjectsSidebar.scss';
 import AddLocationAltIcon from '@mui/icons-material/AddLocationAlt';
+import CheckIcon from '@mui/icons-material/Check';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import EditRoadIcon from '@mui/icons-material/EditRoad';
+import FilterAltIcon from '@mui/icons-material/FilterAlt';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import SortIcon from '@mui/icons-material/Sort';
 import WorkspacesIcon from '@mui/icons-material/Workspaces';
@@ -32,6 +35,8 @@ import GeoObjectsImportDialog from '../../features/maps/GeoObjectsImportDialog.t
 import { geoObjectsToCsv } from '../../features/maps/geoObjectsCsv.ts';
 import {
   geoObjectSortOptions,
+  isGeoObjectGroupFilterActive,
+  NO_GEO_OBJECT_GROUP_FILTER,
   sortGeoObjects,
   type GeoObjectSortKey,
 } from '../../features/maps/geoObjectSort.ts';
@@ -53,6 +58,8 @@ export default function GeoObjectsSidebar() {
     geoObjects,
     geoObjectFilter,
     setGeoObjectFilter,
+    geoObjectGroupFilter,
+    setGeoObjectGroupFilter,
     filteredGeoObjects,
     showGeoObjectsOnMap,
     setShowGeoObjectsOnMap,
@@ -80,6 +87,7 @@ export default function GeoObjectsSidebar() {
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const [addToGroupAnchor, setAddToGroupAnchor] = useState<HTMLElement | null>(null);
   const [sortAnchor, setSortAnchor] = useState<HTMLElement | null>(null);
+  const [filterAnchor, setFilterAnchor] = useState<HTMLElement | null>(null);
   const [sortKey, setSortKey] = useState<GeoObjectSortKey>('name');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
 
@@ -158,6 +166,21 @@ export default function GeoObjectsSidebar() {
     }
   };
 
+  const toggleGroupFilter = (name: string) => {
+    const groups = geoObjectGroupFilter.groups.includes(name)
+      ? geoObjectGroupFilter.groups.filter((g) => g !== name)
+      : [...geoObjectGroupFilter.groups, name];
+    setGeoObjectGroupFilter({ ...geoObjectGroupFilter, groups });
+  };
+
+  const toggleUngroupedFilter = () =>
+    setGeoObjectGroupFilter({
+      ...geoObjectGroupFilter,
+      ungrouped: !geoObjectGroupFilter.ungrouped,
+    });
+
+  const clearGroupFilter = () => setGeoObjectGroupFilter(NO_GEO_OBJECT_GROUP_FILTER);
+
   const onAddToGroup = async (groupName: string) => {
     setAddToGroupAnchor(null);
     setActionError(null);
@@ -204,6 +227,23 @@ export default function GeoObjectsSidebar() {
                 <SortIcon />
               </IconButton>
             </Tooltip>
+            <Tooltip title={t('geoObjectsSidebar.filter')}>
+              <IconButton
+                size="small"
+                aria-label={t('geoObjectsSidebar.filterAria')}
+                aria-haspopup="menu"
+                onClick={(e) => setFilterAnchor(e.currentTarget)}
+                color={'primary'}
+              >
+                <Badge
+                  variant="dot"
+                  color="primary"
+                  invisible={!isGeoObjectGroupFilterActive(geoObjectGroupFilter)}
+                >
+                  <FilterAltIcon />
+                </Badge>
+              </IconButton>
+            </Tooltip>
             <Tooltip title={t('geoObjectsSidebar.moreActions')}>
               <IconButton
                 size="small"
@@ -247,6 +287,49 @@ export default function GeoObjectsSidebar() {
               }}
             >
               {t('geoObjectsSidebar.descending')}
+            </MenuItem>
+          </Menu>
+          <Menu
+            anchorEl={filterAnchor}
+            open={filterAnchor != null}
+            onClose={() => setFilterAnchor(null)}
+          >
+            {geoObjectGroups.map((g) => (
+              <MenuItem
+                key={g.name}
+                selected={geoObjectGroupFilter.groups.includes(g.name)}
+                onClick={() => toggleGroupFilter(g.name)}
+              >
+                {geoObjectGroupFilter.groups.includes(g.name) && (
+                  <ListItemIcon>
+                    <CheckIcon fontSize="small" />
+                  </ListItemIcon>
+                )}
+                <ListItemText inset={!geoObjectGroupFilter.groups.includes(g.name)}>
+                  {g.name}
+                </ListItemText>
+              </MenuItem>
+            ))}
+            {geoObjectGroups.length > 0 && <Divider />}
+            <MenuItem selected={geoObjectGroupFilter.ungrouped} onClick={toggleUngroupedFilter}>
+              {geoObjectGroupFilter.ungrouped && (
+                <ListItemIcon>
+                  <CheckIcon fontSize="small" />
+                </ListItemIcon>
+              )}
+              <ListItemText inset={!geoObjectGroupFilter.ungrouped}>
+                {t('geoObjectsSidebar.ungrouped')}
+              </ListItemText>
+            </MenuItem>
+            <Divider />
+            <MenuItem
+              disabled={!isGeoObjectGroupFilterActive(geoObjectGroupFilter)}
+              onClick={() => {
+                clearGroupFilter();
+                setFilterAnchor(null);
+              }}
+            >
+              {t('common.clear')}
             </MenuItem>
           </Menu>
           <Menu anchorEl={menuAnchor} open={menuAnchor != null} onClose={() => setMenuAnchor(null)}>

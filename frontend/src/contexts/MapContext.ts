@@ -8,6 +8,7 @@ import type {
   MapVersion,
 } from '../api/types.ts';
 import type { GeoObjectImportItem } from '../features/maps/geoObjectsCsv.ts';
+import type { GeoObjectGroupFilter } from '../features/maps/geoObjectSort.ts';
 import type { LayerDraftControls } from '../features/maps/useLayerDraft.ts';
 
 export interface MapData {
@@ -23,7 +24,11 @@ export interface MapData {
   /** Text the geo-object list is filtered by (matched against the name). */
   geoObjectFilter: string;
   setGeoObjectFilter: (filter: string) => void;
-  /** `geoObjects` narrowed down by `geoObjectFilter`. */
+  /** Group membership the geo-object list is filtered by; empty groups + `ungrouped`
+   * false matches everything. Combined (AND) with `geoObjectFilter`. */
+  geoObjectGroupFilter: GeoObjectGroupFilter;
+  setGeoObjectGroupFilter: (filter: GeoObjectGroupFilter) => void;
+  /** `geoObjects` narrowed down by `geoObjectFilter` and `geoObjectGroupFilter`. */
   filteredGeoObjects: GeoObject[];
   /** Whether the (filtered) geo objects are drawn on the map, not just the selected one. */
   showGeoObjectsOnMap: boolean;

@@ -15,6 +15,11 @@ import { queryKeys } from '../api/queryKeys.ts';
 import { useApiQuery } from '../hooks/useApiQuery.ts';
 import { MapContext, type MapData } from './MapContext.ts';
 import type { GeoObjectImportItem } from '../features/maps/geoObjectsCsv.ts';
+import {
+  filterGeoObjects,
+  NO_GEO_OBJECT_GROUP_FILTER,
+  type GeoObjectGroupFilter,
+} from '../features/maps/geoObjectSort.ts';
 import { layerColor } from '../features/maps/layerColors.ts';
 import { draftDocument } from '../features/maps/layerDraft.ts';
 import { useLayerDraft } from '../features/maps/useLayerDraft.ts';
@@ -110,10 +115,13 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
   );
 
   const [geoObjectFilter, setGeoObjectFilter] = useState('');
-  const filteredGeoObjects = useMemo(() => {
-    const term = geoObjectFilter.toLowerCase();
-    return geoObjects.filter((o) => o.name.toLowerCase().includes(term));
-  }, [geoObjects, geoObjectFilter]);
+  const [geoObjectGroupFilter, setGeoObjectGroupFilter] = useState<GeoObjectGroupFilter>(
+    NO_GEO_OBJECT_GROUP_FILTER,
+  );
+  const filteredGeoObjects = useMemo(
+    () => filterGeoObjects(geoObjects, geoObjectFilter, geoObjectGroupFilter),
+    [geoObjects, geoObjectFilter, geoObjectGroupFilter],
+  );
 
   const [showGeoObjectsOnMap, setShowGeoObjectsOnMap] = useState(false);
 
@@ -467,6 +475,8 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
       geoObjects,
       geoObjectFilter,
       setGeoObjectFilter,
+      geoObjectGroupFilter,
+      setGeoObjectGroupFilter,
       filteredGeoObjects,
       showGeoObjectsOnMap,
       setShowGeoObjectsOnMap,
@@ -508,6 +518,7 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
       setSelectedVersion,
       geoObjects,
       geoObjectFilter,
+      geoObjectGroupFilter,
       filteredGeoObjects,
       showGeoObjectsOnMap,
       selectedGeoObjects,

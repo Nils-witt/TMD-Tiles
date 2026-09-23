@@ -402,6 +402,8 @@
     "createNew": "Create new geo object",
     "sort": "Sort",
     "sortAria": "Sort geo objects",
+    "filter": "Filter",
+    "filterAria": "Filter geo objects",
     "moreActions": "More actions",
     "ascending": "Ascending",
     "descending": "Descending",
@@ -418,6 +420,7 @@
     "addToGroup": "Add to group",
     "deleteSelected": "Delete selected objects",
     "selectAria": "Select {{name}}",
+    "ungrouped": "Ungrouped",
     "empty": "No geo objects for this version or filter"
   },
   "registerRemoteCard": {

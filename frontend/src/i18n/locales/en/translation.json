@@ -404,6 +404,12 @@
     "sortAria": "Sort geo objects",
     "filter": "Filter",
     "filterAria": "Filter geo objects",
+    "display": "Display",
+    "displayAria": "Choose fields shown in the list",
+    "displayFields": {
+      "address": "Address",
+      "coordinates": "Coordinates"
+    },
     "moreActions": "More actions",
     "ascending": "Ascending",
     "descending": "Descending",

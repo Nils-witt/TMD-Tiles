@@ -404,6 +404,12 @@
     "sortAria": "Geoobjekte sortieren",
     "filter": "Filtern",
     "filterAria": "Geoobjekte filtern",
+    "display": "Anzeige",
+    "displayAria": "Angezeigte Felder auswählen",
+    "displayFields": {
+      "address": "Adresse",
+      "coordinates": "Koordinaten"
+    },
     "moreActions": "Weitere Aktionen",
     "ascending": "Aufsteigend",
     "descending": "Absteigend",

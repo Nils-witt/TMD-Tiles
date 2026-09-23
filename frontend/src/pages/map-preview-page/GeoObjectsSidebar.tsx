@@ -25,6 +25,7 @@ import EditRoadIcon from '@mui/icons-material/EditRoad';
 import FilterAltIcon from '@mui/icons-material/FilterAlt';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import SortIcon from '@mui/icons-material/Sort';
+import ViewListIcon from '@mui/icons-material/ViewList';
 import WorkspacesIcon from '@mui/icons-material/Workspaces';
 import { useTranslation } from 'react-i18next';
 import { useMap } from '../../hooks/useMap.ts';
@@ -40,17 +41,18 @@ import {
   sortGeoObjects,
   type GeoObjectSortKey,
 } from '../../features/maps/geoObjectSort.ts';
+import {
+  geoObjectDisplayFieldOptions,
+  geoObjectDisplayLines,
+  loadGeoObjectDisplayFields,
+  saveGeoObjectDisplayFields,
+  type GeoObjectDisplayField,
+} from '../../features/maps/geoObjectDisplayFields.ts';
 import type { SortDirection } from '../../lib/sort.ts';
 import ErrorBanner from '../../components/ErrorBanner.tsx';
 import { useConfirm } from '../../hooks/useConfirm.ts';
 import SyncedMapNotice from '../../features/maps/SyncedMapNotice.tsx';
 import { isSyncedMap } from '../../features/maps/syncedMap.ts';
-
-function addressLine(o: GeoObject): string {
-  const street = [o.street, o.housenumber].filter(Boolean).join(' ');
-  const city = [o.postcode, o.city].filter(Boolean).join(' ');
-  return [street, city].filter(Boolean).join(', ');
-}
 
 export default function GeoObjectsSidebar() {
   const { t } = useTranslation();
@@ -88,8 +90,13 @@ export default function GeoObjectsSidebar() {
   const [addToGroupAnchor, setAddToGroupAnchor] = useState<HTMLElement | null>(null);
   const [sortAnchor, setSortAnchor] = useState<HTMLElement | null>(null);
   const [filterAnchor, setFilterAnchor] = useState<HTMLElement | null>(null);
+  const [displayAnchor, setDisplayAnchor] = useState<HTMLElement | null>(null);
   const [sortKey, setSortKey] = useState<GeoObjectSortKey>('name');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
+  // Which fields show under an object's name in the list; persisted across sessions.
+  const [displayFields, setDisplayFields] = useState<GeoObjectDisplayField[]>(
+    loadGeoObjectDisplayFields,
+  );
   // The fixed end of a Shift-click range: the last item clicked without Shift,
   // or the anchor pinned by the first Shift-click in a run. Stored as an id
   // (not index) so it survives resorting/filtering; resolved against
@@ -227,6 +234,14 @@ export default function GeoObjectsSidebar() {
 
   const clearGroupFilter = () => setGeoObjectGroupFilter(NO_GEO_OBJECT_GROUP_FILTER);
 
+  const toggleDisplayField = (field: GeoObjectDisplayField) => {
+    const next = displayFields.includes(field)
+      ? displayFields.filter((f) => f !== field)
+      : [...displayFields, field];
+    setDisplayFields(next);
+    saveGeoObjectDisplayFields(next);
+  };
+
   const onAddToGroup = async (groupName: string) => {
     setAddToGroupAnchor(null);
     setActionError(null);
@@ -288,6 +303,17 @@ export default function GeoObjectsSidebar() {
                 >
                   <FilterAltIcon />
                 </Badge>
+              </IconButton>
+            </Tooltip>
+            <Tooltip title={t('geoObjectsSidebar.display')}>
+              <IconButton
+                size="small"
+                aria-label={t('geoObjectsSidebar.displayAria')}
+                aria-haspopup="menu"
+                onClick={(e) => setDisplayAnchor(e.currentTarget)}
+                color={'primary'}
+              >
+                <ViewListIcon />
               </IconButton>
             </Tooltip>
             <Tooltip title={t('geoObjectsSidebar.moreActions')}>
@@ -377,6 +403,26 @@ export default function GeoObjectsSidebar() {
             >
               {t('common.clear')}
             </MenuItem>
+          </Menu>
+          <Menu
+            anchorEl={displayAnchor}
+            open={displayAnchor != null}
+            onClose={() => setDisplayAnchor(null)}
+          >
+            {geoObjectDisplayFieldOptions(t).map(({ key, label }) => (
+              <MenuItem
+                key={key}
+                selected={displayFields.includes(key)}
+                onClick={() => toggleDisplayField(key)}
+              >
+                {displayFields.includes(key) && (
+                  <ListItemIcon>
+                    <CheckIcon fontSize="small" />
+                  </ListItemIcon>
+                )}
+                <ListItemText inset={!displayFields.includes(key)}>{label}</ListItemText>
+              </MenuItem>
+            ))}
           </Menu>
           <Menu anchorEl={menuAnchor} open={menuAnchor != null} onClose={() => setMenuAnchor(null)}>
             <MenuItem
@@ -476,69 +522,72 @@ export default function GeoObjectsSidebar() {
         {map && <SyncedMapNotice map={map} />}
         <ErrorBanner message={actionError} />
         <List dense disablePadding className="geo-objects-sidebar__list">
-          {sortedGeoObjects.map((o) => (
-            <ListItem
-              key={o.uuid}
-              divider
-              disablePadding
-              secondaryAction={
-                <>
-                  <IconButton
-                    onClick={() => setEditingObject(o)}
-                    aria-label={t('common.edit')}
-                    color={'warning'}
-                    disabled={readOnly}
-                  >
-                    <EditIcon />
-                  </IconButton>
-                  <IconButton
-                    onClick={() => void onDeleteObjects([o])}
-                    aria-label={t('common.delete')}
-                    color={'error'}
-                    disabled={readOnly}
-                  >
-                    <DeleteIcon />
-                  </IconButton>
-                </>
-              }
-            >
-              <ListItemButton
-                className="geo-objects-sidebar__item"
-                selected={selectedSet.has(o.uuid)}
-                ref={o.uuid === focusedId ? focusedItemRef : undefined}
-                onClick={(e) => onItemClick(e, o)}
+          {sortedGeoObjects.map((o) => {
+            const lines = geoObjectDisplayLines(o, displayFields);
+            return (
+              <ListItem
+                key={o.uuid}
+                divider
+                disablePadding
+                secondaryAction={
+                  <>
+                    <IconButton
+                      onClick={() => setEditingObject(o)}
+                      aria-label={t('common.edit')}
+                      color={'warning'}
+                      disabled={readOnly}
+                    >
+                      <EditIcon />
+                    </IconButton>
+                    <IconButton
+                      onClick={() => void onDeleteObjects([o])}
+                      aria-label={t('common.delete')}
+                      color={'error'}
+                      disabled={readOnly}
+                    >
+                      <DeleteIcon />
+                    </IconButton>
+                  </>
+                }
               >
-                <ListItemIcon className="geo-objects-sidebar__check">
-                  <Checkbox
-                    size="small"
-                    edge="start"
-                    checked={selectedSet.has(o.uuid)}
-                    tabIndex={-1}
-                    disableRipple
-                    onClick={(e) => e.stopPropagation()}
-                    onChange={() => toggleSelectedGeoObject(o.uuid)}
-                    slotProps={{
-                      input: { 'aria-label': t('geoObjectsSidebar.selectAria', { name: o.name }) },
-                    }}
+                <ListItemButton
+                  className="geo-objects-sidebar__item"
+                  selected={selectedSet.has(o.uuid)}
+                  ref={o.uuid === focusedId ? focusedItemRef : undefined}
+                  onClick={(e) => onItemClick(e, o)}
+                >
+                  <ListItemIcon className="geo-objects-sidebar__check">
+                    <Checkbox
+                      size="small"
+                      edge="start"
+                      checked={selectedSet.has(o.uuid)}
+                      tabIndex={-1}
+                      disableRipple
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={() => toggleSelectedGeoObject(o.uuid)}
+                      slotProps={{
+                        input: {
+                          'aria-label': t('geoObjectsSidebar.selectAria', { name: o.name }),
+                        },
+                      }}
+                    />
+                  </ListItemIcon>
+                  <ListItemText
+                    primary={o.name}
+                    secondary={
+                      lines.length > 0 &&
+                      lines.map((line, i) => (
+                        <span key={i}>
+                          {i > 0 && <br />}
+                          {line}
+                        </span>
+                      ))
+                    }
                   />
-                </ListItemIcon>
-                <ListItemText
-                  primary={o.name}
-                  secondary={
-                    <>
-                      {addressLine(o) && (
-                        <>
-                          {addressLine(o)}
-                          <br />
-                        </>
-                      )}
-                      {o.latitude.toFixed(6)}, {o.longitude.toFixed(6)}
-                    </>
-                  }
-                />
-              </ListItemButton>
-            </ListItem>
-          ))}
+                </ListItemButton>
+              </ListItem>
+            );
+          })}
           {filteredGeoObjects.length === 0 && (
             <ListItem>
               <ListItemText

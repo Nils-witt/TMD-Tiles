@@ -52,6 +52,19 @@ func (c *ttlCache[K, V]) invalidate(key K) {
 	c.mu.Unlock()
 }
 
+// invalidateWhere drops every cached entry whose key matches. Used where a
+// change affects a known subset of keys that can't be listed up front — e.g.
+// every per-map entry for one user, whatever maps those happen to be.
+func (c *ttlCache[K, V]) invalidateWhere(match func(K) bool) {
+	c.mu.Lock()
+	for k := range c.m {
+		if match(k) {
+			delete(c.m, k)
+		}
+	}
+	c.mu.Unlock()
+}
+
 // clear drops every cached entry. Used where a single change can affect an
 // unbounded/unenumerable set of keys — e.g. updating a group's permissions
 // or per-map grants affects every one of its members, which the cache has

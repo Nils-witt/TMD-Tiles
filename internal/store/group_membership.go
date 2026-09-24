@@ -95,12 +95,10 @@ func (s *Store) replaceGroupMembership(ctx context.Context, username string, ids
 	}
 
 	s.permsCache.invalidate(username)
-	// mapPermCache entries for (mapID, username) aren't individually
-	// invalidated here (unlike SetMapPermission's targeted invalidation) —
-	// there's no cheap way to enumerate every map a newly-synced group
-	// grants access to. Accept up to cacheTTL staleness for group-derived
-	// per-map grants right after a login, consistent with this cache's
-	// existing tolerance elsewhere.
+	// Which maps the old or new groups grant access to isn't known here, so
+	// drop every per-map entry for username rather than leaving a group
+	// they just left granting its per-map access until the entry expires.
+	s.mapPermCache.invalidateWhere(func(k mapPermKey) bool { return k.username == username })
 
 	return nil
 }

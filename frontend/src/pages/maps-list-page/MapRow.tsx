@@ -110,7 +110,6 @@ export default function MapRow({
             <Tooltip title={t('mapRow.view')}>
               <IconButton
                 size="small"
-                disabled={!map.currentVersion}
                 title={!map.currentVersion ? t('mapRow.noUploadedVersionYet') : undefined}
                 component={Link}
                 to={ROUTES.map(map.uuid)}

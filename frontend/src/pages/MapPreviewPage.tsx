@@ -11,6 +11,8 @@ import PageNotice from '../components/PageNotice.tsx';
 import RouteFallback from '../components/RouteFallback.tsx';
 import { useMap } from '../hooks/useMap.ts';
 import MapDetailsSideBar from './map-preview-page/MapDetailsSideBar.tsx';
+import VersionsModalContent from '../features/maps/versions-modal/VersionsModalContent.tsx';
+import { useCurrentPermissions } from '../hooks/useCurrentPermissions.ts';
 
 const NO_HANDLES: MapHandle[] = [];
 
@@ -29,7 +31,10 @@ export default function MapPreviewPage() {
     layerColors,
     layerDraft,
     error,
+    reloadVersions,
   } = useMap();
+
+  const { isAdmin } = useCurrentPermissions();
 
   // A new object each time the selection or the list changes, which is what
   // makes MapCanvas re-center on the (last) selected geo object.
@@ -97,7 +102,19 @@ export default function MapPreviewPage() {
     if (error) return <PageNotice message={error} />;
     // The map lists a current version, so its version list is still loading.
     if (map.currentVersion) return <RouteFallback />;
-    return <PageNotice message={t('mapPreview.noUploadedVersion')} />;
+    return (
+      <>
+        <PageNotice message={t('mapPreview.noUploadedVersion')} />
+        {isAdmin && (
+          <VersionsModalContent
+            map={map}
+            isAdmin={isAdmin}
+            onClose={() => void 0}
+            onUploaded={() => reloadVersions()}
+          />
+        )}
+      </>
+    );
   }
   return (
     <Box className="map-preview-page">

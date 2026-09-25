@@ -15,6 +15,18 @@ type ApplicationOIDCConfig struct {
 	ClientID     string
 	ClientSecret string
 	RedirectURL  string
+
+	// AccessTokenAudiences, if non-empty, lets API clients present a JWT
+	// access token directly as their bearer token, provided its aud claim
+	// contains at least one of these values. Tokens are accepted from the
+	// login provider above (if configured) and from AccessTokenIssuers (see
+	// oidc.NewAccessTokenAuthenticator).
+	AccessTokenAudiences []string
+
+	// AccessTokenIssuers are additional issuers whose access tokens are
+	// trusted alongside the login provider's. They don't need login to be
+	// configured at all.
+	AccessTokenIssuers []string
 }
 
 // NewOIDCAuthenticator builds an OIDC authenticator from config, or returns

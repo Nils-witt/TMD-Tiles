@@ -277,6 +277,11 @@ var secondaryIndexes = []string{
 	// exclude it or every password-only row would collide on the shared ''
 	// default.
 	`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_oidc_identity ON users (oidc_issuer, oidc_subject) WHERE oidc_subject <> ''`,
+	// Accounts are looked up by subject alone (see FindUserByOIDCSubject).
+	// Not unique: accounts provisioned while lookups were still keyed by
+	// issuer+subject may share a subject, and a unique index would then
+	// fail to build.
+	`CREATE INDEX IF NOT EXISTS idx_users_oidc_subject ON users (oidc_subject) WHERE oidc_subject <> ''`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_ldap_identity ON users (ldap_dn) WHERE ldap_dn <> ''`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS idx_groups_ldap_dn ON groups (ldap_group_dn) WHERE ldap_group_dn <> ''`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS idx_groups_oidc_claim ON groups (oidc_group_claim) WHERE oidc_group_claim <> ''`,

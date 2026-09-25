@@ -9,13 +9,19 @@ import (
 	"fmt"
 )
 
-// FindUserByOIDCIdentity returns the username of the local account linked to
-// the given OIDC issuer+subject pair (see CreateOIDCUser), or
-// ErrUserNotFound if no account is linked yet.
-func (s *Store) FindUserByOIDCIdentity(ctx context.Context, issuer, subject string) (string, error) {
+// FindUserByOIDCSubject returns the username of the local account linked to
+// the given OIDC subject (see CreateOIDCUser), or ErrUserNotFound if no
+// account is linked yet. The issuer is deliberately not part of the key:
+// every trusted issuer (the login provider and any additional access-token
+// issuers) is assumed to share one subject namespace, so the same subject
+// arriving via different issuers is the same account. If more than one
+// account is linked to subject — possible for accounts provisioned before
+// accounts were keyed this way, or by two concurrent first logins via
+// different issuers — the oldest one wins, consistently.
+func (s *Store) FindUserByOIDCSubject(ctx context.Context, subject string) (string, error) {
 	var username string
 
-	err := s.db.WithContext(ctx).Raw(`SELECT username FROM users WHERE oidc_issuer = ? AND oidc_subject = ?`, issuer, subject).Row().Scan(&username)
+	err := s.db.WithContext(ctx).Raw(`SELECT username FROM users WHERE oidc_subject = ? ORDER BY created_at, id LIMIT 1`, subject).Row().Scan(&username)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrUserNotFound
 	}
@@ -27,9 +33,10 @@ func (s *Store) FindUserByOIDCIdentity(ctx context.Context, issuer, subject stri
 	return username, nil
 }
 
-// CreateOIDCUser auto-provisions a local account for a first-time login at
-// the given OIDC issuer+subject, linking it so a later login at the same
-// identity resolves back to it via FindUserByOIDCIdentity. It starts with no
+// CreateOIDCUser auto-provisions a local account for a first-time login as
+// the given OIDC subject, linking it so a later login as that subject — via
+// any trusted issuer — resolves back to it via FindUserByOIDCSubject. issuer
+// is recorded as the one the account was first seen from. It starts with no
 // permissions at all (can_create/edit/delete and is_admin all false) — least
 // privilege for an identity nobody has vetted; an admin grants whatever
 // access is appropriate afterward via the existing /users API. Its

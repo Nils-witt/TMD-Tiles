@@ -267,11 +267,11 @@ func TestParseBearerTokenAPIKey(t *testing.T) {
 // the two-arg-plus-next shape the old RequireAuth/OptionalAuth middlewares
 // had, which the rest of this file's tests are written against.
 func requireAuth(secret []byte, resolver authjwt.APIKeySigningKeyResolver, next http.Handler) http.Handler {
-	return Middleware(secret, resolver, next, true)
+	return Middleware(secret, resolver, nil, next, true)
 }
 
 func optionalAuth(secret []byte, resolver authjwt.APIKeySigningKeyResolver, next http.Handler) http.Handler {
-	return Middleware(secret, resolver, next, false)
+	return Middleware(secret, resolver, nil, next, false)
 }
 
 // authProbe wraps an http.HandlerFunc with an isolated record of whether it
@@ -452,4 +452,72 @@ func TestOptionalAuth(t *testing.T) {
 			t.Fatalf("username in context = %q, want %q", probe.username, testUsername)
 		}
 	})
+}
+
+// testOIDCToken is the raw bearer value fakeAccessTokens handles in
+// TestMiddlewareAccessTokens.
+const testOIDCToken = "oidc-token"
+
+// fakeAccessTokens is an AccessTokenAuthenticator that handles exactly one
+// token value, accepting it as username unless rejected is set.
+type fakeAccessTokens struct {
+	token    string
+	username string
+	rejected bool
+}
+
+func (f fakeAccessTokens) AuthenticateAccessToken(_ context.Context, raw string) (string, bool, error) {
+	if raw != f.token {
+		return "", false, nil
+	}
+
+	if f.rejected {
+		return "", true, errors.New("rejected")
+	}
+
+	return f.username, true, nil
+}
+
+func TestMiddlewareAccessTokens(t *testing.T) {
+	t.Parallel()
+
+	secret := []byte("test-secret")
+	loginToken := signToken(t, secret, testUsername, time.Hour)
+
+	tests := []struct {
+		name         string
+		accessTokens fakeAccessTokens
+		token        string
+		wantStatus   int
+		wantUsername string
+	}{
+		{name: "handled access token authenticates", accessTokens: fakeAccessTokens{token: testOIDCToken, username: "bob"}, token: testOIDCToken, wantStatus: http.StatusOK, wantUsername: "bob"},
+		{name: "rejected access token is 401", accessTokens: fakeAccessTokens{token: testOIDCToken, rejected: true}, token: testOIDCToken, wantStatus: http.StatusUnauthorized},
+		{name: "unhandled token falls through to login jwt", accessTokens: fakeAccessTokens{token: testOIDCToken, username: "bob"}, token: loginToken, wantStatus: http.StatusOK, wantUsername: testUsername},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			probe := &authProbe{}
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/maps", nil)
+			r.Header.Set("Authorization", "Bearer "+tc.token)
+
+			w := httptest.NewRecorder()
+			Middleware(secret, fakeAPIKeyResolver{}, tc.accessTokens, probe.handler(), true).ServeHTTP(w, r)
+
+			if w.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d", w.Code, tc.wantStatus)
+			}
+
+			if probe.username != tc.wantUsername {
+				t.Fatalf("username = %q, want %q", probe.username, tc.wantUsername)
+			}
+
+			if probe.hasAPIKeyID {
+				t.Fatal("an access token must never carry an API key id")
+			}
+		})
+	}
 }

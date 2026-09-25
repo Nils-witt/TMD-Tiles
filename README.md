@@ -396,9 +396,30 @@ what's registered with the provider, e.g. `https://tiles.example.com/login/oidc/
 
 When enabled, `GET /login/oidc` starts the provider's login flow and `GET /login/oidc/callback` completes it; both
 the `/login` and `/ui/` pages show a "Sign in with SSO" button once `GET /auth/methods` reports `oidc: true`. The
-first login from a given provider identity auto-creates a local account (linked to that identity for future
+first login as a given subject (`sub` claim) auto-creates a local account (linked to that subject for future
 logins) with no permissions at all — grant it whatever access is appropriate via the Users tab in `/ui/` or the
 `/users` API.
+
+### Using OIDC access tokens with the API
+
+Set `-oidc-access-token-audience`/`OIDC_ACCESS_TOKEN_AUDIENCE` to let API clients send a JWT access token directly as
+`Authorization: Bearer <access token>`, without going through `/login/oidc` first. It takes a comma-separated list;
+a token is accepted if its `aud` contains at least one of them — e.g. the client id, or a dedicated API audience
+configured at the provider (for Keycloak, add an "Audience" mapper to the client scope).
+
+Tokens are trusted from the login provider above (if configured) and from every issuer listed in
+`-oidc-access-token-issuers`/`OIDC_ACCESS_TOKEN_ISSUERS` (comma-separated issuer URLs, each discovered at startup via
+its `/.well-known/openid-configuration`). Additional issuers work without OIDC login being configured at all. A
+token must name one of these issuers in `iss`, be signed with one of that issuer's published keys (its JWKS), and be
+unexpired; ID tokens are rejected.
+
+The token's subject resolves to a local account the same way a browser login does, auto-provisioning one on first
+use. Accounts are keyed by `sub` alone, not by issuer, so the same subject arriving via the login provider or any
+additional issuer is one account. **Only trust issuers that share one subject namespace** (e.g. the same identity
+provider reachable under several issuer URLs): any trusted issuer can act as any account whose `sub` it can put
+into a token. If several accounts were already linked to the same subject, the oldest one is used. Group membership is
+synced from the token's `groups` claim only if the access token carries one. Opaque (non-JWT) access tokens are not
+supported.
 
 ## LDAP login
 

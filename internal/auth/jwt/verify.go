@@ -84,6 +84,18 @@ func resolveTokenKey(ctx context.Context, secret []byte, resolver APIKeySigningK
 	}
 }
 
+// BearerTokenFromRequest returns the raw bearer credential from the
+// request's Authorization header, falling back to its ?token= query
+// parameter, or "" if it supplied neither.
+func BearerTokenFromRequest(r *http.Request) string {
+	tokenString, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || tokenString == "" {
+		tokenString = r.URL.Query().Get("token")
+	}
+
+	return tokenString
+}
+
 // ParseBearerToken extracts and validates a bearer credential from the
 // request's Authorization header or ?token= query parameter. Every
 // credential is a JWT: one with no `kid` header is a human login/refresh
@@ -100,11 +112,7 @@ func resolveTokenKey(ctx context.Context, secret []byte, resolver APIKeySigningK
 // for a human login/refresh token (which never carries one); it is only
 // ever non-zero alongside a successfully validated API-key token.
 func ParseBearerToken(secret []byte, resolver APIKeySigningKeyResolver, r *http.Request) (username string, apiKeyID uuid.UUID, hadToken, valid bool) {
-	tokenString, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || tokenString == "" {
-		tokenString = r.URL.Query().Get("token")
-	}
-
+	tokenString := BearerTokenFromRequest(r)
 	if tokenString == "" {
 		return "", uuid.Nil, false, false
 	}

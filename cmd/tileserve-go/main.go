@@ -80,6 +80,21 @@ func envBool(key string) bool {
 	return os.Getenv(key) == "true"
 }
 
+// splitList splits a comma-separated list, trimming whitespace around each
+// entry and skipping blank ones. An empty or all-blank raw value returns a
+// nil slice.
+func splitList(raw string) []string {
+	var values []string
+
+	for entry := range strings.SplitSeq(raw, ",") {
+		if entry = strings.TrimSpace(entry); entry != "" {
+			values = append(values, entry)
+		}
+	}
+
+	return values
+}
+
 // parseSubnets parses a comma-separated list of CIDR subnets (e.g.
 // "10.0.0.0/8,192.168.1.0/24") into their parsed form, skipping blank
 // entries. An empty or all-blank raw value returns a nil slice.
@@ -126,6 +141,8 @@ func main() {
 	oidcClientID := flag.String("oidc-client-id", envOrDefault("OIDC_CLIENT_ID", ""), "OpenID Connect client id (env OIDC_CLIENT_ID)")
 	oidcClientSecret := flag.String("oidc-client-secret", envOrDefault("OIDC_CLIENT_SECRET", ""), "OpenID Connect client secret (env OIDC_CLIENT_SECRET)")
 	oidcRedirectURL := flag.String("oidc-redirect-url", envOrDefault("OIDC_REDIRECT_URL", ""), "OpenID Connect redirect URL, must exactly match what's registered with the provider, e.g. https://tiles.example.com/login/oidc/callback (env OIDC_REDIRECT_URL)")
+	oidcAccessTokenAudience := flag.String("oidc-access-token-audience", envOrDefault("OIDC_ACCESS_TOKEN_AUDIENCE", ""), "comma-separated audiences; if set, also accept JWT access tokens from the OpenID Connect login provider and -oidc-access-token-issuers directly as API bearer tokens, provided their aud claim contains at least one of these values (often the client id or a dedicated API audience) (env OIDC_ACCESS_TOKEN_AUDIENCE)")
+	oidcAccessTokenIssuers := flag.String("oidc-access-token-issuers", envOrDefault("OIDC_ACCESS_TOKEN_ISSUERS", ""), "comma-separated issuer URLs whose JWT access tokens are accepted as API bearer tokens in addition to -oidc-issuer-url's; each is discovered via its /.well-known/openid-configuration; requires -oidc-access-token-audience, but not OpenID Connect login (env OIDC_ACCESS_TOKEN_ISSUERS)")
 	ldapURL := flag.String("ldap-url", envOrDefault("LDAP_URL", ""), "LDAP server URL, e.g. ldaps://ldap.example.com:636; set together with -ldap-base-dn and -ldap-user-filter to let /login fall back to LDAP bind authentication for accounts not known locally (env LDAP_URL)")
 	ldapBindDN := flag.String("ldap-bind-dn", envOrDefault("LDAP_BIND_DN", ""), "DN of the service account used to search for a user's entry; leave unset to search anonymously (env LDAP_BIND_DN)")
 	ldapBindPassword := flag.String("ldap-bind-password", envOrDefault("LDAP_BIND_PASSWORD", ""), "password for -ldap-bind-dn (env LDAP_BIND_PASSWORD)")
@@ -159,6 +176,9 @@ func main() {
 			ClientID:     *oidcClientID,
 			ClientSecret: *oidcClientSecret,
 			RedirectURL:  *oidcRedirectURL,
+
+			AccessTokenAudiences: splitList(*oidcAccessTokenAudience),
+			AccessTokenIssuers:   splitList(*oidcAccessTokenIssuers),
 		},
 		LDAP: auth.ApplicationLDAPConfig{
 			URL:                *ldapURL,
@@ -271,7 +291,12 @@ func run(config *ApplicationConfig) error {
 		return fmt.Errorf("build frontend handler: %w", err)
 	}
 
-	mux := registerRoutes(st, config, secret, ldapAuth, oidcAuth, syncManager, hub, spaHandler, serverUUID)
+	accessTokens, err := newAccessTokenAuthenticator(ctx, st, oidcAuth, config.OIDC)
+	if err != nil {
+		return err
+	}
+
+	mux := registerRoutes(st, config, secret, ldapAuth, oidcAuth, accessTokens, syncManager, hub, spaHandler, serverUUID)
 
 	addr := ":" + config.Port
 	srv := &http.Server{
@@ -342,7 +367,7 @@ func registerServiceRoutes(mux *http.ServeMux, st *store.Store, hub *events.Hub,
 
 // registerRoutes builds the mux and wires up the full route table. See the
 // mux.Handle calls below for the route table itself.
-func registerRoutes(st *store.Store, config *ApplicationConfig, secret []byte, ldapAuth *ldap.Authenticator, oidcAuth *oidc.Authenticator, syncManager *sync.Manager, hub *events.Hub, spaHandler http.Handler, serverUUID uuid.UUID) *http.ServeMux {
+func registerRoutes(st *store.Store, config *ApplicationConfig, secret []byte, ldapAuth *ldap.Authenticator, oidcAuth *oidc.Authenticator, accessTokens auth.AccessTokenAuthenticator, syncManager *sync.Manager, hub *events.Hub, spaHandler http.Handler, serverUUID uuid.UUID) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -359,11 +384,11 @@ func registerRoutes(st *store.Store, config *ApplicationConfig, secret []byte, l
 	}
 
 	guardAuth := func(h http.Handler) http.Handler {
-		return auth.Middleware(secret, st, h, true)
+		return auth.Middleware(secret, st, accessTokens, h, true)
 	}
 
 	checkAuth := func(h http.Handler) http.Handler {
-		return auth.Middleware(secret, st, h, false)
+		return auth.Middleware(secret, st, accessTokens, h, false)
 	}
 
 	// guardAdmin requires a valid bearer token (guardAuth) AND the global
@@ -506,6 +531,22 @@ func initStore(ctx context.Context, dbDSN, seedUsername, seedPassword string) (*
 	}
 
 	return st, nil
+}
+
+// newAccessTokenAuthenticator builds the authenticator for OIDC access
+// tokens presented directly as API bearer tokens, or returns a nil
+// interface (not a typed nil) if that isn't enabled.
+func newAccessTokenAuthenticator(ctx context.Context, st *store.Store, oidcAuth *oidc.Authenticator, oidcConfig auth.ApplicationOIDCConfig) (auth.AccessTokenAuthenticator, error) {
+	a, err := oidc.NewAccessTokenAuthenticator(ctx, st, oidcAuth, oidcConfig.AccessTokenIssuers, oidcConfig.AccessTokenAudiences)
+	if err != nil {
+		return nil, fmt.Errorf("init oidc access tokens: %w", err)
+	}
+
+	if a == nil {
+		return nil, nil
+	}
+
+	return a, nil
 }
 
 func newAuthenticators(ctx context.Context, ldapConfig auth.ApplicationLDAPConfig, oidcConfig auth.ApplicationOIDCConfig) (*oidc.Authenticator, *ldap.Authenticator, error) {

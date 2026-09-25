@@ -32,6 +32,8 @@ import (
 // isn't configured, and /login/oidc[/callback] aren't registered at all (see
 // cmd/tileserve-go/main.go).
 type Authenticator struct {
+	issuer       string
+	provider     *oidc.Provider
 	verifier     *oidc.IDTokenVerifier
 	oauth2Config oauth2.Config
 }
@@ -46,6 +48,8 @@ func NewAuthenticator(ctx context.Context, issuerURL, clientID, clientSecret, re
 	}
 
 	return &Authenticator{
+		issuer:   issuerURL,
+		provider: provider,
 		verifier: provider.Verifier(&oidc.Config{ClientID: clientID}),
 		oauth2Config: oauth2.Config{
 			ClientID:     clientID,
@@ -119,8 +123,8 @@ func LoginHandler(auth *Authenticator) http.HandlerFunc {
 
 // CallbackHandler serves GET /login/oidc/callback: it validates the
 // state/nonce round-tripped via cookies (see LoginHandler), exchanges
-// the authorization code for an ID token, resolves the token's issuer+
-// subject to a local account — auto-provisioning one on first login — and
+// the authorization code for an ID token, resolves the token's subject
+// to a local account — auto-provisioning one on first login — and
 // issues that account a normal login JWT and refresh token exactly like
 // LoginHandler, handing them to the browser via the redirect target's URL
 // fragment (never a query parameter, so they don't end up in server logs or
@@ -158,7 +162,7 @@ func CallbackHandler(auth *Authenticator, secret []byte, st *store.Store) http.H
 			return
 		}
 
-		username, err := resolveOIDCUsername(ctx, st, idToken, claims)
+		username, err := resolveOIDCUsername(ctx, st, idToken, claims, true)
 		if err != nil {
 			http.Error(w, "failed to resolve account", http.StatusInternalServerError)
 			return
@@ -237,13 +241,18 @@ func (auth *Authenticator) exchangeAndVerify(ctx context.Context, code, expected
 	return idToken, claims, nil
 }
 
-// resolveOIDCUsername resolves idToken's issuer+subject to a local account,
-// auto-provisioning one via store.CreateOIDCUser on first login at that
-// identity.
-func resolveOIDCUsername(ctx context.Context, st *store.Store, idToken *oidc.IDToken, claims oidcClaims) (string, error) {
-	username, err := st.FindUserByOIDCIdentity(ctx, idToken.Issuer, idToken.Subject)
+// resolveOIDCUsername resolves idToken's subject to a local account —
+// regardless of which trusted issuer it came from, see
+// store.FindUserByOIDCSubject — auto-provisioning one via
+// store.CreateOIDCUser on first login as that subject. Group membership is synced against claims only if syncGroups
+// is set (see AccessTokenAuthenticator, whose tokens may not carry groups).
+func resolveOIDCUsername(ctx context.Context, st *store.Store, idToken *oidc.IDToken, claims oidcClaims, syncGroups bool) (string, error) {
+	username, err := st.FindUserByOIDCSubject(ctx, idToken.Subject)
 	if err == nil {
-		syncOIDCGroups(ctx, st, username, claims)
+		if syncGroups {
+			syncOIDCGroups(ctx, st, username, claims)
+		}
+
 		return username, nil
 	}
 
@@ -258,7 +267,9 @@ func resolveOIDCUsername(ctx context.Context, st *store.Store, idToken *oidc.IDT
 		return "", err
 	}
 
-	syncOIDCGroups(ctx, st, u.Username, claims)
+	if syncGroups {
+		syncOIDCGroups(ctx, st, u.Username, claims)
+	}
 
 	return u.Username, nil
 }

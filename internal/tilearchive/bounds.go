@@ -73,13 +73,13 @@ func ComputeBounds(versionDir string) (*Bounds, error) {
 	sort.Ints(zooms)
 	minZoom, maxZoom := zooms[0], zooms[len(zooms)-1]
 
-	minX, minY, maxX, maxY, err := tileExtentAtZoom(versionDir, minZoom)
+	minX, minY, maxX, maxY, err := tileExtentAtZoom(versionDir, maxZoom)
 	if err != nil {
 		return nil, err
 	}
 
-	west, north := tileToLonLat(minX, minY, minZoom)
-	east, south := tileToLonLat(maxX+1, maxY+1, minZoom)
+	west, north := tileToLonLat(minX, minY, maxZoom)
+	east, south := tileToLonLat(maxX+1, maxY+1, maxZoom)
 
 	return &Bounds{
 		MinZoom: minZoom,

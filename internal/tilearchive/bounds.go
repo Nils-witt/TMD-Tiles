@@ -16,8 +16,8 @@ import (
 var ErrNoTiles = errors.New("no tiles found")
 
 // Bounds describes the real-world extent of a version's tile pyramid. MinZoom
-// is the lowest zoom level that actually has tiles (and the one the bounding
-// box is derived from), MaxZoom the highest. Its field set deliberately
+// is the lowest zoom level that actually has tiles, MaxZoom the highest (and
+// the one the bounding box is derived from). Its field set deliberately
 // matches store.MapVersionBounds so callers can convert between the two
 // directly, keeping this package free of any store dependency.
 type Bounds struct {
@@ -31,11 +31,11 @@ type Bounds struct {
 
 // ComputeBounds scans versionDir's zoom directories (top-level, numeric) to
 // find the min and max zoom present, then unions the x/y extent of every
-// tile at the minimum zoom into a lon/lat bounding box. The minimum zoom is
-// used (rather than the maximum) because a tile pyramid's lower zoom levels
-// still cover the same real-world area with fewer, coarser tiles, making
-// that level's tile extent the cheapest accurate stand-in for the whole
-// pyramid's coverage.
+// tile at the maximum zoom into a lon/lat bounding box. The maximum zoom is
+// used (rather than the minimum) because tiles at lower zoom levels are so
+// coarse that a single one can span far more area than the data it holds,
+// inflating the box; the finest level's tiles hug the real coverage most
+// tightly, at the cost of scanning the most tiles.
 //
 // It's run once per version, on the freshly extracted staging directory at
 // upload or sync time, and the result is stored alongside the version; it

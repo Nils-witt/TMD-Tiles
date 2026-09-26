@@ -101,11 +101,14 @@ func TestComputeTileBounds(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	// Two tiles at zoom 1 covering the whole world (x=0..1, y=0..1), plus a
-	// higher zoom that must not affect the computed extent (only MaxZoom).
+	// Two tiles at zoom 1 covering the whole world (x=0..1, y=0..1) that must
+	// not affect the computed extent (only MinZoom), plus two tiles at zoom 3
+	// (x=2..3, y=2..3) whose extent is the bounding box: lon -90..0, and lat
+	// from the y=2 tile edge down to the equator.
 	writeTileFile(t, dir, 1, 0, 0)
 	writeTileFile(t, dir, 1, 1, 1)
 	writeTileFile(t, dir, 3, 2, 2)
+	writeTileFile(t, dir, 3, 3, 3)
 
 	bounds, err := ComputeBounds(dir)
 	if err != nil {
@@ -121,12 +124,12 @@ func TestComputeTileBounds(t *testing.T) {
 	}
 
 	const epsilon = 1e-9
-	if !approxEqual(bounds.West, -180, epsilon) || !approxEqual(bounds.East, 180, epsilon) {
-		t.Errorf("West/East = %v/%v, want -180/180", bounds.West, bounds.East)
+	if !approxEqual(bounds.West, -90, epsilon) || !approxEqual(bounds.East, 0, epsilon) {
+		t.Errorf("West/East = %v/%v, want -90/0", bounds.West, bounds.East)
 	}
 
-	if !approxEqual(bounds.North, 85.0511287798066, epsilon) || !approxEqual(bounds.South, -85.0511287798066, epsilon) {
-		t.Errorf("North/South = %v/%v, want ~85.05/~-85.05", bounds.North, bounds.South)
+	if !approxEqual(bounds.North, 66.51326044311185, epsilon) || !approxEqual(bounds.South, 0, epsilon) {
+		t.Errorf("North/South = %v/%v, want ~66.51/0", bounds.North, bounds.South)
 	}
 }
 

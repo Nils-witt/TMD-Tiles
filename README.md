@@ -417,9 +417,14 @@ The token's subject resolves to a local account the same way a browser login doe
 use. Accounts are keyed by `sub` alone, not by issuer, so the same subject arriving via the login provider or any
 additional issuer is one account. **Only trust issuers that share one subject namespace** (e.g. the same identity
 provider reachable under several issuer URLs): any trusted issuer can act as any account whose `sub` it can put
-into a token. If several accounts were already linked to the same subject, the oldest one is used. Group membership is
+into a token. Group membership is
 synced from the token's `groups` claim only if the access token carries one. Opaque (non-JWT) access tokens are not
 supported.
+
+Accounts created before subject-only matching (when the same subject arriving via two issuers got two accounts) are
+merged into the oldest one on startup, and each merge is logged. The surviving account takes over the other's owned
+maps, API keys and sessions, and gets the union of both accounts' permissions: per-map grants, group memberships, and
+global flags (including admin). Attribution fields such as `createdBy` and audit log actors keep the old username.
 
 ## LDAP login
 

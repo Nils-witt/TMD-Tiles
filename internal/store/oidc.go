@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // FindUserByOIDCSubject returns the username of the local account linked to
@@ -14,14 +16,12 @@ import (
 // account is linked yet. The issuer is deliberately not part of the key:
 // every trusted issuer (the login provider and any additional access-token
 // issuers) is assumed to share one subject namespace, so the same subject
-// arriving via different issuers is the same account. If more than one
-// account is linked to subject — possible for accounts provisioned before
-// accounts were keyed this way, or by two concurrent first logins via
-// different issuers — the oldest one wins, consistently.
+// arriving via different issuers is the same account. A subject is linked
+// to at most one account (see oidcSubjectIndex).
 func (s *Store) FindUserByOIDCSubject(ctx context.Context, subject string) (string, error) {
 	var username string
 
-	err := s.db.WithContext(ctx).Raw(`SELECT username FROM users WHERE oidc_subject = ? ORDER BY created_at, id LIMIT 1`, subject).Row().Scan(&username)
+	err := s.db.WithContext(ctx).Raw(`SELECT username FROM users WHERE oidc_subject = ?`, subject).Row().Scan(&username)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrUserNotFound
 	}
@@ -47,6 +47,10 @@ func (s *Store) FindUserByOIDCSubject(ctx context.Context, subject string) (stri
 // preferredUsername is tried as-is first; if it's already taken by some
 // other account, a short random suffix is appended and creation is retried
 // once so provisioning doesn't fail just because the name collides.
+//
+// If subject turns out to be linked to an account already — a concurrent
+// first login as the same subject (possibly via another issuer) won the
+// race — that account is returned instead of creating a second one.
 func (s *Store) CreateOIDCUser(ctx context.Context, preferredUsername, issuer, subject string) (UserRecord, error) {
 	randomPassword, err := newRefreshTokenValue()
 	if err != nil {
@@ -63,6 +67,10 @@ func (s *Store) CreateOIDCUser(ctx context.Context, preferredUsername, issuer, s
 		return u, nil
 	}
 
+	if isOIDCSubjectConflict(err) {
+		return s.userByOIDCSubject(ctx, subject)
+	}
+
 	if !isPgErrCode(err, "23505") {
 		return UserRecord{}, fmt.Errorf("create oidc user: %w", err)
 	}
@@ -73,8 +81,29 @@ func (s *Store) CreateOIDCUser(ctx context.Context, preferredUsername, issuer, s
 	}
 
 	u, err = s.insertOIDCUser(ctx, preferredUsername+"-"+suffix, issuer, subject, hash)
+	if isOIDCSubjectConflict(err) {
+		return s.userByOIDCSubject(ctx, subject)
+	}
+
 	if err != nil {
 		return UserRecord{}, fmt.Errorf("create oidc user: %w", err)
+	}
+
+	return u, nil
+}
+
+// isOIDCSubjectConflict reports whether err is a unique violation of
+// oidcSubjectIndex, i.e. the subject is already linked to an account.
+func isOIDCSubjectConflict(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == oidcSubjectIndex
+}
+
+// userByOIDCSubject returns the account linked to subject.
+func (s *Store) userByOIDCSubject(ctx context.Context, subject string) (UserRecord, error) {
+	var u UserRecord
+	if err := s.db.WithContext(ctx).Where("oidc_subject = ?", subject).First(&u).Error; err != nil {
+		return UserRecord{}, fmt.Errorf("create oidc user: load existing account: %w", err)
 	}
 
 	return u, nil

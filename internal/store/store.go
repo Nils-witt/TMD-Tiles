@@ -173,6 +173,16 @@ func (s *Store) Migrate(ctx context.Context) error {
 		return err
 	}
 
+	if err := mergeDuplicateOIDCSubjects(db); err != nil {
+		return err
+	}
+
+	for _, stmt := range droppedIndexes {
+		if err := db.Exec(stmt).Error; err != nil {
+			return fmt.Errorf("drop index: %w", err)
+		}
+	}
+
 	for _, stmt := range secondaryIndexes {
 		if err := db.Exec(stmt).Error; err != nil {
 			return fmt.Errorf("create index: %w", err)
@@ -257,6 +267,19 @@ func addConstraintsIfMissing(db *gorm.DB, constraints []namedConstraint) error {
 	return nil
 }
 
+// oidcSubjectIndex is the partial unique index linking an OIDC subject to at
+// most one account. Its name is also how CreateOIDCUser tells a subject
+// conflict apart from a username conflict.
+const oidcSubjectIndex = "idx_users_oidc_subject_unique"
+
+// droppedIndexes are indexes that no longer exist in the current schema.
+var droppedIndexes = []string{
+	// Superseded by oidcSubjectIndex once accounts were keyed by OIDC
+	// subject alone, regardless of issuer.
+	`DROP INDEX IF EXISTS idx_users_oidc_identity`,
+	`DROP INDEX IF EXISTS idx_users_oidc_subject`,
+}
+
 // secondaryIndexes are every index beyond a plain single-column unique
 // constraint (already expressed via GORM's uniqueIndex tag) or a table's
 // primary key: partial unique indexes (with a WHERE clause GORM's index tag
@@ -276,12 +299,10 @@ var secondaryIndexes = []string{
 	// LDAPGroupDN/OIDCGroupClaim fields), so the uniqueness constraint must
 	// exclude it or every password-only row would collide on the shared ''
 	// default.
-	`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_oidc_identity ON users (oidc_issuer, oidc_subject) WHERE oidc_subject <> ''`,
-	// Accounts are looked up by subject alone (see FindUserByOIDCSubject).
-	// Not unique: accounts provisioned while lookups were still keyed by
-	// issuer+subject may share a subject, and a unique index would then
-	// fail to build.
-	`CREATE INDEX IF NOT EXISTS idx_users_oidc_subject ON users (oidc_subject) WHERE oidc_subject <> ''`,
+	// Accounts are keyed by OIDC subject alone (see FindUserByOIDCSubject);
+	// any pre-existing duplicates are merged first (see
+	// mergeDuplicateOIDCSubjects), so this can be built.
+	`CREATE UNIQUE INDEX IF NOT EXISTS ` + oidcSubjectIndex + ` ON users (oidc_subject) WHERE oidc_subject <> ''`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_ldap_identity ON users (ldap_dn) WHERE ldap_dn <> ''`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS idx_groups_ldap_dn ON groups (ldap_group_dn) WHERE ldap_group_dn <> ''`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS idx_groups_oidc_claim ON groups (oidc_group_claim) WHERE oidc_group_claim <> ''`,

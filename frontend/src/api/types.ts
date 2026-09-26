@@ -21,10 +21,22 @@ export interface MapSummary {
   updatedBy: string;
 }
 
+/** A version's stored tile extent (see `MapBounds` for the center). */
+export interface MapVersionBounds {
+  minZoom: number;
+  maxZoom: number;
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+}
+
 export interface MapVersion {
   version: string;
   createdAt: string;
   createdBy: string;
+  /** Absent until computed, or when the version has no tiles. */
+  bounds?: MapVersionBounds;
 }
 
 /** One GeoJSON layer of a map version, without its data. */

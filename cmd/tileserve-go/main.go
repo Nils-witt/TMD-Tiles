@@ -278,6 +278,12 @@ func run(config *ApplicationConfig) error {
 		}
 	}()
 
+	go func() {
+		if err := webserver.BackfillMapVersionBounds(ctx, st, config.DataRoot); err != nil {
+			log.Printf("backfill map version bounds: %v", err)
+		}
+	}()
+
 	syncManager := sync.NewManager(st, config.DataRoot, serverPrivateKey, serverUUID)
 	go syncManager.Start(ctx)
 

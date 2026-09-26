@@ -1656,18 +1656,20 @@ paths:
           user-defined alias created via `PUT /maps/{id}/aliases/{alias}`.
     get:
       tags: [files]
-      summary: Compute the real-world extent of a map version's tile pyramid
+      summary: Get the real-world extent of a map version's tile pyramid
       description: >-
-        Scans the extracted `z/x/y.png` files under
-        `<data-root>/<id>/<version>/` (no bounds are stored) and returns the
-        lon/lat bounding box, derived from the tiles at the lowest zoom level
-        present, plus that level as `minZoom` and the highest level present as
-        `maxZoom`. Intended for initializing a preview map's view. Requires
+        Returns the version's stored lon/lat bounding box, derived from the
+        tiles at the lowest zoom level present, plus that level as `minZoom`
+        and the highest level present as `maxZoom`. Bounds are computed from
+        the extracted `z/x/y.png` files when a version is uploaded or synced;
+        for versions stored before that, they are computed from
+        `<data-root>/<id>/<version>/` on first request (or by the startup
+        backfill) and stored. Intended for initializing a preview map's view. Requires
         view access to this map (see `GET /maps`); no `can_*` action
         permission is required.
       responses:
         "200":
-          description: Computed bounds
+          description: Version bounds
           content:
             application/json:
               schema:
@@ -2674,6 +2676,36 @@ components:
           format: date-time
         createdBy:
           type: string
+        bounds:
+          $ref: "#/components/schemas/MapVersionBounds"
+
+    MapVersionBounds:
+      type: object
+      description: >-
+        The version's tile extent, computed from its tiles at upload or sync
+        time. Omitted while not yet computed (a version stored before bounds
+        were recorded and not yet backfilled) or when the version has no
+        tiles. See `GET /maps/{id}/version/{version}/bounds` for the same
+        values plus the center.
+      properties:
+        minZoom:
+          type: integer
+          description: Lowest zoom level with tiles; the bounding box source.
+        maxZoom:
+          type: integer
+          description: Highest zoom level with tiles.
+        west:
+          type: number
+          format: double
+        south:
+          type: number
+          format: double
+        east:
+          type: number
+          format: double
+        north:
+          type: number
+          format: double
 
     LayerColor:
       type: string

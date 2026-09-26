@@ -56,7 +56,15 @@ func UploadMapVersionHandler(st *store.Store, dataRoot string) http.HandlerFunc 
 			return
 		}
 
-		m, err := st.IncrementMapVersion(r.Context(), id, auth.UsernameFromContext(r.Context()))
+		// Computed from the staging directory so the version is recorded
+		// with its bounds in one step; an upload without tiles has none.
+		bounds, err := tilearchive.ComputeBounds(stagingDir)
+		if err != nil && !errors.Is(err, tilearchive.ErrNoTiles) {
+			http.Error(w, "failed to compute bounds", http.StatusInternalServerError)
+			return
+		}
+
+		m, err := st.IncrementMapVersion(r.Context(), id, auth.UsernameFromContext(r.Context()), (*store.MapVersionBounds)(bounds))
 		if err != nil {
 			writeStoreError(w, err, store.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to record new version")
 			return

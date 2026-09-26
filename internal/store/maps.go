@@ -316,10 +316,13 @@ func (s *Store) UpdateMapOwner(ctx context.Context, id uuid.UUID, newOwner strin
 // manually edits currentVersion can't cause a later upload to reuse or
 // overwrite an existing version directory.
 //
+// bounds, computed from the extracted tiles before the version is recorded,
+// is stored on the new map_versions row (nil if the upload had no tiles).
+//
 // The map row lock held for the duration of the transaction serializes
 // concurrent uploads for the same map so they can never be assigned the same
 // version.
-func (s *Store) IncrementMapVersion(ctx context.Context, id uuid.UUID, updatedBy string) (MapRecord, error) {
+func (s *Store) IncrementMapVersion(ctx context.Context, id uuid.UUID, updatedBy string, bounds *MapVersionBounds) (MapRecord, error) {
 	var m MapRecord
 
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -357,7 +360,7 @@ func (s *Store) IncrementMapVersion(ctx context.Context, id uuid.UUID, updatedBy
 			return fmt.Errorf("update map version: %w", res.Error)
 		}
 
-		if err := tx.Create(&mapVersionModel{MapUUID: id, Version: nextVersion, CreatedBy: updatedBy}).Error; err != nil {
+		if err := tx.Create(&mapVersionModel{MapUUID: id, Version: nextVersion, CreatedBy: updatedBy, Bounds: bounds}).Error; err != nil {
 			return fmt.Errorf("record map version: %w", err)
 		}
 
@@ -385,6 +388,8 @@ type mapVersionModel struct {
 	Version   string    `gorm:"column:version;primaryKey"`
 	CreatedAt time.Time `gorm:"column:created_at;not null;default:now()"`
 	CreatedBy string    `gorm:"column:created_by;not null"`
+	// Bounds is NULL until computed; see MapVersionBounds.
+	Bounds *MapVersionBounds `gorm:"column:bounds;type:jsonb"`
 }
 
 func (mapVersionModel) TableName() string { return "map_versions" }
@@ -394,6 +399,9 @@ type MapVersionRecord struct {
 	Version   string    `json:"version"`
 	CreatedAt time.Time `json:"createdAt"`
 	CreatedBy string    `json:"createdBy"`
+	// Bounds is the version's tile extent, or nil if it hasn't been
+	// computed yet (see MapVersionBounds).
+	Bounds *MapVersionBounds `json:"bounds,omitempty"`
 }
 
 // ListMapVersions returns the upload history for a map, most recent first.

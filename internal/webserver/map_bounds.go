@@ -1,16 +1,10 @@
 package webserver
 
 import (
+	"context"
 	"errors"
-	"fmt"
-	"math"
+	"log"
 	"net/http"
-	"os"
-	"path/filepath"
-	"sort"
-	"strconv"
-	"strings"
-	"sync"
 
 	"github.com/google/uuid"
 	"nilswitt.dev/tileserve-go/internal/httputil"
@@ -19,12 +13,11 @@ import (
 	"nilswitt.dev/tileserve-go/internal/tilearchive"
 )
 
-// tileBounds describes the real-world extent of a version's tile pyramid,
-// derived by scanning the extracted z/x/y.png files on disk rather than any
-// stored metadata (none is kept). CenterLng/CenterLat and MinZoom are meant
-// to be used directly as a map preview's initial view: MinZoom is guaranteed
-// to be a zoom level that actually has tiles, unlike an arbitrary computed
-// zoom that might fall between levels.
+// tileBounds is the response body of the bounds route: a version's stored
+// store.MapVersionBounds plus its center. CenterLng/CenterLat and MinZoom are
+// meant to be used directly as a map preview's initial view: MinZoom is
+// guaranteed to be a zoom level that actually has tiles, unlike an arbitrary
+// computed zoom that might fall between levels.
 type tileBounds struct {
 	MinZoom   int     `json:"minZoom"`
 	MaxZoom   int     `json:"maxZoom"`
@@ -36,22 +29,16 @@ type tileBounds struct {
 	CenterLat float64 `json:"centerLat"`
 }
 
-// mapVersionBoundsHandler computes the tile extent of a map version for use
-// as a preview map's initial view.
-func mapVersionBoundsHandler(dataRoot string, id uuid.UUID, version string) http.HandlerFunc {
-	return func(w http.ResponseWriter, _ *http.Request) {
-		if !tilearchive.NumericSegmentRE.MatchString(version) {
-			http.Error(w, "invalid version", http.StatusBadRequest)
-			return
-		}
-
-		bounds, err := cachedTileBounds(dataRoot, id, version)
-		if err != nil {
-			writeStoreError(w, err, errNoTiles, http.StatusNotFound, "no tiles found for this version", "failed to compute bounds")
-			return
-		}
-
-		httputil.WriteJSON(w, http.StatusOK, bounds)
+func newTileBounds(b store.MapVersionBounds) tileBounds {
+	return tileBounds{
+		MinZoom:   b.MinZoom,
+		MaxZoom:   b.MaxZoom,
+		West:      b.West,
+		South:     b.South,
+		East:      b.East,
+		North:     b.North,
+		CenterLng: (b.West + b.East) / 2,
+		CenterLat: (b.South + b.North) / 2,
 	}
 }
 
@@ -74,171 +61,85 @@ func MapVersionBoundsHandler(st *store.Store, dataRoot string) http.HandlerFunc 
 			return
 		}
 
-		mapVersionBoundsHandler(dataRoot, id, version)(w, r)
+		if !tilearchive.NumericSegmentRE.MatchString(version) {
+			http.Error(w, "invalid version", http.StatusBadRequest)
+			return
+		}
+
+		bounds, err := EnsureMapVersionBounds(r.Context(), st, dataRoot, id, version)
+		if errors.Is(err, store.ErrMapVersionNotFound) {
+			http.Error(w, "version not found", http.StatusNotFound)
+			return
+		}
+
+		if err != nil {
+			writeStoreError(w, err, tilearchive.ErrNoTiles, http.StatusNotFound, "no tiles found for this version", "failed to get bounds")
+			return
+		}
+
+		httputil.WriteJSON(w, http.StatusOK, newTileBounds(*bounds))
 	}
 }
 
-var errNoTiles = errors.New("no tiles found")
-
-type boundsCacheKey struct {
-	mapID   uuid.UUID
-	version string
-}
-
-var (
-	boundsCacheMu sync.RWMutex
-	boundsCache   = map[boundsCacheKey]*tileBounds{}
-)
-
-// cachedTileBounds returns computeTileBounds for (id, version), caching a
-// successful result for the lifetime of the process: a map version's
-// extracted tile directory is immutable once uploaded (uploadMapVersionHandler
-// extracts into a staging directory and only atomically renames it into
-// place once extraction fully succeeds), so a computed bounds value can
-// never go stale. A "no tiles yet" result is deliberately not cached, since
-// that version number may still be uploaded later.
-func cachedTileBounds(dataRoot string, id uuid.UUID, version string) (*tileBounds, error) {
-	key := boundsCacheKey{mapID: id, version: version}
-
-	boundsCacheMu.RLock()
-
-	b, ok := boundsCache[key]
-
-	boundsCacheMu.RUnlock()
-
-	if ok {
-		return b, nil
+// EnsureMapVersionBounds returns the stored bounds of a map version. For a
+// version recorded before bounds were stored, it computes them from the
+// version's tiles on disk and stores the result, so each version's disk
+// scan happens at most once. It returns store.ErrMapVersionNotFound for an
+// unknown version and tilearchive.ErrNoTiles if the version has no tiles.
+func EnsureMapVersionBounds(ctx context.Context, st *store.Store, dataRoot string, id uuid.UUID, version string) (*store.MapVersionBounds, error) {
+	bounds, err := st.GetMapVersionBounds(ctx, id, version)
+	if err != nil || bounds != nil {
+		return bounds, err
 	}
 
-	b, err := computeTileBounds(tilearchive.MapVersionDir(dataRoot, id, version))
+	b, err := tilearchive.ComputeBounds(tilearchive.MapVersionDir(dataRoot, id, version))
 	if err != nil {
 		return nil, err
 	}
 
-	boundsCacheMu.Lock()
-	boundsCache[key] = b
-	boundsCacheMu.Unlock()
+	computed := (*store.MapVersionBounds)(b)
 
-	return b, nil
+	// Failing to store only means the next request scans disk again.
+	if err := st.SetMapVersionBounds(ctx, id, version, *computed); err != nil {
+		log.Printf("store bounds for map %s version %s: %v", id, version, err)
+	}
+
+	return computed, nil
 }
 
-// computeTileBounds scans versionDir's zoom directories (top-level, numeric)
-// to find the min and max zoom present, then unions the x/y extent of every
-// tile at the minimum zoom into a lon/lat bounding box. The minimum zoom is
-// used (rather than the maximum) because a tile pyramid's lower zoom levels
-// still cover the same real-world area with fewer, coarser tiles, making
-// that level's tile extent the cheapest accurate stand-in for the whole
-// pyramid's coverage.
-func computeTileBounds(versionDir string) (*tileBounds, error) {
-	entries, err := os.ReadDir(versionDir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, errNoTiles
-	}
-
+// BackfillMapVersionBounds computes and stores the bounds of every map
+// version that doesn't have them yet, i.e. versions recorded before bounds
+// were stored. It's meant to run once in the background at startup, so
+// version listings carry bounds without waiting for each version's bounds
+// route to be hit. Versions without tiles on disk are skipped (and retried
+// on the next startup); any other per-version failure is logged and skipped
+// so one bad version doesn't block the rest.
+func BackfillMapVersionBounds(ctx context.Context, st *store.Store, dataRoot string) error {
+	refs, err := st.ListMapVersionsWithoutBounds(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("read version dir: %w", err)
+		return err
 	}
 
-	var zooms []int
+	for _, ref := range refs {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 
-	for _, e := range entries {
-		if !e.IsDir() {
+		b, err := tilearchive.ComputeBounds(tilearchive.MapVersionDir(dataRoot, ref.MapUUID, ref.Version))
+		if errors.Is(err, tilearchive.ErrNoTiles) {
 			continue
 		}
 
-		z, err := strconv.Atoi(e.Name())
 		if err != nil {
+			log.Printf("backfill bounds for map %s version %s: %v", ref.MapUUID, ref.Version, err)
 			continue
 		}
 
-		zooms = append(zooms, z)
-	}
-
-	if len(zooms) == 0 {
-		return nil, errNoTiles
-	}
-
-	sort.Ints(zooms)
-	minZoom, maxZoom := zooms[0], zooms[len(zooms)-1]
-
-	minX, minY, maxX, maxY, err := tileExtentAtZoom(versionDir, minZoom)
-	if err != nil {
-		return nil, err
-	}
-
-	west, north := tileToLonLat(minX, minY, minZoom)
-	east, south := tileToLonLat(maxX+1, maxY+1, minZoom)
-
-	return &tileBounds{
-		MinZoom:   minZoom,
-		MaxZoom:   maxZoom,
-		West:      west,
-		South:     south,
-		East:      east,
-		North:     north,
-		CenterLng: (west + east) / 2,
-		CenterLat: (south + north) / 2,
-	}, nil
-}
-
-// tileExtentAtZoom returns the min/max x and y tile coordinates found under
-// versionDir/<z>/.
-func tileExtentAtZoom(versionDir string, z int) (minX, minY, maxX, maxY int, err error) {
-	zoomDir := filepath.Join(versionDir, strconv.Itoa(z))
-
-	xEntries, err := os.ReadDir(zoomDir)
-	if err != nil {
-		return 0, 0, 0, 0, fmt.Errorf("read zoom dir: %w", err)
-	}
-
-	found := false
-
-	for _, xe := range xEntries {
-		if !xe.IsDir() {
-			continue
-		}
-
-		x, err := strconv.Atoi(xe.Name())
-		if err != nil {
-			continue
-		}
-
-		yEntries, err := os.ReadDir(filepath.Join(zoomDir, xe.Name()))
-		if err != nil {
-			continue
-		}
-
-		for _, ye := range yEntries {
-			y, err := strconv.Atoi(strings.TrimSuffix(ye.Name(), ".png"))
-			if err != nil || !strings.HasSuffix(ye.Name(), ".png") {
-				continue
-			}
-
-			if !found {
-				minX, maxX, minY, maxY = x, x, y, y
-				found = true
-
-				continue
-			}
-
-			minX, maxX = min(minX, x), max(maxX, x)
-			minY, maxY = min(minY, y), max(maxY, y)
+		err = st.SetMapVersionBounds(ctx, ref.MapUUID, ref.Version, store.MapVersionBounds(*b))
+		if err != nil && !errors.Is(err, store.ErrMapVersionNotFound) {
+			log.Printf("backfill bounds for map %s version %s: %v", ref.MapUUID, ref.Version, err)
 		}
 	}
 
-	if !found {
-		return 0, 0, 0, 0, errNoTiles
-	}
-
-	return minX, minY, maxX, maxY, nil
-}
-
-// tileToLonLat returns the lon/lat of a tile coordinate's top-left (north-west) corner.
-func tileToLonLat(x, y, z int) (lon, lat float64) {
-	n := math.Pow(2, float64(z))
-	lon = float64(x)/n*360.0 - 180.0
-	latRad := math.Atan(math.Sinh(math.Pi * (1 - 2*float64(y)/n)))
-	lat = latRad * 180.0 / math.Pi
-
-	return lon, lat
+	return nil
 }

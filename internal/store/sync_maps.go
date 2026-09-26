@@ -74,13 +74,15 @@ func (s *Store) HasMapVersion(ctx context.Context, id uuid.UUID, version string)
 // assigns the next auto-incrementing version, this preserves the remote's
 // original version number, createdAt, and createdBy for historical
 // fidelity. It is a no-op if the version is already recorded (ON CONFLICT
-// DO NOTHING), so it's safe to call again after a crash mid-sync.
-func (s *Store) RecordSyncedMapVersion(ctx context.Context, id uuid.UUID, version, createdBy string, createdAt time.Time) error {
+// DO NOTHING), so it's safe to call again after a crash mid-sync. bounds is
+// computed locally from the extracted tiles rather than trusted from the
+// remote (nil if the version has no tiles).
+func (s *Store) RecordSyncedMapVersion(ctx context.Context, id uuid.UUID, version, createdBy string, createdAt time.Time, bounds *MapVersionBounds) error {
 	err := s.db.WithContext(ctx).Exec(`
-		INSERT INTO map_versions (map_uuid, version, created_by, created_at)
-		VALUES (?, ?, ?, ?)
+		INSERT INTO map_versions (map_uuid, version, created_by, created_at, bounds)
+		VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT (map_uuid, version) DO NOTHING
-	`, id, version, createdBy, createdAt).Error
+	`, id, version, createdBy, createdAt, bounds).Error
 	if err != nil {
 		return fmt.Errorf("record synced map version: %w", err)
 	}

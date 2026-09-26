@@ -541,7 +541,9 @@ func syncGeoObjectsForVersion(ctx context.Context, st *store.Store, client *Clie
 //  3. Extract it into a staging directory.
 //  4. Rebuild the tile index (defensive: the remote's own index.json is
 //     already included in the archive, but this guarantees local
-//     consistency even if that file were ever missing or stale).
+//     consistency even if that file were ever missing or stale), and
+//     compute the version's bounds from the extracted tiles (likewise not
+//     trusted from the remote).
 //  5. Defensively remove any orphaned complete-but-unrecorded directory
 //     left by a prior crash between steps 6 and 7.
 //  6. Atomically rename the staging directory into place.
@@ -585,6 +587,12 @@ func pullVersion(ctx context.Context, st *store.Store, dataRoot string, client *
 		return fmt.Errorf("write tile index: %w", err)
 	}
 
+	bounds, err := tilearchive.ComputeBounds(stagingDir)
+	if err != nil && !errors.Is(err, tilearchive.ErrNoTiles) {
+		logs.errf(remoteID, "sync map %s: compute bounds for version %s: %v", mapID, v.Version, err)
+		return fmt.Errorf("compute bounds: %w", err)
+	}
+
 	destDir := filepath.Join(dir, v.Version)
 
 	if err := os.RemoveAll(destDir); err != nil {
@@ -597,7 +605,7 @@ func pullVersion(ctx context.Context, st *store.Store, dataRoot string, client *
 		return fmt.Errorf("store version: %w", err)
 	}
 
-	if err := st.RecordSyncedMapVersion(ctx, mapID, v.Version, v.CreatedBy, v.CreatedAt); err != nil {
+	if err := st.RecordSyncedMapVersion(ctx, mapID, v.Version, v.CreatedBy, v.CreatedAt, (*store.MapVersionBounds)(bounds)); err != nil {
 		logs.errf(remoteID, "sync map %s: record version %s: %v", mapID, v.Version, err)
 		return fmt.Errorf("record version: %w", err)
 	}

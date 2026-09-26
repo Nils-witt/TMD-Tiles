@@ -124,8 +124,8 @@ type copyStep struct {
 // reference the groups by name (see copyGeoObjectsAndGroupMembers).
 func copyMapContents(tx *gorm.DB, m MapCopy) error {
 	res := tx.Exec(`
-		INSERT INTO map_versions (map_uuid, version, created_at, created_by)
-		SELECT ?, version, created_at, created_by
+		INSERT INTO map_versions (map_uuid, version, created_at, created_by, bounds)
+		SELECT ?, version, created_at, created_by, bounds
 		FROM map_versions WHERE map_uuid = ? AND version IN ?
 	`, m.NewID, m.SourceID, m.Versions)
 	if res.Error != nil {

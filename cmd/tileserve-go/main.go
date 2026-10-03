@@ -23,6 +23,7 @@ import (
 	"nilswitt.dev/tileserve-go/internal/auth/ldap"
 	"nilswitt.dev/tileserve-go/internal/auth/oidc"
 	"nilswitt.dev/tileserve-go/internal/events"
+	"nilswitt.dev/tileserve-go/internal/httputil"
 	"nilswitt.dev/tileserve-go/internal/serverid"
 	"nilswitt.dev/tileserve-go/internal/serverkey"
 	"nilswitt.dev/tileserve-go/internal/store"
@@ -59,10 +60,20 @@ type ApplicationConfig struct {
 	// empty list means unrestricted.
 	AnonymousAllowedSubnets []*net.IPNet
 
+	// CORSAllowedOrigins lists the origins (or "*") allowed to call the API
+	// cross-origin. Empty disables CORS entirely, leaving browsers to block
+	// cross-origin requests as before.
+	CORSAllowedOrigins []string
+
 	OIDC auth.ApplicationOIDCConfig
 
 	LDAP auth.ApplicationLDAPConfig
 }
+
+// corsExcludedPaths never get CORS headers, whatever CORSAllowedOrigins
+// says: the login and token endpoints and the embedded UI are only meant to
+// be used same-origin, from the UI itself.
+var corsExcludedPaths = []string{"/login", "/refresh", "/auth/methods", "/ui"}
 
 // envOrDefault returns the value of the environment variable key, or
 // fallback if it is unset or empty.
@@ -137,6 +148,7 @@ func main() {
 	instanceName := flag.String("instance-name", envOrDefault("INSTANCE_NAME", ""), "human-readable name of this instance, shown in the UI and /version (env INSTANCE_NAME)")
 	anonymousDisabled := flag.Bool("anonymous-disabled", envBool("ANONYMOUS_DISABLED"), "disable anonymous tile access server-wide, overriding any map's anonymousAllowed setting (env ANONYMOUS_DISABLED)")
 	anonymousAllowedSubnets := flag.String("anonymous-allowed-subnets", envOrDefault("ANONYMOUS_ALLOWED_SUBNETS", ""), "comma-separated CIDR subnets allowed to use anonymous tile access when enabled, e.g. 10.0.0.0/8,192.168.1.0/24; empty means unrestricted (env ANONYMOUS_ALLOWED_SUBNETS)")
+	corsAllowedOrigins := flag.String("cors-allowed-origins", envOrDefault("CORS_ALLOWED_ORIGINS", ""), "comma-separated origins allowed to call the API and open the /ws WebSocket cross-origin, e.g. https://app.example.com, or * for any; empty disables CORS; /login, /refresh, /auth/methods and /ui never get CORS headers (env CORS_ALLOWED_ORIGINS)")
 	oidcIssuerURL := flag.String("oidc-issuer-url", envOrDefault("OIDC_ISSUER_URL", ""), "OpenID Connect issuer URL; set together with -oidc-client-id, -oidc-client-secret and -oidc-redirect-url to enable SSO login (env OIDC_ISSUER_URL)")
 	oidcClientID := flag.String("oidc-client-id", envOrDefault("OIDC_CLIENT_ID", ""), "OpenID Connect client id (env OIDC_CLIENT_ID)")
 	oidcClientSecret := flag.String("oidc-client-secret", envOrDefault("OIDC_CLIENT_SECRET", ""), "OpenID Connect client secret (env OIDC_CLIENT_SECRET)")
@@ -171,6 +183,7 @@ func main() {
 		JWTSecret:               *jwtSecret,
 		AnonymousDisabled:       *anonymousDisabled,
 		AnonymousAllowedSubnets: subnets,
+		CORSAllowedOrigins:      splitList(*corsAllowedOrigins),
 		OIDC: auth.ApplicationOIDCConfig{
 			IssuerURL:    *oidcIssuerURL,
 			ClientID:     *oidcClientID,
@@ -307,7 +320,7 @@ func run(config *ApplicationConfig) error {
 	addr := ":" + config.Port
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           mux,
+		Handler:           httputil.CORS(config.CORSAllowedOrigins, corsExcludedPaths, mux),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       5 * time.Minute,
 		WriteTimeout:      5 * time.Minute,
@@ -366,9 +379,9 @@ func registerGeoObjectGroupRoutes(mux *http.ServeMux, st *store.Store, guardAuth
 // registerServiceRoutes wires up the routes that aren't about a domain entity:
 // the API description and the WebSocket over which entity changes are pushed.
 // Split out of registerRoutes to keep that function's length in check.
-func registerServiceRoutes(mux *http.ServeMux, st *store.Store, hub *events.Hub, guardAuth func(http.Handler) http.Handler) {
+func registerServiceRoutes(mux *http.ServeMux, st *store.Store, hub *events.Hub, corsAllowedOrigins []string, guardAuth func(http.Handler) http.Handler) {
 	mux.Handle("GET /openapi.yaml", webserver.OpenAPIHandler())
-	mux.Handle("GET /ws", guardAuth(webserver.WebSocketHandler(st, hub)))
+	mux.Handle("GET /ws", guardAuth(webserver.WebSocketHandler(st, hub, corsAllowedOrigins)))
 }
 
 // registerRoutes builds the mux and wires up the full route table. See the
@@ -424,7 +437,7 @@ func registerRoutes(st *store.Store, config *ApplicationConfig, secret []byte, l
 	// and neither dominates the other.
 	mux.Handle("/", spaHandler)
 
-	registerServiceRoutes(mux, st, hub, guardAuth)
+	registerServiceRoutes(mux, st, hub, config.CORSAllowedOrigins, guardAuth)
 
 	mux.Handle("GET /maps", guardAuth(webserver.MapsListHandler(st)))
 	mux.Handle("POST /maps", guardAuth(webserver.MapCreateHandler(st)))

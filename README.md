@@ -456,7 +456,11 @@ Set via flags or matching env vars (`-data-root`/`DATA_ROOT`, `-jwt-secret`/`JWT
 `-seed-username`/`SEED_USERNAME`, `-seed-password`/`SEED_PASSWORD`, `-port`/`PORT`, default port `8085`,
 `-instance-name`/`INSTANCE_NAME` (optional display name, shown in the UI header/tab title and `GET /version`),
 `-anonymous-disabled`/`ANONYMOUS_DISABLED`, `-anonymous-allowed-subnets`/`ANONYMOUS_ALLOWED_SUBNETS` (see "Anonymous
-tile access" above), plus the `-oidc-*` and `-ldap-*` settings above).
+tile access" above), `-cors-allowed-origins`/`CORS_ALLOWED_ORIGINS` (comma-separated origins allowed to call the API
+from a browser on another site, e.g. `https://app.example.com`, or `*` for any; empty, the default, disables CORS;
+`/login*`, `/refresh`, `/auth/methods` and `/ui/` never get CORS headers; the same origins may also open the `/ws`
+WebSocket, which otherwise only accepts same-origin connections), plus the `-oidc-*` and `-ldap-*` settings
+above).
 `jwt-secret` and `db-dsn` are required.
 
 ## Docker

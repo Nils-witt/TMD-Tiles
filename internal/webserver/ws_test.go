@@ -137,10 +137,10 @@ func TestMayReceiveFailsClosedOnLookupError(t *testing.T) {
 
 // wsTestServer serves the handler with the caller identified as username
 // ("" simulates a request that got past no authentication).
-func wsTestServer(t *testing.T, access eventAccess, hub *events.Hub, username string) *httptest.Server {
+func wsTestServer(t *testing.T, access eventAccess, hub *events.Hub, username string, allowedOrigins ...string) *httptest.Server {
 	t.Helper()
 
-	h := serveWebSocket(access, hub)
+	h := serveWebSocket(access, hub, allowedOrigins)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if username != "" {
@@ -272,6 +272,49 @@ func TestWebSocketRejectsCrossOrigin(t *testing.T) {
 
 	if resp == nil || resp.StatusCode != http.StatusForbidden {
 		t.Errorf("response = %v, want 403", resp)
+	}
+}
+
+func TestWebSocketOriginCheck(t *testing.T) {
+	t.Parallel()
+
+	const appOrigin = "https://app.example"
+
+	tests := []struct {
+		name    string
+		allowed []string
+		origin  string
+		wantOK  bool
+	}{
+		{name: "listed origin", allowed: []string{appOrigin}, origin: appOrigin, wantOK: true},
+		{name: "listed host with other scheme", allowed: []string{appOrigin}, origin: "http://app.example", wantOK: false},
+		{name: "unlisted origin", allowed: []string{appOrigin}, origin: "https://evil.example", wantOK: false},
+		{name: "wildcard", allowed: []string{"*"}, origin: "https://evil.example", wantOK: true},
+		{name: "no list", origin: appOrigin, wantOK: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := wsTestServer(t, fakeAccess{}, events.NewHub(), wsTestAlice, tt.allowed...)
+
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+
+			c, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/ws", &websocket.DialOptions{
+				HTTPHeader: http.Header{"Origin": {tt.origin}},
+			})
+			closeBody(resp)
+
+			if err == nil {
+				_ = c.CloseNow()
+			}
+
+			if gotOK := err == nil; gotOK != tt.wantOK {
+				t.Errorf("dial succeeded = %v, want %v (err %v)", gotOK, tt.wantOK, err)
+			}
+		})
 	}
 }
 

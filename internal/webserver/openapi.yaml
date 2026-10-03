@@ -6,6 +6,11 @@ info:
     backed by Postgres and secured with JWT authentication. Maps have
     versioned zip uploads extracted to `<data-root>/<uuid>/<version>/` on
     disk, served back at `/maps/{id}/version/{version}/...`.
+
+    Cross-origin (CORS) access is off by default and enabled per origin with
+    `-cors-allowed-origins`/`CORS_ALLOWED_ORIGINS`; `/login`, `/refresh`,
+    `/auth/methods` and `/ui` are always same-origin only. The `/ws`
+    WebSocket accepts the same origins in addition to its own.
   version: "1.0.0"
 servers:
   - url: http://localhost:8085

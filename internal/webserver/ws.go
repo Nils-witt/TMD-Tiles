@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/coder/websocket"
@@ -138,18 +139,38 @@ func isAdminOf(ctx context.Context, access eventAccess, username string) bool {
 // (modulo the permission caches' short TTL).
 //
 // The connection is send-only; a client that sends data is disconnected.
-// Same-origin requests only: Accept's default Origin check is left on.
-func WebSocketHandler(st *store.Store, hub *events.Hub) http.HandlerFunc {
-	return serveWebSocket(storeEventAccess{st: st}, hub)
+//
+// Upgrades are accepted from the same origin and from allowedOrigins, the
+// same list that governs CORS for the rest of the API (see
+// wsAcceptOptions). Accepting other origins is safe only because the
+// connection authenticates with an explicit bearer token, never a cookie a
+// foreign page could ride on.
+func WebSocketHandler(st *store.Store, hub *events.Hub, allowedOrigins []string) http.HandlerFunc {
+	return serveWebSocket(storeEventAccess{st: st}, hub, allowedOrigins)
 }
 
-func serveWebSocket(access eventAccess, hub *events.Hub) http.HandlerFunc {
+// wsAcceptOptions turns the CORS origin list into Accept's origin check:
+// "*" disables the check, and each exact origin ("https://app.example.com")
+// becomes an OriginPattern, which Accept matches against the request's
+// "scheme://host" because it contains "://". The request's own host is
+// always accepted.
+func wsAcceptOptions(allowedOrigins []string) *websocket.AcceptOptions {
+	if slices.Contains(allowedOrigins, "*") {
+		return &websocket.AcceptOptions{InsecureSkipVerify: true}
+	}
+
+	return &websocket.AcceptOptions{OriginPatterns: allowedOrigins}
+}
+
+func serveWebSocket(access eventAccess, hub *events.Hub, allowedOrigins []string) http.HandlerFunc {
+	opts := wsAcceptOptions(allowedOrigins)
+
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !RequireAuthenticated(w, r) {
 			return
 		}
 
-		c, err := websocket.Accept(w, r, nil)
+		c, err := websocket.Accept(w, r, opts)
 		if err != nil {
 			return // Accept has already answered the request
 		}

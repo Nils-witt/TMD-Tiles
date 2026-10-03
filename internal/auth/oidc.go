@@ -27,6 +27,11 @@ type ApplicationOIDCConfig struct {
 	// trusted alongside the login provider's. They don't need login to be
 	// configured at all.
 	AccessTokenIssuers []string
+
+	// AdminGroup, if set, is a "groups" claim value whose members are admins:
+	// the linked group is given admin on startup (see
+	// store.EnsureOIDCAdminGroup), and login re-syncs who is in it.
+	AdminGroup string
 }
 
 // NewOIDCAuthenticator builds an OIDC authenticator from config, or returns

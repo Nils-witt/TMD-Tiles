@@ -155,6 +155,7 @@ func main() {
 	oidcRedirectURL := flag.String("oidc-redirect-url", envOrDefault("OIDC_REDIRECT_URL", ""), "OpenID Connect redirect URL, must exactly match what's registered with the provider, e.g. https://tiles.example.com/login/oidc/callback (env OIDC_REDIRECT_URL)")
 	oidcAccessTokenAudience := flag.String("oidc-access-token-audience", envOrDefault("OIDC_ACCESS_TOKEN_AUDIENCE", ""), "comma-separated audiences; if set, also accept JWT access tokens from the OpenID Connect login provider and -oidc-access-token-issuers directly as API bearer tokens, provided their aud claim contains at least one of these values (often the client id or a dedicated API audience) (env OIDC_ACCESS_TOKEN_AUDIENCE)")
 	oidcAccessTokenIssuers := flag.String("oidc-access-token-issuers", envOrDefault("OIDC_ACCESS_TOKEN_ISSUERS", ""), "comma-separated issuer URLs whose JWT access tokens are accepted as API bearer tokens in addition to -oidc-issuer-url's; each is discovered via its /.well-known/openid-configuration; requires -oidc-access-token-audience, but not OpenID Connect login (env OIDC_ACCESS_TOKEN_ISSUERS)")
+	oidcAdminGroup := flag.String("oidc-admin-group", envOrDefault("OIDC_ADMIN_GROUP", ""), "groups claim value whose members are admins: the group linked to it is given admin on every startup, and membership follows the claim at each login (env OIDC_ADMIN_GROUP)")
 	ldapURL := flag.String("ldap-url", envOrDefault("LDAP_URL", ""), "LDAP server URL, e.g. ldaps://ldap.example.com:636; set together with -ldap-base-dn and -ldap-user-filter to let /login fall back to LDAP bind authentication for accounts not known locally (env LDAP_URL)")
 	ldapBindDN := flag.String("ldap-bind-dn", envOrDefault("LDAP_BIND_DN", ""), "DN of the service account used to search for a user's entry; leave unset to search anonymously (env LDAP_BIND_DN)")
 	ldapBindPassword := flag.String("ldap-bind-password", envOrDefault("LDAP_BIND_PASSWORD", ""), "password for -ldap-bind-dn (env LDAP_BIND_PASSWORD)")
@@ -192,6 +193,7 @@ func main() {
 
 			AccessTokenAudiences: splitList(*oidcAccessTokenAudience),
 			AccessTokenIssuers:   splitList(*oidcAccessTokenIssuers),
+			AdminGroup:           strings.TrimSpace(*oidcAdminGroup),
 		},
 		LDAP: auth.ApplicationLDAPConfig{
 			URL:                *ldapURL,
@@ -273,7 +275,7 @@ func run(config *ApplicationConfig) error {
 		return fmt.Errorf("ensure server uuid: %w", err)
 	}
 
-	st, err := initStore(ctx, config.DBDSN, config.SeedUsername, config.SeedPassword)
+	st, err := initStore(ctx, config.DBDSN, config.SeedUsername, config.SeedPassword, config.OIDC.AdminGroup)
 	if err != nil {
 		return err
 	}
@@ -529,7 +531,7 @@ func registerRoutes(st *store.Store, config *ApplicationConfig, secret []byte, l
 	return mux
 }
 
-func initStore(ctx context.Context, dbDSN, seedUsername, seedPassword string) (*store.Store, error) {
+func initStore(ctx context.Context, dbDSN, seedUsername, seedPassword, oidcAdminGroup string) (*store.Store, error) {
 	st, err := store.NewStore(ctx, dbDSN)
 	if err != nil {
 		return nil, fmt.Errorf("connect to postgres: %w", err)
@@ -549,7 +551,34 @@ func initStore(ctx context.Context, dbDSN, seedUsername, seedPassword string) (*
 		}
 	}
 
+	if err := ensureOIDCAdminGroup(ctx, st, oidcAdminGroup); err != nil {
+		st.Close()
+
+		return nil, err
+	}
+
 	return st, nil
+}
+
+// ensureOIDCAdminGroup gives the group linked to the OIDC groups claim
+// value adminGroup admin (see store.EnsureOIDCAdminGroup), if one is
+// configured. It runs on every startup so the configuration stays
+// authoritative even if the flag was cleared in the UI meanwhile.
+func ensureOIDCAdminGroup(ctx context.Context, st *store.Store, adminGroup string) error {
+	if adminGroup == "" {
+		return nil
+	}
+
+	changed, err := st.EnsureOIDCAdminGroup(ctx, adminGroup)
+	if err != nil {
+		return err
+	}
+
+	if changed {
+		log.Printf("oidc: granted admin to members of OIDC group %q", adminGroup)
+	}
+
+	return nil
 }
 
 // newAccessTokenAuthenticator builds the authenticator for OIDC access

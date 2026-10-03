@@ -400,6 +400,12 @@ first login as a given subject (`sub` claim) auto-creates a local account (linke
 logins) with no permissions at all — grant it whatever access is appropriate via the Users tab in `/ui/` or the
 `/users` API.
 
+Set `-oidc-admin-group`/`OIDC_ADMIN_GROUP` to a value of the `groups` claim (e.g. `tileserve-admins`) to make every
+member of that IdP group an admin. On startup the group linked to that claim value is created if needed and given
+admin, and since group membership is re-synced from the claim on every login, users added to or removed from the
+group at the IdP gain or lose admin at their next login. Unticking admin on that group in the UI only lasts until the
+next restart. This also applies to accounts authenticating with access tokens that carry a `groups` claim.
+
 ### Using OIDC access tokens with the API
 
 Set `-oidc-access-token-audience`/`OIDC_ACCESS_TOKEN_AUDIENCE` to let API clients send a JWT access token directly as

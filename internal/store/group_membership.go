@@ -248,3 +248,40 @@ func (s *Store) insertSyncedGroup(ctx context.Context, idColumn, value, name, ac
 
 	return id, nil
 }
+
+// EnsureOIDCAdminGroup makes the group linked to the OIDC groups-claim value
+// claimValue grant admin, creating it (see getOrCreateGroupByOIDCClaim) if
+// no login has referenced it yet. Admin then follows the IdP: membership is
+// fully re-synced from the claim on every login, so whoever the IdP adds to
+// or removes from that group gains or loses admin at their next login,
+// with no per-user flag to clean up.
+//
+// It runs on every startup, so an admin who unticks is_admin on this group
+// in the UI gets it back at the next restart: the configuration wins. It
+// reports whether anything changed, for the caller to log.
+func (s *Store) EnsureOIDCAdminGroup(ctx context.Context, claimValue string) (changed bool, err error) {
+	id, err := s.getOrCreateGroupByOIDCClaim(ctx, claimValue)
+	if err != nil {
+		return false, fmt.Errorf("ensure oidc admin group: %w", err)
+	}
+
+	res := s.db.WithContext(ctx).Model(&GroupRecord{}).Where("id = ? AND NOT is_admin", id).Updates(map[string]any{
+		"is_admin":   true,
+		colUpdatedBy: "oidc-sync",
+		colUpdatedAt: gorm.Expr("now()"),
+	})
+	if res.Error != nil {
+		return false, fmt.Errorf("ensure oidc admin group: %w", res.Error)
+	}
+
+	if res.RowsAffected == 0 {
+		return false, nil
+	}
+
+	// Same reasoning as UpdateGroup: the group's members aren't cheaply
+	// enumerable here, so drop every cached permission entry.
+	s.permsCache.clear()
+	s.mapPermCache.clear()
+
+	return true, nil
+}

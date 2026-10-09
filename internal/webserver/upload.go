@@ -3,10 +3,12 @@ package webserver
 import (
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
 
+	"github.com/google/uuid"
 	"nilswitt.dev/tileserve-go/internal/auth"
 	"nilswitt.dev/tileserve-go/internal/httputil"
 	"nilswitt.dev/tileserve-go/internal/webserver/auditlog"
@@ -64,6 +66,18 @@ func UploadMapVersionHandler(st *store.Store, dataRoot string) http.HandlerFunc 
 			return
 		}
 
+		// Built before the version is recorded so a failure leaves no
+		// version without its archive. The version number isn't known yet,
+		// so it's staged next to the staging directory and renamed into
+		// the archives directory below; both live under the data root, so
+		// that rename is atomic.
+		stagingArchive := stagingDir + ".zip"
+		if err := tilearchive.WriteVersionArchive(stagingDir, stagingArchive); err != nil {
+			http.Error(w, "failed to build version archive", http.StatusInternalServerError)
+			return
+		}
+		defer func() { _ = os.Remove(stagingArchive) }()
+
 		m, err := st.IncrementMapVersion(r.Context(), id, auth.UsernameFromContext(r.Context()), (*store.MapVersionBounds)(bounds))
 		if err != nil {
 			writeStoreError(w, err, store.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to record new version")
@@ -74,6 +88,13 @@ func UploadMapVersionHandler(st *store.Store, dataRoot string) http.HandlerFunc 
 		if err := os.Rename(stagingDir, destDir); err != nil {
 			http.Error(w, "failed to store version", http.StatusInternalServerError)
 			return
+		}
+
+		// The archive handlers fall back to zipping on the fly if this is
+		// missing (and the next startup rebuilds it), so the upload still
+		// succeeds.
+		if err := storeStagedArchive(stagingArchive, dataRoot, id, m.CurrentVersion); err != nil {
+			slog.Error("failed to store version archive", "map_id", id, "version", m.CurrentVersion, "error", err)
 		}
 
 		auditlog.RecordAudit(r, st, "upload", "map_version", id.String()+":"+m.CurrentVersion, "")
@@ -137,4 +158,15 @@ func extractUploadedArchive(w http.ResponseWriter, tmpPath, dir string) (string,
 	}
 
 	return "", false
+}
+
+// storeStagedArchive moves an upload's staged version archive to its final
+// path (tilearchive.MapVersionArchivePath), creating the archives directory
+// if this is the first archive stored.
+func storeStagedArchive(stagingArchive, dataRoot string, id uuid.UUID, version string) error {
+	if err := os.MkdirAll(tilearchive.ArchivesDir(dataRoot), 0o750); err != nil {
+		return err
+	}
+
+	return os.Rename(stagingArchive, tilearchive.MapVersionArchivePath(dataRoot, id, version))
 }

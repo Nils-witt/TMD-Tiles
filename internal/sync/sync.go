@@ -241,8 +241,8 @@ func removeVanishedMaps(ctx context.Context, st *store.Store, dataRoot string, r
 
 		st.PublishEvent(events.Event{Type: events.TypeChange, Entity: events.EntityMap, Action: events.ActionDelete, ID: id.String(), MapID: id.String()})
 
-		if err := os.RemoveAll(tilearchive.MapDir(dataRoot, id)); err != nil {
-			// The row is already gone; a leftover directory is only wasted disk.
+		if err := tilearchive.RemoveMapFiles(dataRoot, id); err != nil {
+			// The row is already gone; leftover files are only wasted disk.
 			logs.errf(remote.ID, "sync remote %s (%s): remove files of map %s: %v", remote.Name, remote.ID, id, err)
 		}
 	}
@@ -546,7 +546,8 @@ func syncGeoObjectsForVersion(ctx context.Context, st *store.Store, client *Clie
 //     trusted from the remote).
 //  5. Defensively remove any orphaned complete-but-unrecorded directory
 //     left by a prior crash between steps 6 and 7.
-//  6. Atomically rename the staging directory into place.
+//  6. Atomically rename the staging directory into place and build its
+//     archive (see tilearchive.WriteVersionArchive).
 //  7. Record the version — only after this does HasMapVersion see it as
 //     done.
 //
@@ -603,6 +604,14 @@ func pullVersion(ctx context.Context, st *store.Store, dataRoot string, client *
 	if err := os.Rename(stagingDir, destDir); err != nil {
 		logs.errf(remoteID, "sync map %s: store version %s: %v", mapID, v.Version, err)
 		return fmt.Errorf("store version: %w", err)
+	}
+
+	// Built from the local tiles rather than kept from the download, for
+	// the same reason the index is rebuilt in step 4. Before step 7, so a
+	// failure here is retried on the next tick like any other.
+	if err := tilearchive.WriteVersionArchive(destDir, tilearchive.MapVersionArchivePath(dataRoot, mapID, v.Version)); err != nil {
+		logs.errf(remoteID, "sync map %s: build archive for version %s: %v", mapID, v.Version, err)
+		return fmt.Errorf("build version archive: %w", err)
 	}
 
 	if err := st.RecordSyncedMapVersion(ctx, mapID, v.Version, v.CreatedBy, v.CreatedAt, (*store.MapVersionBounds)(bounds)); err != nil {

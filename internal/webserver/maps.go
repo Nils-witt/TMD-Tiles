@@ -757,8 +757,8 @@ func deleteMapItem(w http.ResponseWriter, r *http.Request, st *store.Store, data
 		return
 	}
 
-	if err := os.RemoveAll(tilearchive.MapDir(dataRoot, id)); err != nil {
-		slog.Error("failed to remove map data directory", "map_id", id, "error", err)
+	if err := tilearchive.RemoveMapFiles(dataRoot, id); err != nil {
+		slog.Error("failed to remove map data files", "map_id", id, "error", err)
 	}
 
 	auditlog.RecordAudit(r, st, "delete", "map", id.String(), "")
@@ -894,6 +894,10 @@ func MapVersionDeleteHandler(st *store.Store, dataRoot string) http.HandlerFunc 
 
 		if err := os.RemoveAll(tilearchive.MapVersionDir(dataRoot, id, version)); err != nil {
 			slog.Error("failed to remove map version directory", "map_id", id, "version", version, "error", err)
+		}
+
+		if err := os.Remove(tilearchive.MapVersionArchivePath(dataRoot, id, version)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			slog.Error("failed to remove map version archive", "map_id", id, "version", version, "error", err)
 		}
 
 		auditlog.RecordAudit(r, st, "delete", "map_version", id.String()+":"+version, "")

@@ -38,13 +38,17 @@ func mayAdminMap(ctx context.Context, st *store.Store, m store.MapRecord, userna
 	return perms.IsAdmin, nil
 }
 
-// copyVersionFiles copies the extracted tiles of each of versions from
-// srcID's directory to dstID's, which it creates. A version without a
-// directory (nothing was ever extracted for it) is skipped, matching how
+// copyVersionFiles copies the extracted tiles and the pre-built archive of
+// each of versions from srcID's directory to dstID's, which it creates. A
+// version without a directory (nothing was ever extracted for it) is skipped, matching how
 // the row alone is enough for the rest of the server to list it.
 func copyVersionFiles(ctx context.Context, dataRoot string, srcID, dstID uuid.UUID, versions []string) error {
 	if err := os.MkdirAll(tilearchive.MapDir(dataRoot, dstID), 0o750); err != nil {
 		return fmt.Errorf("create map directory: %w", err)
+	}
+
+	if err := os.MkdirAll(tilearchive.ArchivesDir(dataRoot), 0o750); err != nil {
+		return fmt.Errorf("create archives directory: %w", err)
 	}
 
 	for _, v := range versions {
@@ -56,6 +60,13 @@ func copyVersionFiles(ctx context.Context, dataRoot string, srcID, dstID uuid.UU
 
 		if err := tilearchive.CopyDir(ctx, src, tilearchive.MapVersionDir(dataRoot, dstID, v)); err != nil {
 			return fmt.Errorf("copy version %s: %w", v, err)
+		}
+
+		// A version stored before archives existed has none until the
+		// startup backfill builds it; the copy then gets one the same way.
+		err := tilearchive.CopyFile(tilearchive.MapVersionArchivePath(dataRoot, srcID, v), tilearchive.MapVersionArchivePath(dataRoot, dstID, v))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("copy version %s archive: %w", v, err)
 		}
 	}
 
@@ -180,9 +191,9 @@ func MapCopyHandler(st *store.Store, dataRoot string) http.HandlerFunc {
 	}
 }
 
-// removeCopyDir removes a half-made copy's directory.
+// removeCopyDir removes a half-made copy's directory and archives.
 func removeCopyDir(dataRoot string, id uuid.UUID) {
-	if err := os.RemoveAll(tilearchive.MapDir(dataRoot, id)); err != nil {
+	if err := tilearchive.RemoveMapFiles(dataRoot, id); err != nil {
 		slog.Error("failed to remove map copy directory", "map_id", id, "error", err)
 	}
 }

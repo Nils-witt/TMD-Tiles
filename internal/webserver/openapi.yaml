@@ -1702,9 +1702,12 @@ paths:
       tags: [files, sync]
       summary: Download a whole map version as a zip archive
       description: >-
-        Streams every file under `<data-root>/<id>/<version>/` (tiles plus
+        Returns every file under `<data-root>/<id>/<version>/` (tiles plus
         `index.json`) as a single zip, so a puller can fetch a whole version
-        in one request instead of one per tile file. This is the endpoint a
+        in one request instead of one per tile file. The zip is built once
+        when the version is uploaded, synced or copied and served as a file
+        (supporting `Range` requests); for a version stored before that
+        whose zip hasn't been backfilled yet, it is streamed on the fly. This is the endpoint a
         remote tileserve-go instance calls when another instance configures
         it as a sync source (see `POST /sync/remotes`). Requires view access
         to this map (see `GET /maps`); unlike the raw tile-file route, this

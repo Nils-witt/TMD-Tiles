@@ -135,10 +135,11 @@ func scanZoomTiles(destDir, zName string, z int) ([]tileCoord, error) {
 
 // EnsureTileIndexes walks dataRoot for every map ("overlay") directory and
 // each of its numeric version subdirectories, generating a missing
-// index.json for any version that doesn't already have one. It's meant to be
-// run once at startup so versions extracted before index.json existed (or a
-// version where a prior index write failed) get backfilled without
-// requiring a re-upload. Overlays are processed concurrently (bounded by
+// index.json and then a missing <version>.zip archive (see
+// WriteVersionArchive) for any version that doesn't already have them. It's
+// meant to be run once at startup so versions stored before index.json or
+// the archive existed (or a version where a prior write failed) get
+// backfilled without requiring a re-upload. Overlays are processed concurrently (bounded by
 // tileIndexBackfillConcurrency), since each overlay's backfill is
 // independent I/O.
 func EnsureTileIndexes(dataRoot string) error {
@@ -155,7 +156,7 @@ func EnsureTileIndexes(dataRoot string) error {
 	g.SetLimit(tileIndexBackfillConcurrency)
 
 	for _, overlay := range overlays {
-		if !overlay.IsDir() {
+		if !overlay.IsDir() || overlay.Name() == archivesDirName {
 			continue
 		}
 
@@ -169,8 +170,9 @@ func EnsureTileIndexes(dataRoot string) error {
 	return g.Wait()
 }
 
-// ensureOverlayTileIndexes backfills index.json for every numeric version
-// subdirectory of a single overlay ("map") directory. See EnsureTileIndexes.
+// ensureOverlayTileIndexes backfills index.json and the version archive for
+// every numeric version subdirectory of a single overlay ("map") directory.
+// See EnsureTileIndexes.
 func ensureOverlayTileIndexes(dataRoot, overlayName string) error {
 	overlayDir := filepath.Join(dataRoot, overlayName)
 
@@ -191,21 +193,31 @@ func ensureOverlayTileIndexes(dataRoot, overlayName string) error {
 
 		versionDir := filepath.Join(overlayDir, version.Name())
 
-		_, err := os.Stat(filepath.Join(versionDir, "index.json"))
-		if err == nil {
-			continue
+		if err := ensureTileIndex(versionDir); err != nil {
+			return fmt.Errorf("tile index for %s/%s: %w", overlayName, version.Name(), err)
 		}
 
-		if !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("stat index.json for %s/%s: %w", overlayName, version.Name(), err)
-		}
-
-		log.Printf("backfilling missing tile index for overlay %s version %s", overlayName, version.Name())
-
-		if err := WriteTileIndex(versionDir); err != nil {
-			return fmt.Errorf("write tile index for %s/%s: %w", overlayName, version.Name(), err)
+		// After the index, since the archive includes it.
+		if err := ensureVersionArchive(versionDir, versionArchivePath(dataRoot, overlayName, version.Name())); err != nil {
+			return fmt.Errorf("version archive for %s/%s: %w", overlayName, version.Name(), err)
 		}
 	}
 
 	return nil
+}
+
+// ensureTileIndex writes versionDir's index.json if it doesn't exist yet.
+func ensureTileIndex(versionDir string) error {
+	_, err := os.Stat(filepath.Join(versionDir, "index.json"))
+	if err == nil {
+		return nil
+	}
+
+	if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("stat index.json: %w", err)
+	}
+
+	log.Printf("backfilling missing tile index for %s", versionDir)
+
+	return WriteTileIndex(versionDir)
 }

@@ -193,9 +193,13 @@ Two server-wide settings further restrict this, on top of each map's own `anonym
 `-anonymous-disabled`/`ANONYMOUS_DISABLED` turns anonymous tile access off entirely regardless of what any map has
 configured, and `-anonymous-allowed-subnets`/`ANONYMOUS_ALLOWED_SUBNETS` (a comma-separated CIDR list, e.g.
 `10.0.0.0/8,192.168.1.0/24`) limits it to clients whose IP falls within one of those subnets — empty (the default)
-means unrestricted. The client IP is taken from `X-Forwarded-For`/`X-Real-IP` when present, falling back to the
-connection's remote address, so only run behind a reverse proxy that sets one of those headers itself and doesn't
-forward a client-supplied value unchanged.
+means unrestricted. The client IP is the connection's remote address unless that address is listed in
+`-trusted-proxies`/`TRUSTED_PROXIES` (comma-separated CIDR subnets or single IPs of your reverse proxies, e.g.
+`10.0.0.1,172.16.0.0/12`). Only for requests from a trusted proxy is `X-Forwarded-For` read, right to left, skipping
+entries that are themselves trusted proxies; the first remaining entry is the client, and anything left of it (which
+the client could have sent itself) is ignored. `X-Real-IP` is used when a trusted proxy sends no `X-Forwarded-For`.
+Leave `-trusted-proxies` empty when nothing sits in front of tileserve-go; behind a proxy, set it, or every request
+appears to come from the proxy's address.
 
 #### Copying a map
 
@@ -432,41 +436,26 @@ merged into the oldest one on startup, and each merge is logged. The surviving a
 maps, API keys and sessions, and gets the union of both accounts' permissions: per-map grants, group memberships, and
 global flags (including admin). Attribution fields such as `createdBy` and audit log actors keep the old username.
 
-## LDAP login
+## Upgrading from a release with LDAP login
 
-Set `-ldap-url`/`LDAP_URL` (e.g. `ldaps://ldap.example.com:636`) and `-ldap-base-dn`/`LDAP_BASE_DN` (e.g.
-`ou=people,dc=example,dc=com`) to let `POST /login` fall back to an LDAP bind for a username/password that doesn't
-match a local account. `-ldap-user-filter`/`LDAP_USER_FILTER` (default `(uid=%s)`, e.g. `(sAMAccountName=%s)` for
-Active Directory) finds the user's entry within that base DN — it must contain exactly one `%s` placeholder for the
-username. `-ldap-bind-dn`/`LDAP_BIND_DN` and `-ldap-bind-password`/`LDAP_BIND_PASSWORD` are the optional service
-account used to run that search (omit both to search anonymously); `-ldap-start-tls`/`LDAP_START_TLS` upgrades a
-plain `ldap://` connection with StartTLS before binding (ignored for `ldaps://`).
-`-ldap-ca-cert-file`/`LDAP_CA_CERT_FILE` points at a PEM-encoded CA certificate (or bundle) to trust for verifying the
-server's TLS certificate, for either `ldaps://` or `-ldap-start-tls`, instead of the system trust store — use it for a
-self-signed or internal-CA certificate the host doesn't already trust.
-`-ldap-insecure-skip-verify`/`LDAP_INSECURE_SKIP_VERIFY` skips verification of the server's TLS certificate entirely
-(ignoring `-ldap-ca-cert-file`) — only use it when the certificate genuinely can't be trusted otherwise, since it
-leaves the connection open to a man-in-the-middle.
-`-ldap-debug`/`LDAP_DEBUG` logs each step of an LDAP login attempt (bind/search attempts, the resolved DN,
-success/failure), including the username — off by default since that's per-attempt log volume; turn it on while
-troubleshooting a directory connection or filter.
-
-A local account's own password always takes precedence — LDAP is only consulted when the given username is unknown
-locally or its local password doesn't match. The first successful LDAP login for a given directory entry (matched by
-its DN, not username) auto-creates a local account with no permissions at all, same as OIDC above — grant it
-whatever access is appropriate via the Users tab in `/ui/` or the `/users` API.
+LDAP login has been removed; sign in with a local password or OIDC instead. On the first start after upgrading, the
+`users.ldap_dn` and `groups.ldap_group_dn` columns are dropped. Before that, members are removed from groups that were
+linked to an LDAP group (membership is only ever set at login, so nothing would keep it current anymore), and the
+sessions of accounts created by LDAP login are ended. Those accounts and their groups are kept: set a password for an
+account or delete it, and relink a group to an OIDC claim or delete it. API keys registered by such an account keep
+working until they are revoked.
 
 ## Config
 
 Set via flags or matching env vars (`-data-root`/`DATA_ROOT`, `-jwt-secret`/`JWT_SECRET`, `-db-dsn`/`DATABASE_URL`,
 `-seed-username`/`SEED_USERNAME`, `-seed-password`/`SEED_PASSWORD`, `-port`/`PORT`, default port `8085`,
 `-instance-name`/`INSTANCE_NAME` (optional display name, shown in the UI header/tab title and `GET /version`),
-`-anonymous-disabled`/`ANONYMOUS_DISABLED`, `-anonymous-allowed-subnets`/`ANONYMOUS_ALLOWED_SUBNETS` (see "Anonymous
-tile access" above), `-cors-allowed-origins`/`CORS_ALLOWED_ORIGINS` (comma-separated origins allowed to call the API
+`-anonymous-disabled`/`ANONYMOUS_DISABLED`, `-anonymous-allowed-subnets`/`ANONYMOUS_ALLOWED_SUBNETS`,
+`-trusted-proxies`/`TRUSTED_PROXIES` (see "Anonymous tile access" above; the trusted client IP is also what login
+attempts are rate-limited by), `-cors-allowed-origins`/`CORS_ALLOWED_ORIGINS` (comma-separated origins allowed to call the API
 from a browser on another site, e.g. `https://app.example.com`, or `*` for any; empty, the default, disables CORS;
 `/login*`, `/refresh`, `/auth/methods` and `/ui/` never get CORS headers; the same origins may also open the `/ws`
-WebSocket, which otherwise only accepts same-origin connections), plus the `-oidc-*` and `-ldap-*` settings
-above).
+WebSocket, which otherwise only accepts same-origin connections), plus the `-oidc-*` settings above).
 `jwt-secret` and `db-dsn` are required.
 
 ## Docker

@@ -20,7 +20,6 @@ import (
 
 	"nilswitt.dev/tileserve-go/frontend"
 	"nilswitt.dev/tileserve-go/internal/auth"
-	"nilswitt.dev/tileserve-go/internal/auth/ldap"
 	"nilswitt.dev/tileserve-go/internal/auth/oidc"
 	"nilswitt.dev/tileserve-go/internal/events"
 	"nilswitt.dev/tileserve-go/internal/httputil"
@@ -60,14 +59,18 @@ type ApplicationConfig struct {
 	// empty list means unrestricted.
 	AnonymousAllowedSubnets []*net.IPNet
 
+	// TrustedProxies lists the reverse proxies (as CIDR subnets) whose
+	// X-Forwarded-For/X-Real-IP headers are believed when working out a
+	// request's client IP. Empty trusts none, so the connection's remote
+	// address is always used.
+	TrustedProxies []*net.IPNet
+
 	// CORSAllowedOrigins lists the origins (or "*") allowed to call the API
 	// cross-origin. Empty disables CORS entirely, leaving browsers to block
 	// cross-origin requests as before.
 	CORSAllowedOrigins []string
 
 	OIDC auth.ApplicationOIDCConfig
-
-	LDAP auth.ApplicationLDAPConfig
 }
 
 // corsExcludedPaths never get CORS headers, whatever CORSAllowedOrigins
@@ -108,7 +111,9 @@ func splitList(raw string) []string {
 
 // parseSubnets parses a comma-separated list of CIDR subnets (e.g.
 // "10.0.0.0/8,192.168.1.0/24") into their parsed form, skipping blank
-// entries. An empty or all-blank raw value returns a nil slice.
+// entries. An empty or all-blank raw value returns a nil slice. A bare IP
+// address is accepted as a single-host subnet, since a list of trusted
+// proxies is often just their addresses.
 func parseSubnets(raw string) ([]*net.IPNet, error) {
 	var subnets []*net.IPNet
 
@@ -118,9 +123,20 @@ func parseSubnets(raw string) ([]*net.IPNet, error) {
 			continue
 		}
 
+		if ip := net.ParseIP(entry); ip != nil {
+			bits := 8 * len(ip.To16())
+			if ip4 := ip.To4(); ip4 != nil {
+				ip, bits = ip4, 8*net.IPv4len
+			}
+
+			subnets = append(subnets, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
+
+			continue
+		}
+
 		_, subnet, err := net.ParseCIDR(entry)
 		if err != nil {
-			return nil, fmt.Errorf("anonymous-allowed-subnets: invalid CIDR %q: %w", entry, err)
+			return nil, fmt.Errorf("invalid CIDR %q: %w", entry, err)
 		}
 
 		subnets = append(subnets, subnet)
@@ -148,6 +164,7 @@ func main() {
 	instanceName := flag.String("instance-name", envOrDefault("INSTANCE_NAME", ""), "human-readable name of this instance, shown in the UI and /version (env INSTANCE_NAME)")
 	anonymousDisabled := flag.Bool("anonymous-disabled", envBool("ANONYMOUS_DISABLED"), "disable anonymous tile access server-wide, overriding any map's anonymousAllowed setting (env ANONYMOUS_DISABLED)")
 	anonymousAllowedSubnets := flag.String("anonymous-allowed-subnets", envOrDefault("ANONYMOUS_ALLOWED_SUBNETS", ""), "comma-separated CIDR subnets allowed to use anonymous tile access when enabled, e.g. 10.0.0.0/8,192.168.1.0/24; empty means unrestricted (env ANONYMOUS_ALLOWED_SUBNETS)")
+	trustedProxies := flag.String("trusted-proxies", envOrDefault("TRUSTED_PROXIES", ""), "comma-separated CIDR subnets or IPs of reverse proxies whose X-Forwarded-For/X-Real-IP headers are trusted for the client IP, e.g. 10.0.0.1,172.16.0.0/12; empty, the default, ignores those headers and uses the connection's address (env TRUSTED_PROXIES)")
 	corsAllowedOrigins := flag.String("cors-allowed-origins", envOrDefault("CORS_ALLOWED_ORIGINS", ""), "comma-separated origins allowed to call the API and open the /ws WebSocket cross-origin, e.g. https://app.example.com, or * for any; empty disables CORS; /login, /refresh, /auth/methods and /ui never get CORS headers (env CORS_ALLOWED_ORIGINS)")
 	oidcIssuerURL := flag.String("oidc-issuer-url", envOrDefault("OIDC_ISSUER_URL", ""), "OpenID Connect issuer URL; set together with -oidc-client-id, -oidc-client-secret and -oidc-redirect-url to enable SSO login (env OIDC_ISSUER_URL)")
 	oidcClientID := flag.String("oidc-client-id", envOrDefault("OIDC_CLIENT_ID", ""), "OpenID Connect client id (env OIDC_CLIENT_ID)")
@@ -156,21 +173,17 @@ func main() {
 	oidcAccessTokenAudience := flag.String("oidc-access-token-audience", envOrDefault("OIDC_ACCESS_TOKEN_AUDIENCE", ""), "comma-separated audiences; if set, also accept JWT access tokens from the OpenID Connect login provider and -oidc-access-token-issuers directly as API bearer tokens, provided their aud claim contains at least one of these values (often the client id or a dedicated API audience) (env OIDC_ACCESS_TOKEN_AUDIENCE)")
 	oidcAccessTokenIssuers := flag.String("oidc-access-token-issuers", envOrDefault("OIDC_ACCESS_TOKEN_ISSUERS", ""), "comma-separated issuer URLs whose JWT access tokens are accepted as API bearer tokens in addition to -oidc-issuer-url's; each is discovered via its /.well-known/openid-configuration; requires -oidc-access-token-audience, but not OpenID Connect login (env OIDC_ACCESS_TOKEN_ISSUERS)")
 	oidcAdminGroup := flag.String("oidc-admin-group", envOrDefault("OIDC_ADMIN_GROUP", ""), "groups claim value whose members are admins: the group linked to it is given admin on every startup, and membership follows the claim at each login (env OIDC_ADMIN_GROUP)")
-	ldapURL := flag.String("ldap-url", envOrDefault("LDAP_URL", ""), "LDAP server URL, e.g. ldaps://ldap.example.com:636; set together with -ldap-base-dn and -ldap-user-filter to let /login fall back to LDAP bind authentication for accounts not known locally (env LDAP_URL)")
-	ldapBindDN := flag.String("ldap-bind-dn", envOrDefault("LDAP_BIND_DN", ""), "DN of the service account used to search for a user's entry; leave unset to search anonymously (env LDAP_BIND_DN)")
-	ldapBindPassword := flag.String("ldap-bind-password", envOrDefault("LDAP_BIND_PASSWORD", ""), "password for -ldap-bind-dn (env LDAP_BIND_PASSWORD)")
-	ldapBaseDN := flag.String("ldap-base-dn", envOrDefault("LDAP_BASE_DN", ""), "search base for resolving a username to a directory entry, e.g. ou=people,dc=example,dc=com (env LDAP_BASE_DN)")
-	ldapUserFilter := flag.String("ldap-user-filter", envOrDefault("LDAP_USER_FILTER", "(uid=%s)"), `LDAP filter used to find a user's entry below -ldap-base-dn, with a "%s" placeholder for the username, e.g. (sAMAccountName=%s) for Active Directory (env LDAP_USER_FILTER)`)
-	ldapStartTLS := flag.Bool("ldap-start-tls", envBool("LDAP_START_TLS"), "upgrade a plain ldap:// connection with StartTLS before binding; ignored for an ldaps:// URL (env LDAP_START_TLS)")
-	ldapInsecureSkipVerify := flag.Bool("ldap-insecure-skip-verify", envBool("LDAP_INSECURE_SKIP_VERIFY"), "skip verification of the LDAP server's TLS certificate, for ldaps:// or -ldap-start-tls; insecure, only use if the certificate can't otherwise be trusted (env LDAP_INSECURE_SKIP_VERIFY)")
-	ldapCACertFile := flag.String("ldap-ca-cert-file", envOrDefault("LDAP_CA_CERT_FILE", ""), "path to a PEM-encoded CA certificate (or bundle) used to verify the LDAP server's TLS certificate, for ldaps:// or -ldap-start-tls, instead of the system trust store; ignored if -ldap-insecure-skip-verify is set (env LDAP_CA_CERT_FILE)")
-	ldapDebug := flag.Bool("ldap-debug", envBool("LDAP_DEBUG"), "log each step of LDAP authentication (bind/search attempts, resolved DN, success/failure), including the username of every login attempt; off by default since that's per-attempt log volume (env LDAP_DEBUG)")
 
 	flag.Parse()
 
 	subnets, err := parseSubnets(*anonymousAllowedSubnets)
 	if err != nil {
-		log.Fatal(err)
+		log.Fatalf("anonymous-allowed-subnets: %v", err)
+	}
+
+	proxies, err := parseSubnets(*trustedProxies)
+	if err != nil {
+		log.Fatalf("trusted-proxies: %v", err)
 	}
 
 	config := ApplicationConfig{
@@ -184,6 +197,7 @@ func main() {
 		JWTSecret:               *jwtSecret,
 		AnonymousDisabled:       *anonymousDisabled,
 		AnonymousAllowedSubnets: subnets,
+		TrustedProxies:          proxies,
 		CORSAllowedOrigins:      splitList(*corsAllowedOrigins),
 		OIDC: auth.ApplicationOIDCConfig{
 			IssuerURL:    *oidcIssuerURL,
@@ -194,17 +208,6 @@ func main() {
 			AccessTokenAudiences: splitList(*oidcAccessTokenAudience),
 			AccessTokenIssuers:   splitList(*oidcAccessTokenIssuers),
 			AdminGroup:           strings.TrimSpace(*oidcAdminGroup),
-		},
-		LDAP: auth.ApplicationLDAPConfig{
-			URL:                *ldapURL,
-			BindDN:             *ldapBindDN,
-			BindPassword:       *ldapBindPassword,
-			BaseDN:             *ldapBaseDN,
-			UserFilter:         *ldapUserFilter,
-			CACertFile:         *ldapCACertFile,
-			StartTLS:           *ldapStartTLS,
-			InsecureSkipVerify: *ldapInsecureSkipVerify,
-			Debug:              *ldapDebug,
 		},
 	}
 
@@ -302,9 +305,9 @@ func run(config *ApplicationConfig) error {
 	syncManager := sync.NewManager(st, config.DataRoot, serverPrivateKey, serverUUID)
 	go syncManager.Start(ctx)
 
-	oidcAuth, ldapAuth, err := newAuthenticators(ctx, config.LDAP, config.OIDC)
+	oidcAuth, err := auth.NewOIDCAuthenticator(ctx, config.OIDC)
 	if err != nil {
-		return err
+		return fmt.Errorf("init oidc: %w", err)
 	}
 
 	spaHandler, err := spa.Handler(frontend.DistFS)
@@ -317,7 +320,7 @@ func run(config *ApplicationConfig) error {
 		return err
 	}
 
-	mux := registerRoutes(st, config, secret, ldapAuth, oidcAuth, accessTokens, syncManager, hub, spaHandler, serverUUID)
+	mux := registerRoutes(st, config, secret, oidcAuth, accessTokens, syncManager, hub, spaHandler, serverUUID)
 
 	addr := ":" + config.Port
 	srv := &http.Server{
@@ -386,16 +389,36 @@ func registerServiceRoutes(mux *http.ServeMux, st *store.Store, hub *events.Hub,
 	mux.Handle("GET /ws", guardAuth(webserver.WebSocketHandler(st, hub, corsAllowedOrigins)))
 }
 
+// registerTileFileRoutes wires up raw extracted tile file serving, the one
+// route reachable without a bearer token (map.AnonymousAllowed, unless
+// AnonymousDisabled or the client's IP falls outside
+// AnonymousAllowedSubnets), hence checkAuth not guardAuth. Method
+// intentionally unpinned, matching prior behavior (only http.FileServer
+// decides). Both patterns point at the same handler: the exact pattern
+// preserves a 404 for a no-trailing-slash/no-file request instead of
+// ServeMux's redirect-to-trailing-slash that a lone "..." wildcard
+// registration would otherwise trigger. Split out of registerRoutes to keep
+// that function's length in check.
+func registerTileFileRoutes(mux *http.ServeMux, st *store.Store, config *ApplicationConfig, checkAuth func(http.Handler) http.Handler) {
+	serveTile := checkAuth(webserver.ServeMapVersionFileHandler(st, config.DataRoot, webserver.AnonymousTileAccess{
+		Disabled:       config.AnonymousDisabled,
+		AllowedSubnets: config.AnonymousAllowedSubnets,
+		TrustedProxies: config.TrustedProxies,
+	}))
+	mux.Handle("/maps/{id}/version/{version}", serveTile)
+	mux.Handle("/maps/{id}/version/{version}/{filepath...}", serveTile)
+}
+
 // registerRoutes builds the mux and wires up the full route table. See the
 // mux.Handle calls below for the route table itself.
-func registerRoutes(st *store.Store, config *ApplicationConfig, secret []byte, ldapAuth *ldap.Authenticator, oidcAuth *oidc.Authenticator, accessTokens auth.AccessTokenAuthenticator, syncManager *sync.Manager, hub *events.Hub, spaHandler http.Handler, serverUUID uuid.UUID) *http.ServeMux {
+func registerRoutes(st *store.Store, config *ApplicationConfig, secret []byte, oidcAuth *oidc.Authenticator, accessTokens auth.AccessTokenAuthenticator, syncManager *sync.Manager, hub *events.Hub, spaHandler http.Handler, serverUUID uuid.UUID) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
 	mux.HandleFunc("/version", webserver.VersionHandler(config.InstanceName, serverUUID))
-	mux.Handle("POST /login", auth.LoginHandler(secret, st, ldapAuth))
+	mux.Handle("POST /login", auth.LoginHandler(secret, st, auth.NewLoginLimiter(config.TrustedProxies)))
 	mux.HandleFunc("/refresh", auth.RefreshHandler(secret, st))
 	mux.HandleFunc("/auth/methods", oidc.AuthMethodsHandler(oidcAuth != nil))
 
@@ -481,17 +504,7 @@ func registerRoutes(st *store.Store, config *ApplicationConfig, secret []byte, l
 
 	registerLayerRoutes(mux, st, guardAuth)
 
-	// Raw extracted tile file serving — the one route reachable without a
-	// bearer token (map.AnonymousAllowed, unless AnonymousDisabled or the
-	// client's IP falls outside AnonymousAllowedSubnets), hence checkAuth
-	// not guardAuth. Method intentionally unpinned, matching prior behavior
-	// (only http.FileServer decides). Both patterns point at the same
-	// handler: the exact pattern preserves a 404 for a
-	// no-trailing-slash/no-file request instead of ServeMux's
-	// redirect-to-trailing-slash that a lone "..." wildcard registration
-	// would otherwise trigger.
-	mux.Handle("/maps/{id}/version/{version}", checkAuth(webserver.ServeMapVersionFileHandler(st, config.DataRoot, config.AnonymousDisabled, config.AnonymousAllowedSubnets)))
-	mux.Handle("/maps/{id}/version/{version}/{filepath...}", checkAuth(webserver.ServeMapVersionFileHandler(st, config.DataRoot, config.AnonymousDisabled, config.AnonymousAllowedSubnets)))
+	registerTileFileRoutes(mux, st, config, checkAuth)
 
 	mux.Handle("GET /users", guardAuth(webserver.UsersListHandler(st)))
 	mux.Handle("POST /users", guardAdmin(webserver.UserCreateHandler(st)))
@@ -595,18 +608,4 @@ func newAccessTokenAuthenticator(ctx context.Context, st *store.Store, oidcAuth 
 	}
 
 	return a, nil
-}
-
-func newAuthenticators(ctx context.Context, ldapConfig auth.ApplicationLDAPConfig, oidcConfig auth.ApplicationOIDCConfig) (*oidc.Authenticator, *ldap.Authenticator, error) {
-	oidcAuth, err := auth.NewOIDCAuthenticator(ctx, oidcConfig)
-	if err != nil {
-		return nil, nil, fmt.Errorf("init oidc: %w", err)
-	}
-
-	ldapAuth, err := auth.NewLDAPAuthenticator(ldapConfig)
-	if err != nil {
-		return nil, nil, fmt.Errorf("init ldap: %w", err)
-	}
-
-	return oidcAuth, ldapAuth, nil
 }

@@ -4,20 +4,25 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 )
 
-// TokenWithinLifetime reports whether claims' exp-iat gap is within
+// TokenWithinLifetime reports whether claims stay within
 // maxAPIKeyTokenLifetime, the server-enforced ceiling on an API-key JWT's
-// lifetime regardless of what the token itself claims.
-func TokenWithinLifetime(claims *jwt.RegisteredClaims) bool {
+// lifetime regardless of what the token itself claims. Both the exp-iat gap
+// and the time left until exp (measured from now) must fit: the parser
+// doesn't validate iat, so checking the gap alone would accept a token with
+// iat and exp both set years ahead, valid until then.
+func TokenWithinLifetime(claims *jwt.RegisteredClaims, now time.Time) bool {
 	if claims.IssuedAt == nil || claims.ExpiresAt == nil {
 		return false
 	}
 
-	return claims.ExpiresAt.Sub(claims.IssuedAt.Time) <= maxAPIKeyTokenLifetime
+	return claims.ExpiresAt.Sub(claims.IssuedAt.Time) <= maxAPIKeyTokenLifetime &&
+		claims.ExpiresAt.Sub(now) <= maxAPIKeyTokenLifetime
 }
 
 // APIKeySigningKeyResolver resolves a registered API key's id — which IS
@@ -106,7 +111,7 @@ func BearerTokenFromRequest(r *http.Request) string {
 // to be a different user than the one their key is registered under just by
 // setting a different subject. API-key tokens are additionally capped at
 // maxAPIKeyTokenLifetime regardless of what they claim (see
-// apiKeyTokenWithinLifetime). hadToken is false if the request supplied no
+// TokenWithinLifetime). hadToken is false if the request supplied no
 // token at all (distinct from supplying an invalid one), so callers can
 // tell "anonymous" apart from "bad credentials". apiKeyID is the zero UUID
 // for a human login/refresh token (which never carries one); it is only
@@ -135,7 +140,7 @@ func ParseBearerToken(secret []byte, resolver APIKeySigningKeyResolver, r *http.
 		return claims.Subject, uuid.Nil, true, true
 	}
 
-	if !TokenWithinLifetime(claims) {
+	if !TokenWithinLifetime(claims, time.Now()) {
 		return "", uuid.Nil, true, false
 	}
 

@@ -50,8 +50,8 @@ export default function GroupsPage() {
     setDialogOpen(true);
   };
 
-  const onSubmit = async ({ name, ldapGroupDn, oidcGroupClaim, perms }: GroupFormValues) => {
-    const input = { name, ldapGroupDn, oidcGroupClaim, ...perms };
+  const onSubmit = async ({ name, oidcGroupClaim, perms }: GroupFormValues) => {
+    const input = { name, oidcGroupClaim, ...perms };
     if (editingGroup) {
       await api.updateGroup(editingGroup.id, input);
     } else {

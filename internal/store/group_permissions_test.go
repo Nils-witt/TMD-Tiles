@@ -45,7 +45,7 @@ func newTestStore(t *testing.T) *Store {
 }
 
 // uniqueName returns prefix plus a random suffix, so reruns against the
-// same database never collide on unique usernames/group names/LDAP DNs.
+// same database never collide on unique usernames/group names/OIDC claims.
 func uniqueName(prefix string) string {
 	return prefix + "-" + uuid.NewString()[:8]
 }
@@ -61,21 +61,21 @@ func mustCreateUser(t *testing.T, s *Store, perms Permissions) string {
 	return username
 }
 
-// mustCreateLDAPGroup creates a group linked to a fresh LDAP DN and returns
-// its id and that DN, so members can be assigned via
-// SyncGroupMembershipByLDAPDNs — the only way group membership is set.
-func mustCreateLDAPGroup(t *testing.T, s *Store, perms Permissions) (uuid.UUID, string) {
+// mustCreateClaimGroup creates a group linked to a fresh OIDC groups-claim
+// value and returns its id and that value, so members can be assigned via
+// SyncGroupMembershipByOIDCClaims — the only way group membership is set.
+func mustCreateClaimGroup(t *testing.T, s *Store, perms Permissions) (uuid.UUID, string) {
 	t.Helper()
 
 	name := uniqueName("group")
-	dn := "cn=" + name + ",ou=groups,dc=example,dc=com"
+	claim := "claim-" + name
 
-	g, err := s.CreateGroup(context.Background(), name, perms, dn, "", "test")
+	g, err := s.CreateGroup(context.Background(), name, perms, claim, "test")
 	if err != nil {
 		t.Fatalf("CreateGroup: %v", err)
 	}
 
-	return g.ID, dn
+	return g.ID, claim
 }
 
 // mustCreateMap creates a private map (not visible to all) owned by owner.
@@ -98,11 +98,11 @@ func mustSetGroupMapPermission(t *testing.T, s *Store, mapID, groupID uuid.UUID,
 	}
 }
 
-func mustSyncGroups(t *testing.T, s *Store, username string, dns ...string) {
+func mustSyncGroups(t *testing.T, s *Store, username string, claims ...string) {
 	t.Helper()
 
-	if err := s.SyncGroupMembershipByLDAPDNs(context.Background(), username, dns); err != nil {
-		t.Fatalf("SyncGroupMembershipByLDAPDNs: %v", err)
+	if err := s.SyncGroupMembershipByOIDCClaims(context.Background(), username, claims); err != nil {
+		t.Fatalf("SyncGroupMembershipByOIDCClaims: %v", err)
 	}
 }
 
@@ -156,14 +156,14 @@ func TestGetPermissionsMergesGroups(t *testing.T) {
 	user := mustCreateUser(t, s, Permissions{CanCreate: true})
 	bystander := mustCreateUser(t, s, Permissions{})
 
-	_, editorsDN := mustCreateLDAPGroup(t, s, Permissions{CanEdit: true})
-	_, viewersDN := mustCreateLDAPGroup(t, s, Permissions{CanViewAll: true, CanViewAllVersions: true})
+	_, editorsClaim := mustCreateClaimGroup(t, s, Permissions{CanEdit: true})
+	_, viewersClaim := mustCreateClaimGroup(t, s, Permissions{CanViewAll: true, CanViewAllVersions: true})
 
 	if got, want := mustGetPermissions(t, s, user), (Permissions{CanCreate: true}); got != want {
 		t.Fatalf("before membership: got %+v, want %+v", got, want)
 	}
 
-	mustSyncGroups(t, s, user, editorsDN, viewersDN)
+	mustSyncGroups(t, s, user, editorsClaim, viewersClaim)
 
 	want := Permissions{CanCreate: true, CanEdit: true, CanViewAll: true, CanViewAllVersions: true}
 	if got := mustGetPermissions(t, s, user); got != want {
@@ -176,7 +176,7 @@ func TestGetPermissionsMergesGroups(t *testing.T) {
 
 	// Dropping a group on the next login revokes what it granted, without
 	// waiting out the cache.
-	mustSyncGroups(t, s, user, viewersDN)
+	mustSyncGroups(t, s, user, viewersClaim)
 
 	want = Permissions{CanCreate: true, CanViewAll: true, CanViewAllVersions: true}
 	if got := mustGetPermissions(t, s, user); got != want {
@@ -201,8 +201,8 @@ func TestGetPermissionsReflectsGroupChanges(t *testing.T) {
 	ctx := context.Background()
 
 	user := mustCreateUser(t, s, Permissions{})
-	groupID, dn := mustCreateLDAPGroup(t, s, Permissions{})
-	mustSyncGroups(t, s, user, dn)
+	groupID, claim := mustCreateClaimGroup(t, s, Permissions{})
+	mustSyncGroups(t, s, user, claim)
 
 	// Prime the cache with the group granting nothing.
 	if got := mustGetPermissions(t, s, user); got != (Permissions{}) {
@@ -214,7 +214,7 @@ func TestGetPermissionsReflectsGroupChanges(t *testing.T) {
 		t.Fatalf("GetGroup: %v", err)
 	}
 
-	if _, err := s.UpdateGroup(ctx, groupID, g.Name, Permissions{IsAdmin: true}, dn, "", "test"); err != nil {
+	if _, err := s.UpdateGroup(ctx, groupID, g.Name, Permissions{IsAdmin: true}, claim, "test"); err != nil {
 		t.Fatalf("UpdateGroup: %v", err)
 	}
 
@@ -242,8 +242,8 @@ func TestGetMapPermissionMergesGroups(t *testing.T) {
 	mapID := mustCreateMap(t, s, owner)
 	otherMapID := mustCreateMap(t, s, owner)
 
-	groupID, dn := mustCreateLDAPGroup(t, s, Permissions{})
-	mustSyncGroups(t, s, user, dn)
+	groupID, claim := mustCreateClaimGroup(t, s, Permissions{})
+	mustSyncGroups(t, s, user, claim)
 
 	// Prime the cache with no grant from any source.
 	if got := mustGetMapPermission(t, s, mapID, user); got != (MapPermission{}) {
@@ -296,8 +296,8 @@ func TestListMapsIncludesGroupGrants(t *testing.T) {
 	bystander := mustCreateUser(t, s, Permissions{})
 	mapID := mustCreateMap(t, s, owner)
 
-	groupID, dn := mustCreateLDAPGroup(t, s, Permissions{})
-	mustSyncGroups(t, s, user, dn)
+	groupID, claim := mustCreateClaimGroup(t, s, Permissions{})
+	mustSyncGroups(t, s, user, claim)
 
 	if mapListed(t, s, user, mapID) {
 		t.Fatal("private map listed for a user with no grant")
@@ -335,9 +335,9 @@ func TestGetMapPermissionAfterLeavingGroup(t *testing.T) {
 	user := mustCreateUser(t, s, Permissions{})
 	mapID := mustCreateMap(t, s, owner)
 
-	groupID, dn := mustCreateLDAPGroup(t, s, Permissions{})
+	groupID, claim := mustCreateClaimGroup(t, s, Permissions{})
 	mustSetGroupMapPermission(t, s, mapID, groupID, MapPermission{CanDelete: true})
-	mustSyncGroups(t, s, user, dn)
+	mustSyncGroups(t, s, user, claim)
 
 	if got := mustGetMapPermission(t, s, mapID, user); !got.CanDelete {
 		t.Fatalf("as member: got %+v, want CanDelete", got)

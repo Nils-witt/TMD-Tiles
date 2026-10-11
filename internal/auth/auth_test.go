@@ -229,6 +229,8 @@ func TestParseBearerTokenAPIKey(t *testing.T) {
 	tooLongAPIKeyToken := signAPIKeyToken(t, apiKey, keyID, testAPIKeyUsername, now, 20*time.Minute)
 	wrongKeyAPIKeyToken := signAPIKeyToken(t, otherKey, keyID, testAPIKeyUsername, now, 5*time.Minute)
 	unknownKidToken := signAPIKeyToken(t, apiKey, uuid.New(), testAPIKeyUsername, now, 5*time.Minute)
+	futureIATAPIKeyToken := signAPIKeyToken(t, apiKey, keyID, testAPIKeyUsername, now.AddDate(10, 0, 0), 5*time.Minute)
+	slightlyFutureIATAPIKeyToken := signAPIKeyToken(t, apiKey, keyID, testAPIKeyUsername, now.Add(time.Minute), 5*time.Minute)
 
 	runParseBearerTokenCases(t, secret, resolver, []parseBearerTokenCase{
 		{
@@ -259,6 +261,21 @@ func TestParseBearerTokenAPIKey(t *testing.T) {
 			wantUsername: "",
 			wantHadToken: true,
 			wantValid:    false,
+		},
+		{
+			name:         "api key token with iat and exp far in the future is rejected",
+			authHeader:   "Bearer " + futureIATAPIKeyToken,
+			wantUsername: "",
+			wantHadToken: true,
+			wantValid:    false,
+		},
+		{
+			name:         "api key token from a slightly fast clock is accepted",
+			authHeader:   "Bearer " + slightlyFutureIATAPIKeyToken,
+			wantUsername: testAPIKeyUsername,
+			wantAPIKeyID: keyID,
+			wantHadToken: true,
+			wantValid:    true,
 		},
 	})
 }

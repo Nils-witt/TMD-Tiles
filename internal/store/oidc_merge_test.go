@@ -20,11 +20,11 @@ func mustExec(t *testing.T, st *Store, sql string, args ...any) {
 
 // insertTestUser inserts an OIDC-linked user created at createdAt, returning
 // its id.
-func insertTestUser(t *testing.T, st *Store, username, issuer, subject, ldapDN string, createdAt time.Time, canCreate, isAdmin bool) int64 {
+func insertTestUser(t *testing.T, st *Store, username, issuer, subject string, createdAt time.Time, canCreate, isAdmin bool) int64 {
 	t.Helper()
 
 	u := UserRecord{
-		Username: username, PasswordHash: "x", OIDCIssuer: issuer, OIDCSubject: subject, LDAPDN: ldapDN,
+		Username: username, PasswordHash: "x", OIDCIssuer: issuer, OIDCSubject: subject,
 		CreatedAt: createdAt, CanCreate: canCreate, IsAdmin: isAdmin,
 	}
 	if err := st.db.WithContext(t.Context()).Create(&u).Error; err != nil {
@@ -46,9 +46,9 @@ func TestMergeDuplicateOIDCSubjects(t *testing.T) {
 	mustExec(t, st, `DROP INDEX `+oidcSubjectIndex)
 
 	now := time.Now()
-	keepID := insertTestUser(t, st, keep, "https://a.example.com", subject, "", now.Add(-time.Hour), true, false)
-	dupID := insertTestUser(t, st, dup, "https://b.example.com", subject, "cn="+dup, now, false, true)
-	insertTestUser(t, st, alone, "https://a.example.com", other, "", now, false, false)
+	keepID := insertTestUser(t, st, keep, "https://a.example.com", subject, now.Add(-time.Hour), true, false)
+	dupID := insertTestUser(t, st, dup, "https://b.example.com", subject, now, false, true)
+	insertTestUser(t, st, alone, "https://a.example.com", other, now, false, false)
 
 	shared, dupOnly, dupMap := uuid.New(), uuid.New(), uuid.New()
 	for _, m := range []struct {
@@ -79,8 +79,8 @@ func TestMergeDuplicateOIDCSubjects(t *testing.T) {
 		t.Fatalf("load surviving account: %v", err)
 	}
 
-	if !got.CanCreate || !got.IsAdmin || got.LDAPDN != "cn="+dup {
-		t.Errorf("survivor = canCreate %v, isAdmin %v, ldapDN %q; want flags OR-ed and ldap dn carried over", got.CanCreate, got.IsAdmin, got.LDAPDN)
+	if !got.CanCreate || !got.IsAdmin {
+		t.Errorf("survivor = canCreate %v, isAdmin %v; want flags OR-ed", got.CanCreate, got.IsAdmin)
 	}
 
 	count := func(sql string, args ...any) int64 {

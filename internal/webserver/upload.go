@@ -149,6 +149,8 @@ func extractUploadedArchive(w http.ResponseWriter, tmpPath, dir string) (string,
 	}
 
 	switch {
+	case errors.Is(err, tilearchive.ErrArchiveTooLarge):
+		http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
 	case errors.Is(err, tilearchive.ErrUnsupportedFormat):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, tilearchive.ErrInvalidArchive):

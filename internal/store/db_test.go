@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"testing"
@@ -38,6 +39,46 @@ func TestHashPassword(t *testing.T) {
 
 	if hash == hash2 {
 		t.Fatal("hashPassword produced identical hashes for two calls with the same password")
+	}
+}
+
+func TestAuthenticate(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	username := mustCreateUser(t, s, Permissions{})
+
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	tests := []struct {
+		name               string
+		ctx                context.Context //nolint:containedctx // each case runs against its own context
+		username, password string
+		wantErr            error
+		wantOtherErr       bool
+	}{
+		{name: "correct password", ctx: t.Context(), username: username, password: "pw"},
+		{name: "wrong password", ctx: t.Context(), username: username, password: "nope", wantErr: ErrInvalidCredentials},
+		{name: "unknown username", ctx: t.Context(), username: uniqueName("missing"), password: "pw", wantErr: ErrInvalidCredentials},
+		{name: "failed lookup is not reported as bad credentials", ctx: canceled, username: username, password: "pw", wantOtherErr: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := s.Authenticate(tc.ctx, tc.username, tc.password)
+
+			switch {
+			case tc.wantOtherErr:
+				if err == nil || errors.Is(err, ErrInvalidCredentials) {
+					t.Fatalf("Authenticate() error = %v, want a non-credentials error", err)
+				}
+			case !errors.Is(err, tc.wantErr) || (tc.wantErr == nil && err != nil):
+				t.Fatalf("Authenticate() error = %v, want %v", err, tc.wantErr)
+			}
+		})
 	}
 }
 

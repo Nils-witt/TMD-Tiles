@@ -337,17 +337,37 @@ func getViewableMap(w http.ResponseWriter, r *http.Request, st *store.Store, id 
 	return m, true
 }
 
+// AnonymousTileAccess is the server-wide policy for anonymous tile requests,
+// applied on top of each map's own anonymousAllowed flag.
+type AnonymousTileAccess struct {
+	// Disabled turns anonymous tile access off regardless of any map's flag.
+	Disabled bool
+
+	// AllowedSubnets restricts anonymous access to clients inside one of
+	// these subnets; empty means unrestricted.
+	AllowedSubnets []*net.IPNet
+
+	// TrustedProxies lists the reverse proxies whose forwarding headers are
+	// believed when working out the client IP (see httputil.ClientIP).
+	TrustedProxies []*net.IPNet
+}
+
+// allows reports whether r may fetch tiles of m without authenticating.
+func (a AnonymousTileAccess) allows(r *http.Request, m store.MapRecord) bool {
+	return m.AnonymousAllowed && !a.Disabled &&
+		httputil.IPInSubnets(httputil.ClientIP(r, a.TrustedProxies), a.AllowedSubnets)
+}
+
 // ServeMapVersionFileHandler serves a single extracted tile file from a map
 // version's directory. It's the one route reachable without a bearer token,
-// when the map itself opts in via anonymousAllowed, anonymousDisabled is
-// false, and the client's IP (see httputil.ClientIP) falls within
-// anonymousAllowedSubnets (an empty list means unrestricted). Registered
+// when the map itself opts in via anonymousAllowed and anonymous allows it
+// (see AnonymousTileAccess). Registered
 // twice in main.go: once for the exact "/maps/{id}/version/{version}"
 // pattern (no trailing slash, no file — falls through to a 404 via
 // http.StripPrefix's prefix-mismatch) and once for the
 // "/maps/{id}/version/{version}/{filepath...}" wildcard that serves the
 // actual tile files. Both point at this same handler.
-func ServeMapVersionFileHandler(st *store.Store, dataRoot string, anonymousDisabled bool, anonymousAllowedSubnets []*net.IPNet) http.HandlerFunc {
+func ServeMapVersionFileHandler(st *store.Store, dataRoot string, anonymous AnonymousTileAccess) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
 		if !ok {
@@ -360,10 +380,7 @@ func ServeMapVersionFileHandler(st *store.Store, dataRoot string, anonymousDisab
 			return
 		}
 
-		anonymousOK := m.AnonymousAllowed && !anonymousDisabled &&
-			httputil.IPInSubnets(httputil.ClientIP(r), anonymousAllowedSubnets)
-
-		if !anonymousOK {
+		if !anonymous.allows(r, m) {
 			if !RequireAuthenticated(w, r) || !requireMapView(w, r, st, m) {
 				return
 			}

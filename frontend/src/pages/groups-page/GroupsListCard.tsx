@@ -70,7 +70,6 @@ export default function GroupsListCard({
             </TableCell>
             {sortCell('name', t('common.name'))}
             <TableCell>{t('mapFormModal.tabs.permissions')}</TableCell>
-            <TableCell>{t('groupDialog.ldapGroupDnLabel')}</TableCell>
             <TableCell>{t('groupDialog.oidcGroupClaimLabel')}</TableCell>
             {sortCell('createdAt', t('mapsList.columns.created'))}
             <TableCell>{t('mapsList.actions')}</TableCell>

@@ -45,7 +45,6 @@ export default function GroupRow({
       <TableCell>
         <PermissionChips perms={g} />
       </TableCell>
-      <LinkCell value={g.ldapGroupDn} />
       <LinkCell value={g.oidcGroupClaim} />
       <TableCell>{fmtDate(g.createdAt)}</TableCell>
       <TableCell className="group-row__actions">

@@ -63,3 +63,20 @@ func TestParseSubnets(t *testing.T) {
 		}
 	})
 }
+
+func TestParseSubnetsBareIPs(t *testing.T) {
+	t.Parallel()
+
+	got, err := parseSubnets("10.0.0.1,::1")
+	if err != nil {
+		t.Fatalf("parseSubnets() error = %v", err)
+	}
+
+	if len(got) != 2 || got[0].String() != "10.0.0.1/32" || got[1].String() != "::1/128" {
+		t.Fatalf("parseSubnets() = %v, want [10.0.0.1/32 ::1/128]", got)
+	}
+
+	if got[0].Contains(net.ParseIP("10.0.0.2")) {
+		t.Errorf("subnet %v should not contain 10.0.0.2", got[0])
+	}
+}

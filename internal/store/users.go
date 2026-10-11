@@ -49,7 +49,6 @@ type UserRecord struct {
 	IsAdmin             bool      `json:"isAdmin" gorm:"column:is_admin;not null"`
 	OIDCIssuer          string    `json:"-" gorm:"column:oidc_issuer;not null;default:''"`
 	OIDCSubject         string    `json:"-" gorm:"column:oidc_subject;not null;default:''"`
-	LDAPDN              string    `json:"-" gorm:"column:ldap_dn;not null;default:''"`
 	CreatedAt           time.Time `json:"createdAt" gorm:"column:created_at;not null;default:now()"`
 }
 
@@ -209,10 +208,9 @@ func (s *Store) UpdateUser(ctx context.Context, username string, perms Permissio
 // unconditionally whenever sync is in use rather than tracking whether
 // they've done so before.
 //
-// Its password_hash is set to a random value never handed back to anyone,
-// the same approach CreateLDAPUser uses: with no usable local password, and
-// (having no oidc_subject/ldap_dn either) no identity provider it's linked
-// to, the account can never sign in through any login path. It's created
+// Its password_hash is left empty, which no password matches (see
+// Store.Authenticate): with no usable local password, and (having no
+// oidc_subject either) no identity provider it's linked to, the account can never sign in through any login path. It's created
 // with no global permissions (can_create/edit/delete and is_admin all
 // false) — nothing it does goes through a permission check, since
 // internal/sync calls Store methods directly rather than through the

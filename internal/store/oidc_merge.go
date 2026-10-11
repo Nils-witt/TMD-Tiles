@@ -21,8 +21,7 @@ import (
 //     accounts had a grant on the same map;
 //   - group memberships are merged (the next login's group sync then
 //     settles them against the provider's groups claim);
-//   - global permission flags (including is_admin) are OR-ed;
-//   - a linked LDAP DN is carried over if the survivor has none.
+//   - global permission flags (including is_admin) are OR-ed.
 //
 // Free-text attribution columns (created_by, updated_by, granted_by, audit
 // log actors) are history and are left as they were. It all runs in one
@@ -91,7 +90,7 @@ func mergeUserInto(tx *gorm.DB, dup, keep UserRecord) error {
 			[]any{keep.Username, dup.Username},
 		},
 		// Deleting dup cascades away its now-copied map_permissions and
-		// group_members rows, and frees its ldap_dn for keep below.
+		// group_members rows.
 		{`DELETE FROM users WHERE id = ?`, []any{dup.ID}},
 		{
 			`UPDATE users SET
@@ -102,10 +101,9 @@ func mergeUserInto(tx *gorm.DB, dup, keep UserRecord) error {
 				can_delete_geo_objects = can_delete_geo_objects OR ?,
 				can_view_all = can_view_all OR ?,
 				can_view_all_versions = can_view_all_versions OR ?,
-				is_admin = is_admin OR ?,
-				ldap_dn = CASE WHEN ldap_dn = '' THEN ? ELSE ldap_dn END
+				is_admin = is_admin OR ?
 			WHERE id = ?`,
-			[]any{dup.CanCreate, dup.CanEdit, dup.CanDelete, dup.CanEditGeoObjects, dup.CanDeleteGeoObjects, dup.CanViewAll, dup.CanViewAllVersions, dup.IsAdmin, dup.LDAPDN, keep.ID},
+			[]any{dup.CanCreate, dup.CanEdit, dup.CanDelete, dup.CanEditGeoObjects, dup.CanDeleteGeoObjects, dup.CanViewAll, dup.CanViewAllVersions, dup.IsAdmin, keep.ID},
 		},
 	}
 

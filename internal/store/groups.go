@@ -22,8 +22,8 @@ var (
 // member inherits them, OR'd with their own personal flags (see
 // Store.GetPermissions) and, for per-map grants, alongside their own
 // map_permissions row (see Store.GetMapPermission). Membership itself is
-// never stored or set here — it's derived from LDAPGroupDN/OIDCGroupClaim on
-// every login (see group_membership.go).
+// never stored or set here — it's derived from OIDCGroupClaim on every
+// login (see group_membership.go).
 type GroupRecord struct {
 	ID                  uuid.UUID `json:"id" gorm:"column:id;type:uuid;primaryKey"`
 	Name                string    `json:"name" gorm:"column:name;not null;uniqueIndex"`
@@ -35,7 +35,6 @@ type GroupRecord struct {
 	CanViewAll          bool      `json:"canViewAll" gorm:"column:can_view_all;not null;default:false"`
 	CanViewAllVersions  bool      `json:"canViewAllVersions" gorm:"column:can_view_all_versions;not null;default:false"`
 	IsAdmin             bool      `json:"isAdmin" gorm:"column:is_admin;not null;default:false"`
-	LDAPGroupDN         string    `json:"ldapGroupDn" gorm:"column:ldap_group_dn;not null;default:''"`
 	OIDCGroupClaim      string    `json:"oidcGroupClaim" gorm:"column:oidc_group_claim;not null;default:''"`
 	CreatedAt           time.Time `json:"createdAt" gorm:"column:created_at;not null;default:now()"`
 	UpdatedAt           time.Time `json:"updatedAt" gorm:"column:updated_at;not null;default:now()"`
@@ -95,7 +94,7 @@ func (s *Store) GetGroup(ctx context.Context, id uuid.UUID) (GroupRecord, error)
 
 // CreateGroup creates a new group. It returns ErrGroupExists if name is
 // already taken.
-func (s *Store) CreateGroup(ctx context.Context, name string, perms Permissions, ldapGroupDN, oidcGroupClaim, actor string) (GroupRecord, error) {
+func (s *Store) CreateGroup(ctx context.Context, name string, perms Permissions, oidcGroupClaim, actor string) (GroupRecord, error) {
 	g := GroupRecord{
 		ID:                  uuid.New(),
 		Name:                name,
@@ -107,7 +106,6 @@ func (s *Store) CreateGroup(ctx context.Context, name string, perms Permissions,
 		CanViewAll:          perms.CanViewAll,
 		CanViewAllVersions:  perms.CanViewAllVersions,
 		IsAdmin:             perms.IsAdmin,
-		LDAPGroupDN:         ldapGroupDN,
 		OIDCGroupClaim:      oidcGroupClaim,
 		CreatedBy:           actor,
 		UpdatedBy:           actor,
@@ -124,13 +122,13 @@ func (s *Store) CreateGroup(ctx context.Context, name string, perms Permissions,
 	return g, nil
 }
 
-// UpdateGroup replaces id's name, permission bundle, and LDAP/OIDC linking
-// fields. It returns ErrGroupNotFound if id doesn't exist, or ErrGroupExists
+// UpdateGroup replaces id's name, permission bundle, and OIDC linking
+// field. It returns ErrGroupNotFound if id doesn't exist, or ErrGroupExists
 // if name collides with a different group. Every cached permission and
 // per-map-permission entry is cleared: a group's members aren't cheaply
 // enumerable in reverse, so a targeted invalidation isn't possible here (see
 // ttlCache.clear).
-func (s *Store) UpdateGroup(ctx context.Context, id uuid.UUID, name string, perms Permissions, ldapGroupDN, oidcGroupClaim, actor string) (GroupRecord, error) {
+func (s *Store) UpdateGroup(ctx context.Context, id uuid.UUID, name string, perms Permissions, oidcGroupClaim, actor string) (GroupRecord, error) {
 	res := s.db.WithContext(ctx).Model(&GroupRecord{}).Where("id = ?", id).Updates(map[string]any{
 		colName:                  name,
 		"can_create":             perms.CanCreate,
@@ -141,7 +139,6 @@ func (s *Store) UpdateGroup(ctx context.Context, id uuid.UUID, name string, perm
 		"can_view_all":           perms.CanViewAll,
 		"can_view_all_versions":  perms.CanViewAllVersions,
 		"is_admin":               perms.IsAdmin,
-		"ldap_group_dn":          ldapGroupDN,
 		"oidc_group_claim":       oidcGroupClaim,
 		colUpdatedBy:             actor,
 		colUpdatedAt:             gorm.Expr("now()"),

@@ -21,7 +21,6 @@ type groupRequest struct {
 	CanViewAll          bool   `json:"canViewAll"`
 	CanViewAllVersions  bool   `json:"canViewAllVersions"`
 	IsAdmin             bool   `json:"isAdmin"`
-	LDAPGroupDN         string `json:"ldapGroupDn"`
 	OIDCGroupClaim      string `json:"oidcGroupClaim"`
 }
 
@@ -91,7 +90,7 @@ func GroupCreateHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		g, err := st.CreateGroup(r.Context(), req.Name, req.permissions(), req.LDAPGroupDN, req.OIDCGroupClaim, auth.UsernameFromContext(r.Context()))
+		g, err := st.CreateGroup(r.Context(), req.Name, req.permissions(), req.OIDCGroupClaim, auth.UsernameFromContext(r.Context()))
 		if err != nil {
 			writeStoreError(w, err, store.ErrGroupExists, http.StatusConflict, "group already exists", "failed to create group")
 			return
@@ -104,7 +103,7 @@ func GroupCreateHandler(st *store.Store) http.HandlerFunc {
 }
 
 // GroupUpdateHandler serves PUT /groups/{id} (admin-only): updates the
-// group's name, permission bundle, and LDAP/OIDC linking fields.
+// group's name, permission bundle, and OIDC linking field.
 func GroupUpdateHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "group id")
@@ -122,7 +121,7 @@ func GroupUpdateHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		g, err := st.UpdateGroup(r.Context(), id, req.Name, req.permissions(), req.LDAPGroupDN, req.OIDCGroupClaim, auth.UsernameFromContext(r.Context()))
+		g, err := st.UpdateGroup(r.Context(), id, req.Name, req.permissions(), req.OIDCGroupClaim, auth.UsernameFromContext(r.Context()))
 		if err != nil {
 			if errors.Is(err, store.ErrGroupExists) {
 				http.Error(w, "group already exists", http.StatusConflict)

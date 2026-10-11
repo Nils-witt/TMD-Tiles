@@ -6,9 +6,11 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -182,7 +184,7 @@ func TestExtractZip(t *testing.T) {
 		"3/notes.txt":      "invalid entry name",
 	})
 
-	if err := extractZip(archivePath, destDir); err != nil {
+	if err := extractZip(archivePath, destDir, newExtractBudget()); err != nil {
 		t.Fatalf("extractZip: %v", err)
 	}
 
@@ -201,6 +203,131 @@ func TestExtractZip(t *testing.T) {
 
 	if _, err := os.Stat(filepath.Join(destDir, "3", "notes.txt")); !os.IsNotExist(err) {
 		t.Fatalf("invalidly named entry should have been skipped")
+	}
+}
+
+func TestExtractBudgetCharge(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		remaining     int64
+		charge        int64
+		wantErr       bool
+		wantRemaining int64
+	}{
+		{name: "empty entry costs one block", remaining: 3 * extractBlockSize, charge: 0, wantRemaining: 2 * extractBlockSize},
+		{name: "partial block rounds up", remaining: 3 * extractBlockSize, charge: extractBlockSize + 1, wantRemaining: extractBlockSize},
+		{name: "exact fit leaves nothing", remaining: 2 * extractBlockSize, charge: 2 * extractBlockSize, wantRemaining: 0},
+		{name: "over budget fails and charges nothing", remaining: extractBlockSize, charge: extractBlockSize + 1, wantErr: true, wantRemaining: extractBlockSize},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := &extractBudget{remaining: tt.remaining, maxFileSize: maxExtractedFileSize}
+
+			err := b.charge(tt.charge)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("charge(%d) error = %v, wantErr %v", tt.charge, err, tt.wantErr)
+			}
+
+			if err != nil && !errors.Is(err, ErrArchiveTooLarge) {
+				t.Fatalf("charge(%d) error = %v, want ErrArchiveTooLarge", tt.charge, err)
+			}
+
+			if b.remaining != tt.wantRemaining {
+				t.Fatalf("remaining = %d, want %d", b.remaining, tt.wantRemaining)
+			}
+		})
+	}
+}
+
+// Entry names used by TestExtractEnforcesBudget.
+const (
+	budgetTile1 = "1/1/1.png"
+	budgetTile2 = "1/1/2.png"
+	budgetTile3 = "1/1/3.png"
+)
+
+func TestExtractEnforcesBudget(t *testing.T) {
+	t.Parallel()
+
+	bigTile := strings.Repeat("x", 100)
+
+	tests := []struct {
+		name    string
+		entries map[string]string
+		budget  extractBudget
+		wantErr bool
+	}{
+		{
+			name:    "within limits",
+			entries: map[string]string{budgetTile1: bigTile, budgetTile2: bigTile},
+			budget:  extractBudget{remaining: 3 * extractBlockSize, maxFileSize: 100},
+		},
+		{
+			name:    "file over the per-file limit",
+			entries: map[string]string{budgetTile1: bigTile},
+			budget:  extractBudget{remaining: maxExtractedTotalSize, maxFileSize: 99},
+			wantErr: true,
+		},
+		{
+			name:    "many small files over the total limit",
+			entries: map[string]string{budgetTile1: "a", budgetTile2: "b", budgetTile3: "c"},
+			budget:  extractBudget{remaining: 2 * extractBlockSize, maxFileSize: maxExtractedFileSize},
+			wantErr: true,
+		},
+		{
+			name:    "file larger than the remaining total",
+			entries: map[string]string{budgetTile1: bigTile},
+			budget:  extractBudget{remaining: 50, maxFileSize: maxExtractedFileSize},
+			wantErr: true,
+		},
+	}
+
+	extractors := map[string]func(t *testing.T, dir string, entries map[string]string, budget *extractBudget) error{
+		"zip": func(t *testing.T, dir string, entries map[string]string, budget *extractBudget) error {
+			t.Helper()
+
+			path := filepath.Join(dir, "up.zip")
+			buildZip(t, path, entries)
+
+			return extractZip(path, filepath.Join(dir, "dest"), budget)
+		},
+		"tar.gz": func(t *testing.T, dir string, entries map[string]string, budget *extractBudget) error {
+			t.Helper()
+
+			path := filepath.Join(dir, "up.tar.gz")
+			buildTar(t, path, true, entries)
+
+			return extractTar(path, filepath.Join(dir, "dest"), true, budget)
+		},
+	}
+
+	for _, tt := range tests {
+		for format, extract := range extractors {
+			t.Run(format+" "+tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				dir := t.TempDir()
+				budget := tt.budget
+
+				err := extract(t, dir, tt.entries, &budget)
+				if tt.wantErr {
+					if !errors.Is(err, ErrArchiveTooLarge) || !errors.Is(err, ErrInvalidArchive) {
+						t.Fatalf("extract error = %v, want ErrArchiveTooLarge wrapping ErrInvalidArchive", err)
+					}
+
+					return
+				}
+
+				if err != nil {
+					t.Fatalf("extract error = %v, want nil", err)
+				}
+			})
+		}
 	}
 }
 
@@ -225,7 +352,7 @@ func TestExtractTar(t *testing.T) {
 				"5/notes.txt":      "invalid entry name",
 			})
 
-			if err := extractTar(archivePath, destDir, gzipped); err != nil {
+			if err := extractTar(archivePath, destDir, gzipped, newExtractBudget()); err != nil {
 				t.Fatalf("extractTar: %v", err)
 			}
 
@@ -266,7 +393,7 @@ func TestWriteTileIndex(t *testing.T) {
 		"1/0/0.png": testTileData,
 	})
 
-	if err := extractZip(archivePath, destDir); err != nil {
+	if err := extractZip(archivePath, destDir, newExtractBudget()); err != nil {
 		t.Fatalf("extractZip: %v", err)
 	}
 
@@ -413,11 +540,11 @@ func TestExtractZipAndTarProduceEquivalentOutput(t *testing.T) {
 	buildZip(t, zipPath, entries)
 	buildTar(t, tarPath, false, entries)
 
-	if err := extractZip(zipPath, zipDest); err != nil {
+	if err := extractZip(zipPath, zipDest, newExtractBudget()); err != nil {
 		t.Fatalf("extractZip: %v", err)
 	}
 
-	if err := extractTar(tarPath, tarDest, false); err != nil {
+	if err := extractTar(tarPath, tarDest, false, newExtractBudget()); err != nil {
 		t.Fatalf("extractTar: %v", err)
 	}
 

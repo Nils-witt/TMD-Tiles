@@ -1,6 +1,6 @@
 // Package auth handles authentication: JWT issuance/verification, the
-// login/refresh HTTP handlers and bearer-token middleware, LDAP and OIDC
-// login (see the ldap and oidc subpackages), and the request-context
+// login/refresh HTTP handlers and bearer-token middleware, OIDC login (see
+// the oidc subpackage), and the request-context
 // helpers used to carry the authenticated username/API-key id downstream.
 package auth
 
@@ -8,10 +8,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
+	"strconv"
 
 	"nilswitt.dev/tileserve-go/internal/auth/jwt"
-	"nilswitt.dev/tileserve-go/internal/auth/ldap"
 	"nilswitt.dev/tileserve-go/internal/httputil"
 	"nilswitt.dev/tileserve-go/internal/store"
 )
@@ -28,15 +29,14 @@ type loginResponse struct {
 }
 
 // LoginHandler serves POST /login: it authenticates the given
-// username/password — against st, falling back to ldapAuth (if configured)
-// for an account that isn't a local match, see authenticatePassword — and,
-// on success, issues a signed JWT valid for the requested TTL (capped at
+// username/password against st's local accounts and, on success, issues a signed JWT valid for the requested TTL (capped at
 // maxTokenTTL, defaulting to defaultTokenTTL) alongside a refresh token
 // (valid for refreshTokenTTL) that can later be exchanged at POST /refresh
-// for a new login JWT without re-sending credentials. ldapAuth may be nil,
-// meaning LDAP login isn't configured. The login page itself is served by
-// the frontend SPA (see internal/webserver/spa) at GET /login.
-func LoginHandler(secret []byte, st *store.Store, ldapAuth *ldap.Authenticator) http.HandlerFunc {
+// for a new login JWT without re-sending credentials. Failed attempts are throttled per
+// client by limiter, answering 429 with Retry-After once a client has used
+// up its attempts. The login page itself is served by the frontend SPA (see
+// internal/webserver/spa) at GET /login.
+func LoginHandler(secret []byte, st *store.Store, limiter *LoginLimiter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !httputil.RequireMethod(w, r, http.MethodPost) {
 			return
@@ -47,19 +47,28 @@ func LoginHandler(secret []byte, st *store.Store, ldapAuth *ldap.Authenticator) 
 			return
 		}
 
-		username, err := validateCredentials(r.Context(), st, ldapAuth, req.Username, req.Password)
-		if err != nil {
+		clientKey := limiter.clientKey(r)
+		if ok, retryAfter := limiter.take(clientKey); !ok {
+			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(retryAfter.Seconds()))))
+			http.Error(w, "too many failed login attempts", http.StatusTooManyRequests)
+
+			return
+		}
+
+		if err := validateCredentials(r.Context(), st, req.Username, req.Password); err != nil {
 			http.Error(w, "invalid credentials", http.StatusUnauthorized)
 			return
 		}
 
-		token, err := jwt.IssueLoginToken(secret, username)
+		limiter.refund(clientKey)
+
+		token, err := jwt.IssueLoginToken(secret, req.Username)
 		if err != nil {
 			http.Error(w, "failed to issue token", http.StatusInternalServerError)
 			return
 		}
 
-		refreshToken, _, err := st.CreateRefreshToken(r.Context(), username, jwt.RefreshTokenTTL)
+		refreshToken, _, err := st.CreateRefreshToken(r.Context(), req.Username, jwt.RefreshTokenTTL)
 		if err != nil {
 			http.Error(w, "failed to issue token", http.StatusInternalServerError)
 			return
@@ -71,26 +80,14 @@ func LoginHandler(secret []byte, st *store.Store, ldapAuth *ldap.Authenticator) 
 	}
 }
 
-func validateCredentials(ctx context.Context, st *store.Store, ldapAuth *ldap.Authenticator, username, password string) (string, error) {
+// validateCredentials checks username/password against st, rejecting an
+// empty username or password outright.
+func validateCredentials(ctx context.Context, st *store.Store, username, password string) error {
 	if username == "" || password == "" {
-		return "", errors.New("username and password must not be empty")
+		return errors.New("username and password must not be empty")
 	}
 
-	err := st.Authenticate(ctx, username, password)
-	if err == nil {
-		return username, nil
-	}
-
-	if !errors.Is(err, store.ErrInvalidCredentials) {
-		return "", err
-	}
-
-	username, ldapErr := ldap.AuthenticatePassword(ctx, st, ldapAuth, username, password)
-	if ldapErr != nil {
-		return "", ldapErr
-	}
-
-	return username, nil
+	return st.Authenticate(ctx, username, password)
 }
 
 type refreshRequest struct {

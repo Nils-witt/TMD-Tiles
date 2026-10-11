@@ -91,7 +91,6 @@ export interface Group {
   canViewAll: boolean;
   canViewAllVersions: boolean;
   isAdmin: boolean;
-  ldapGroupDn?: string;
   oidcGroupClaim?: string;
   createdAt: string;
 }
@@ -259,7 +258,6 @@ export interface AccountPermissions {
 
 export interface GroupInput extends AccountPermissions {
   name: string;
-  ldapGroupDn: string;
   oidcGroupClaim: string;
 }
 

@@ -106,6 +106,20 @@ paths:
             text/plain:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
+        "429":
+          description: >-
+            Too many failed login attempts from this client IP. Each client may
+            fail 10 times in a row, then earns back one attempt every 12
+            seconds; successful logins don't count.
+          headers:
+            Retry-After:
+              description: Seconds until the next attempt is allowed
+              schema:
+                type: integer
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
 
   /refresh:
     post:
@@ -538,7 +552,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
         "413":
-          description: Upload exceeds the 1 GiB limit
+          description: >-
+            Upload exceeds the 1 GiB limit, or the archive would unpack to more
+            than 16 GiB or contains a file larger than 64 MiB
           content:
             text/plain:
               schema:
@@ -2999,12 +3015,6 @@ components:
             with an edit or delete permission see all versions regardless.
         isAdmin:
           type: boolean
-        ldapGroupDn:
-          type: string
-          description: >-
-            The LDAP directory group (memberOf value) whose members are
-            synced into this group on every login. Empty if this group isn't
-            LDAP-linked.
         oidcGroupClaim:
           type: string
           description: >-
@@ -3041,8 +3051,6 @@ components:
             with an edit or delete permission see all versions regardless.
         isAdmin:
           type: boolean
-        ldapGroupDn:
-          type: string
         oidcGroupClaim:
           type: string
         createdAt:

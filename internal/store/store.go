@@ -2,8 +2,10 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -177,6 +179,10 @@ func (s *Store) Migrate(ctx context.Context) error {
 		return err
 	}
 
+	if err := retireLDAPLinks(db); err != nil {
+		return err
+	}
+
 	for _, stmt := range droppedIndexes {
 		if err := db.Exec(stmt).Error; err != nil {
 			return fmt.Errorf("drop index: %w", err)
@@ -278,6 +284,9 @@ var droppedIndexes = []string{
 	// subject alone, regardless of issuer.
 	`DROP INDEX IF EXISTS idx_users_oidc_identity`,
 	`DROP INDEX IF EXISTS idx_users_oidc_subject`,
+	// LDAP login was removed; see retireLDAPLinks.
+	`DROP INDEX IF EXISTS idx_users_ldap_identity`,
+	`DROP INDEX IF EXISTS idx_groups_ldap_dn`,
 }
 
 // secondaryIndexes are every index beyond a plain single-column unique
@@ -295,16 +304,14 @@ var secondaryIndexes = []string{
 	`CREATE INDEX IF NOT EXISTS idx_audit_logs_entity ON audit_logs (entity_type, entity_id)`,
 	`CREATE INDEX IF NOT EXISTS idx_audit_logs_actor ON audit_logs (actor)`,
 	// Partial unique indexes: '' is the "no linked identity" sentinel for a
-	// password-only account/group (see the OIDCIssuer/OIDCSubject/LDAPDN and
-	// LDAPGroupDN/OIDCGroupClaim fields), so the uniqueness constraint must
+	// password-only account/group (see the OIDCIssuer/OIDCSubject and
+	// OIDCGroupClaim fields), so the uniqueness constraint must
 	// exclude it or every password-only row would collide on the shared ''
 	// default.
 	// Accounts are keyed by OIDC subject alone (see FindUserByOIDCSubject);
 	// any pre-existing duplicates are merged first (see
 	// mergeDuplicateOIDCSubjects), so this can be built.
 	`CREATE UNIQUE INDEX IF NOT EXISTS ` + oidcSubjectIndex + ` ON users (oidc_subject) WHERE oidc_subject <> ''`,
-	`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_ldap_identity ON users (ldap_dn) WHERE ldap_dn <> ''`,
-	`CREATE UNIQUE INDEX IF NOT EXISTS idx_groups_ldap_dn ON groups (ldap_group_dn) WHERE ldap_group_dn <> ''`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS idx_groups_oidc_claim ON groups (oidc_group_claim) WHERE oidc_group_claim <> ''`,
 }
 
@@ -343,15 +350,85 @@ var droppedColumns = []string{
 	// internal/serverid), the same value for every remote, so there is
 	// nothing per-remote left to store here.
 	`ALTER TABLE sync_remotes DROP COLUMN IF EXISTS remote_api_key_id`,
+	// LDAP login was removed; retireLDAPLinks has already cleared what
+	// depended on these by the time they're dropped.
+	`ALTER TABLE users DROP COLUMN IF EXISTS ldap_dn`,
+	`ALTER TABLE groups DROP COLUMN IF EXISTS ldap_group_dn`,
 }
 
+// retireLDAPLinks clears what LDAP login left behind, ahead of
+// droppedColumns removing users.ldap_dn and groups.ldap_group_dn:
+//
+//   - memberships of LDAP-linked groups are deleted. Membership is only
+//     ever set by a login's group sync, so with LDAP gone nothing would
+//     update them again, and their members would keep the group's
+//     permissions indefinitely. The groups themselves stay, for an admin
+//     to relink to an OIDC claim or delete.
+//   - refresh tokens of LDAP-provisioned accounts are deleted, ending their
+//     sessions: those accounts have no usable password, so they can no
+//     longer sign in, and shouldn't stay signed in either. The accounts
+//     themselves, and anything they own, are kept.
+//
+// It only does anything while the columns still exist, so once they're
+// dropped it's a no-op on every later startup.
+func retireLDAPLinks(db *gorm.DB) error {
+	migrator := db.Migrator()
+
+	var stmts []string
+
+	if migrator.HasColumn("groups", "ldap_group_dn") {
+		stmts = append(stmts, `DELETE FROM group_members WHERE group_id IN (SELECT id FROM groups WHERE ldap_group_dn <> '')`)
+	}
+
+	if migrator.HasColumn("users", "ldap_dn") {
+		stmts = append(stmts, `DELETE FROM refresh_tokens WHERE username IN (SELECT username FROM users WHERE ldap_dn <> '')`)
+	}
+
+	err := db.Transaction(func(tx *gorm.DB) error {
+		for _, stmt := range stmts {
+			if err := tx.Exec(stmt).Error; err != nil {
+				return err
+			}
+		}
+
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("retire ldap links: %w", err)
+	}
+
+	return nil
+}
+
+// dummyPasswordHash is what Authenticate compares against when there is no
+// usable hash (an unknown username, or an account without a password), so
+// that every failed login costs the same bcrypt work as a wrong password and
+// response timing doesn't reveal which usernames exist.
+var dummyPasswordHash = sync.OnceValue(func() []byte {
+	hash, err := bcrypt.GenerateFromPassword([]byte("tileserve-go timing dummy"), bcrypt.DefaultCost)
+	if err != nil {
+		// Only possible for a password over 72 bytes or an invalid cost,
+		// neither of which applies to these constants.
+		panic(fmt.Sprintf("store: generate dummy password hash: %v", err))
+	}
+
+	return hash
+})
+
 // Authenticate looks up username and verifies password against its bcrypt hash.
-// It returns ErrInvalidCredentials for both an unknown username and a wrong password.
+// It returns ErrInvalidCredentials for both an unknown username and a wrong
+// password, taking about as long for either (see dummyPasswordHash). A
+// failed lookup is returned as a wrapped error, not as ErrInvalidCredentials.
 func (s *Store) Authenticate(ctx context.Context, username, password string) error {
 	var hash string
 
 	err := s.db.WithContext(ctx).Raw(`SELECT password_hash FROM users WHERE username = ?`, username).Row().Scan(&hash)
-	if err != nil {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("look up password hash: %w", err)
+	}
+
+	if hash == "" {
+		_ = bcrypt.CompareHashAndPassword(dummyPasswordHash(), []byte(password))
 		return ErrInvalidCredentials
 	}
 

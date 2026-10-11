@@ -502,8 +502,7 @@
     "filter": "Filtern"
   },
   "groupDialog": {
-    "membershipNote": "Die Mitgliedschaft wird hier nie zugewiesen — sie ergibt sich bei jeder Anmeldung vollständig aus dem LDAP-Attribut memberOf oder dem OIDC-groups-Claim des jeweiligen Mitglieds. Setzen Sie die LDAP-Gruppen-DN und/oder den OIDC-groups-Claim-Wert, um diese Gruppe mit einem Verzeichnis- oder Identity-Provider-Gruppe zu verknüpfen; lassen Sie beides leer, wenn diese Gruppe nicht von dort stammt.",
-    "ldapGroupDnLabel": "LDAP-Gruppen-DN (optional)",
+    "membershipNote": "Die Mitgliedschaft wird hier nie zugewiesen — sie ergibt sich bei jeder Anmeldung vollständig aus dem OIDC-groups-Claim des jeweiligen Mitglieds. Setzen Sie den OIDC-groups-Claim-Wert, um diese Gruppe mit einer Identity-Provider-Gruppe zu verknüpfen; lassen Sie ihn leer, wenn diese Gruppe nicht von dort stammt.",
     "oidcGroupClaimLabel": "OIDC-groups-Claim-Wert (optional)",
     "oidcGroupClaimPlaceholder": "z. B. editors",
     "editTitle": "{{name}} bearbeiten",

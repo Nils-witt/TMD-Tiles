@@ -277,8 +277,8 @@ func resolveOIDCUsername(ctx context.Context, st *store.Store, idToken *oidc.IDT
 // syncOIDCGroups best-effort syncs username's group membership against
 // claims' "groups" claim on every login (see
 // store.SyncGroupMembershipByOIDCClaims) — a sync failure is logged, not
-// propagated as a login failure, matching syncLDAPGroups in the auth/ldap
-// package.
+// propagated as a login failure, so an IdP group that can't be linked
+// doesn't lock its members out.
 func syncOIDCGroups(ctx context.Context, st *store.Store, username string, claims oidcClaims) {
 	if err := st.SyncGroupMembershipByOIDCClaims(ctx, username, claims.Groups); err != nil {
 		//nolint:gosec // G706 false positive: username here is always either an already-resolved local account name or one just assigned by CreateOIDCUser, never raw ID-token claim text; %q also quotes/escapes it against log-line forgery, matching this file's other log.Printf calls

@@ -11,7 +11,6 @@ import './GroupDialog.scss';
 
 export interface GroupFormValues {
   name: string;
-  ldapGroupDn: string;
   oidcGroupClaim: string;
   perms: AccountPermissions;
 }
@@ -28,7 +27,6 @@ function GroupForm({
 }) {
   const { t } = useTranslation();
   const [name, setName] = useState(group?.name ?? '');
-  const [ldapGroupDn, setLdapGroupDn] = useState(group?.ldapGroupDn ?? '');
   const [oidcGroupClaim, setOidcGroupClaim] = useState(group?.oidcGroupClaim ?? '');
   const [perms, setPerms] = useState<AccountPermissions>(group ? pickPerms(group) : defaultPerms);
   const [error, setError] = useState<string | null>(null);
@@ -39,7 +37,7 @@ function GroupForm({
     setError(null);
     setSubmitting(true);
     try {
-      await onSubmit({ name: name.trim(), ldapGroupDn, oidcGroupClaim, perms });
+      await onSubmit({ name: name.trim(), oidcGroupClaim, perms });
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -60,13 +58,6 @@ function GroupForm({
         autoFocus
         value={name}
         onChange={(e) => setName(e.target.value)}
-      />
-      <TextField
-        label={t('groupDialog.ldapGroupDnLabel')}
-        size="small"
-        placeholder="cn=editors,ou=groups,dc=example,dc=com"
-        value={ldapGroupDn}
-        onChange={(e) => setLdapGroupDn(e.target.value)}
       />
       <TextField
         label={t('groupDialog.oidcGroupClaimLabel')}

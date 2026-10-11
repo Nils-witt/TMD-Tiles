@@ -502,8 +502,7 @@
     "filter": "Filter"
   },
   "groupDialog": {
-    "membershipNote": "Membership is never assigned here — it's fully derived from each member's LDAP memberOf or OIDC groups claim on every login. Set the LDAP group DN and/or the OIDC groups claim value to link this group to a directory or identity-provider group; leave either blank if this group isn't sourced from that provider.",
-    "ldapGroupDnLabel": "LDAP group DN (optional)",
+    "membershipNote": "Membership is never assigned here — it's fully derived from each member's OIDC groups claim on every login. Set the OIDC groups claim value to link this group to an identity-provider group; leave it blank if this group isn't sourced from there.",
     "oidcGroupClaimLabel": "OIDC groups claim value (optional)",
     "oidcGroupClaimPlaceholder": "e.g. editors",
     "editTitle": "Edit {{name}}",

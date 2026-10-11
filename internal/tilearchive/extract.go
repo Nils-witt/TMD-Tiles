@@ -24,6 +24,60 @@ var ErrUnsupportedFormat = errors.New("unsupported archive format: must be zip o
 // otherwise-recognized zip or tar archive (corrupt data, etc).
 var ErrInvalidArchive = errors.New("invalid archive file")
 
+// ErrArchiveTooLarge wraps ErrInvalidArchive for an archive whose extracted
+// contents would exceed the extraction limits (see extractBudget), e.g. a
+// small, highly compressed upload that unpacks to fill the disk.
+var ErrArchiveTooLarge = fmt.Errorf("%w: extracted contents too large", ErrInvalidArchive)
+
+const (
+	// maxExtractedTotalSize caps the disk space one archive may unpack to.
+	// Tiles are PNGs, which barely compress further, so a legitimate
+	// archive unpacks to roughly its own size; uploads are capped at 1 GiB
+	// (see webserver.maxUploadSize), leaving generous headroom for
+	// block-size overhead on many small tiles.
+	maxExtractedTotalSize int64 = 16 << 30
+
+	// maxExtractedFileSize caps a single extracted file. A tile is
+	// typically a few KiB to a few hundred KiB.
+	maxExtractedFileSize int64 = 64 << 20
+
+	// extractBlockSize is the minimum an entry is charged against the
+	// total, matching a typical filesystem block. Without it, an archive
+	// of millions of empty files would cost nothing yet exhaust inodes.
+	extractBlockSize int64 = 4 << 10
+)
+
+// extractBudget tracks how much more an archive may unpack to. It isn't
+// safe for concurrent use; each extraction gets its own.
+type extractBudget struct {
+	remaining   int64
+	maxFileSize int64
+}
+
+// newExtractBudget returns the budget ExtractArchive extracts with.
+func newExtractBudget() *extractBudget {
+	return &extractBudget{remaining: maxExtractedTotalSize, maxFileSize: maxExtractedFileSize}
+}
+
+// charge deducts n bytes, rounded up to whole blocks (and at least one), or
+// returns ErrArchiveTooLarge if that would exceed the remaining budget.
+func (b *extractBudget) charge(n int64) error {
+	blocks := max(1, (n+extractBlockSize-1)/extractBlockSize)
+	if blocks > b.remaining/extractBlockSize {
+		return fmt.Errorf("%w: over the %d byte total limit", ErrArchiveTooLarge, maxExtractedTotalSize)
+	}
+
+	b.remaining -= blocks * extractBlockSize
+
+	return nil
+}
+
+// fileLimit is the most a single file may still be: the per-file cap, or
+// whatever is left of the total if that's less.
+func (b *extractBudget) fileLimit() int64 {
+	return min(b.maxFileSize, b.remaining)
+}
+
 // A map version's extracted contents may only consist of numerically named
 // directories (e.g. a z/x/y tile pyramid, validated via NumericSegmentRE)
 // and numerically named .png files.
@@ -56,13 +110,15 @@ func ExtractArchive(tmpPath, dir string) (stagingDir string, err error) {
 		return "", fmt.Errorf("prepare extraction: %w", err)
 	}
 
+	budget := newExtractBudget()
+
 	switch format {
 	case archiveZip:
-		err = extractZip(tmpPath, stagingDir)
+		err = extractZip(tmpPath, stagingDir, budget)
 	case archiveTarGz:
-		err = extractTar(tmpPath, stagingDir, true)
+		err = extractTar(tmpPath, stagingDir, true, budget)
 	case archiveTar:
-		err = extractTar(tmpPath, stagingDir, false)
+		err = extractTar(tmpPath, stagingDir, false, budget)
 	case archiveUnknown:
 		// Unreachable: the archiveUnknown check above already returned.
 		err = errors.New("unsupported archive format")
@@ -70,6 +126,11 @@ func ExtractArchive(tmpPath, dir string) (stagingDir string, err error) {
 
 	if err != nil {
 		_ = os.RemoveAll(stagingDir)
+
+		if errors.Is(err, ErrArchiveTooLarge) {
+			return "", err
+		}
+
 		return "", fmt.Errorf("%w: %v", ErrInvalidArchive, err) //nolint:errorlint // ErrInvalidArchive (the sentinel callers match via errors.Is) is the %w here; err's message is included via %v for context only
 	}
 
@@ -130,9 +191,10 @@ func sniffArchiveFormat(path string) (archiveFormat, error) {
 // extractTar extracts the tar archive at tarPath into destDir, transparently
 // gunzipping first when gzipped is true. It applies the same zip-slip,
 // symlink, and entry-name validation as extractZip, and likewise only
-// returns an error for an unreadable archive or an actual filesystem
-// failure while writing — invalid entries are skipped, not fatal.
-func extractTar(tarPath, destDir string, gzipped bool) error {
+// returns an error for an unreadable archive, an actual filesystem failure
+// while writing, or exceeding budget — invalid entries are skipped, not
+// fatal.
+func extractTar(tarPath, destDir string, gzipped bool, budget *extractBudget) error {
 	f, err := os.Open(tarPath) //nolint:gosec // tarPath is a server-generated temp file name, not user input
 	if err != nil {
 		return fmt.Errorf("open tar: %w", err)
@@ -164,7 +226,7 @@ func extractTar(tarPath, destDir string, gzipped bool) error {
 		}
 
 		if !strings.Contains(hdr.Name, "..") {
-			if err := extractTarEntry(tr, hdr, cleanDest); err != nil {
+			if err := extractTarEntry(tr, hdr, cleanDest, budget); err != nil {
 				return err
 			}
 		}
@@ -177,8 +239,8 @@ func extractTar(tarPath, destDir string, gzipped bool) error {
 // same zip-slip, symlink, and entry-name validation as extractZip's
 // per-entry handling. It returns nil for a skipped entry (symlink,
 // non-regular file, or invalid name) and only errors on an actual
-// filesystem failure.
-func extractTarEntry(tr *tar.Reader, hdr *tar.Header, cleanDest string) error {
+// filesystem failure or when budget is exhausted.
+func extractTarEntry(tr *tar.Reader, hdr *tar.Header, cleanDest string, budget *extractBudget) error {
 	if hdr.Typeflag == tar.TypeSymlink || hdr.Typeflag == tar.TypeLink {
 		log.Printf("tilearchive: skipping symlink entry %q", hdr.Name)
 		return nil
@@ -202,11 +264,7 @@ func extractTarEntry(tr *tar.Reader, hdr *tar.Header, cleanDest string) error {
 	}
 
 	if isDir {
-		if err := os.MkdirAll(targetPath, 0o750); err != nil {
-			return fmt.Errorf("create dir %s: %w", targetPath, err)
-		}
-
-		return nil
+		return extractDir(targetPath, budget)
 	}
 
 	if hdr.Typeflag != tar.TypeReg {
@@ -218,15 +276,16 @@ func extractTarEntry(tr *tar.Reader, hdr *tar.Header, cleanDest string) error {
 		return fmt.Errorf("create dir for %s: %w", targetPath, err)
 	}
 
-	return writeExtractedFile(tr, targetPath)
+	return writeExtractedFile(tr, targetPath, budget)
 }
 
 // extractZip extracts the zip file at zipPath into destDir. Entries that
 // would escape destDir (zip-slip), that are symlinks, or whose name doesn't
 // match the required numeric-directories/numeric-png-files layout are
 // skipped rather than failing the whole upload. It only returns an error for
-// an unreadable zip or an actual filesystem failure while writing.
-func extractZip(zipPath, destDir string) error {
+// an unreadable zip, an actual filesystem failure while writing, or exceeding
+// budget.
+func extractZip(zipPath, destDir string, budget *extractBudget) error {
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return fmt.Errorf("open zip: %w", err)
@@ -252,8 +311,8 @@ func extractZip(zipPath, destDir string) error {
 		}
 
 		if f.FileInfo().IsDir() {
-			if err := os.MkdirAll(targetPath, 0o750); err != nil {
-				return fmt.Errorf("create dir %s: %w", targetPath, err)
+			if err := extractDir(targetPath, budget); err != nil {
+				return err
 			}
 
 			continue
@@ -263,7 +322,7 @@ func extractZip(zipPath, destDir string) error {
 			return fmt.Errorf("create dir for %s: %w", targetPath, err)
 		}
 
-		if err := extractZipFile(f, targetPath); err != nil {
+		if err := extractZipFile(f, targetPath, budget); err != nil {
 			return err
 		}
 	}
@@ -326,21 +385,39 @@ func validateExtractedEntryName(name string) error {
 	return nil
 }
 
+// extractDir creates a directory entry's targetPath, charging it against
+// budget.
+func extractDir(targetPath string, budget *extractBudget) error {
+	if err := budget.charge(0); err != nil {
+		return err
+	}
+
+	if err := os.MkdirAll(targetPath, 0o750); err != nil {
+		return fmt.Errorf("create dir %s: %w", targetPath, err)
+	}
+
+	return nil
+}
+
 // extractZipFile copies a single zip entry's contents to targetPath,
 // overwriting it if it already exists.
-func extractZipFile(f *zip.File, targetPath string) error {
+func extractZipFile(f *zip.File, targetPath string, budget *extractBudget) error {
 	rc, err := f.Open()
 	if err != nil {
 		return fmt.Errorf("open zip entry %s: %w", f.Name, err)
 	}
 	defer func() { _ = rc.Close() }()
 
-	return writeExtractedFile(rc, targetPath)
+	return writeExtractedFile(rc, targetPath, budget)
 }
 
 // writeExtractedFile copies r's contents to targetPath, overwriting it if it
-// already exists. Shared by the zip and tar extractors.
-func writeExtractedFile(r io.Reader, targetPath string) error {
+// already exists, and charges what it wrote against budget. Shared by the zip
+// and tar extractors. The copy itself is bounded, rather than trusting an
+// entry's declared size, so a file that turns out larger than allowed is
+// caught after writing at most one byte past the limit; ExtractArchive then
+// removes the whole staging directory.
+func writeExtractedFile(r io.Reader, targetPath string, budget *extractBudget) error {
 	//nolint:gosec // targetPath is confined to destDir by resolveExtractTarget's zip-slip/symlink checks
 	out, err := os.OpenFile(targetPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
@@ -348,8 +425,19 @@ func writeExtractedFile(r io.Reader, targetPath string) error {
 	}
 	defer func() { _ = out.Close() }()
 
-	if _, err := io.Copy(out, r); err != nil {
+	limit := budget.fileLimit()
+
+	n, err := io.Copy(out, io.LimitReader(r, limit+1))
+	if err != nil {
 		return fmt.Errorf("write file %s: %w", targetPath, err)
+	}
+
+	if n > budget.maxFileSize {
+		return fmt.Errorf("%w: a file exceeds the %d byte limit", ErrArchiveTooLarge, budget.maxFileSize)
+	}
+
+	if err := budget.charge(n); err != nil {
+		return err
 	}
 
 	if err := out.Close(); err != nil {

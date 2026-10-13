@@ -10,7 +10,7 @@ import (
 )
 
 // UpsertSyncedMap creates or overwrites a locally-mirrored map under the
-// remote's own UUID (never a fresh uuid.New(), unlike CreateMap) — the
+// remote's own UUID (never a fresh uuid.NewV7(), unlike CreateMap) — the
 // simplest possible full mirror, with no separate ID-mapping table needed.
 // Every sync tick re-applies name/description/visibility from the remote, so
 // a synced map's visibility is not independently editable locally.

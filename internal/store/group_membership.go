@@ -178,7 +178,7 @@ func (s *Store) insertOIDCGroup(ctx context.Context, claimValue, name string) (u
 	const actor = "oidc-sync"
 
 	g := GroupRecord{
-		ID:             uuid.New(),
+		ID:             uuid.Must(uuid.NewV7()),
 		Name:           name,
 		OIDCGroupClaim: claimValue,
 		CreatedBy:      actor,

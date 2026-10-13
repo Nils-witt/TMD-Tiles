@@ -445,6 +445,18 @@ sessions of accounts created by LDAP login are ended. Those accounts and their g
 account or delete it, and relink a group to an OIDC claim or delete it. API keys registered by such an account keep
 working until they are revoked.
 
+## Upgrading to UUIDv7 ids
+
+New ids are UUIDv7s, which keep the primary key indexes time-ordered. Existing rows keep their ids. A new API key must
+be registered under a UUIDv7 (`POST /users/{username}/api-keys` rejects any other version with `400`); the UI fills
+in a fresh one. Keys registered earlier keep working.
+
+A sync client signs in to its remotes with its server UUID (`server.uuid` in the keys directory, also shown as
+`serverUuid` by `GET /version`) as its API key id. Instances that predate UUIDv7 have a random v4 server UUID, which
+couldn't be registered anymore, so on the first start after upgrading it is replaced with a UUIDv7 and a warning naming
+the old and new id is logged. **Sync from every remote then fails until an admin there registers this server's public
+key again under the new id** (and revokes the key with the old one).
+
 ## Config
 
 Set via flags or matching env vars (`-data-root`/`DATA_ROOT`, `-jwt-secret`/`JWT_SECRET`, `-db-dsn`/`DATABASE_URL`,

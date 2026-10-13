@@ -59,7 +59,7 @@ func (GeoObjectRecord) TableName() string { return "geo_objects" }
 // that version.
 func (s *Store) CreateGeoObject(ctx context.Context, mapID uuid.UUID, version, name, externalID string, latitude, longitude float64, street, houseNumber, postcode, city, cityDistrict, createdBy string, groups []string) (GeoObjectRecord, error) {
 	g := GeoObjectRecord{
-		UUID:         uuid.New(),
+		UUID:         uuid.Must(uuid.NewV7()),
 		MapUUID:      mapID,
 		Version:      version,
 		Name:         name,

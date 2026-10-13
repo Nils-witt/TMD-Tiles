@@ -1137,7 +1137,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/APIKey"
         "400":
-          description: Invalid or missing public key
+          description: Invalid or missing public key, or an `id` that is missing or not a UUIDv7
           content:
             text/plain:
               schema:
@@ -3143,8 +3143,18 @@ components:
 
     APIKeyRequest:
       type: object
-      required: [publicKeyPem]
+      required: [id, publicKeyPem]
       properties:
+        id:
+          type: string
+          format: uuid
+          description: >-
+            The new key's id, chosen by the caller, which must be a UUIDv7
+            (any other version is rejected with `400`; keys registered
+            before this rule keep working). Also the JWT `kid` header the
+            caller sets when signing an API key token. When registering
+            another tileserve-go instance as a sync client, use its
+            `serverUuid` (see `GET /version`).
         name:
           type: string
           description: Human-readable label for this key (e.g. "edge-server-01 sync").

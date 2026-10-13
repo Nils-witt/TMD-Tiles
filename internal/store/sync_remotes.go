@@ -75,7 +75,7 @@ type SyncLogEntry struct {
 // id to attach it to.
 func (s *Store) CreateSyncRemote(ctx context.Context, name, baseURL string, pollIntervalSec int, enabled, syncAllMaps, syncNewMaps, syncGeoObjects bool, createdBy string) (SyncRemote, error) {
 	sr := SyncRemote{
-		ID:              uuid.New(),
+		ID:              uuid.Must(uuid.NewV7()),
 		Name:            name,
 		BaseURL:         baseURL,
 		PollIntervalSec: pollIntervalSec,

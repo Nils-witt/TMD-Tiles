@@ -17,13 +17,38 @@ import (
 
 // apiKeyRequest carries a caller-generated public key to register — the
 // server never sees or stores a private key (see store.CreateAPIKey). ID is
-// always required: for an ordinary key it's typically a freshly generated
-// UUID; for a key representing another tileserve-go server (see
-// internal/sync), it must be that server's own persistent serverUuid.
+// always required and must be a UUIDv7 (see parseAPIKeyID): for an ordinary
+// key it's typically a freshly generated one; for a key representing another
+// tileserve-go server (see internal/sync), it must be that server's own
+// persistent serverUuid.
 type apiKeyRequest struct {
 	ID           string `json:"id"`
 	Name         string `json:"name"`
 	PublicKeyPEM string `json:"publicKeyPem"`
+}
+
+// Errors returned by parseAPIKeyID; their text is the 400 response body.
+var (
+	errAPIKeyIDInvalid = errors.New("id must be a valid uuid")
+	errAPIKeyIDNotV7   = errors.New("id must be a UUIDv7")
+)
+
+// parseAPIKeyID parses s as the id of a new API key and rejects anything but
+// an RFC 9562 UUIDv7. Version 7 keeps the api_keys primary key index
+// time-ordered, like every id this server mints itself. Only creation checks
+// this: keys registered before the rule keep working, since lookups by
+// `kid` accept any version.
+func parseAPIKeyID(s string) (uuid.UUID, error) {
+	id, err := uuid.Parse(s)
+	if err != nil {
+		return uuid.UUID{}, errAPIKeyIDInvalid
+	}
+
+	if id.Version() != 7 || id.Variant() != uuid.RFC4122 {
+		return uuid.UUID{}, errAPIKeyIDNotV7
+	}
+
+	return id, nil
 }
 
 // APIKeysListHandler serves GET /users/{username}/api-keys (admin-only):
@@ -63,9 +88,9 @@ func APIKeyCreateHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		id, err := uuid.Parse(req.ID)
+		id, err := parseAPIKeyID(req.ID)
 		if err != nil {
-			http.Error(w, "id must be a valid uuid", http.StatusBadRequest)
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 

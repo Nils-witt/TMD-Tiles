@@ -1,5 +1,6 @@
 import { Button, Stack, TextField } from '@mui/material';
 import { useTranslation } from 'react-i18next';
+import { isUuidV7 } from '../../../lib/uuid';
 import './CreateApiKeyForm.scss';
 
 export default function CreateApiKeyForm({
@@ -22,6 +23,7 @@ export default function CreateApiKeyForm({
   onCreate: () => void;
 }) {
   const { t } = useTranslation();
+  const idInvalid = id.trim() !== '' && !isUuidV7(id);
   return (
     <Stack direction="row" spacing={2} useFlexGap className="create-api-key-form">
       <TextField
@@ -29,6 +31,8 @@ export default function CreateApiKeyForm({
         size="small"
         placeholder={t('createApiKeyForm.idPlaceholder')}
         value={id}
+        error={idInvalid}
+        helperText={idInvalid ? t('createApiKeyForm.idNotV7') : undefined}
         onChange={(e) => onIdChange(e.target.value)}
       />
       <TextField
@@ -51,7 +55,7 @@ export default function CreateApiKeyForm({
       <Button onClick={onGenerate}>{t('createApiKeyForm.generateKeyPair')}</Button>
       <Button
         variant="contained"
-        disabled={!id.trim() || !name.trim() || !pubkey.trim()}
+        disabled={!id.trim() || idInvalid || !name.trim() || !pubkey.trim()}
         onClick={onCreate}
       >
         {t('common.create')}

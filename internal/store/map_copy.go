@@ -196,22 +196,45 @@ func copyMapContents(tx *gorm.DB, m MapCopy) error {
 // copyGeoObjectsAndGroupMembers copies m's geo objects (assigning each a
 // fresh UUID, as CopyMap documents) together with their geo object group
 // membership, which is keyed by that UUID and must therefore be rewritten to
-// match. A CTE remembers each source row's old and new UUID side by side, so
-// one statement can both insert the copied objects and, joining
-// geo_object_group_members back against the old UUID, their membership under
-// the new one. src is referenced twice (by the geo_objects insert and by the
-// final membership insert) but, per Postgres's WITH semantics, is evaluated
-// only once, so both see the same old-to-new mapping; ins (the geo_objects
-// insert) isn't referenced again but, being a data-modifying CTE, still runs
-// to completion regardless.
+// match. The new UUIDs are UUIDv7s minted here rather than in SQL, since
+// Postgres only gained uuidv7() in version 18; they are minted in the source
+// rows' creation order so the copies sort the same way the originals do. The
+// old-to-new mapping is passed in as two parallel arrays that unnest pairs
+// back up, and a CTE carries it, so one statement can both insert the copied
+// objects and, joining geo_object_group_members back against the old UUID,
+// their membership under the new one. src is referenced twice (by the
+// geo_objects insert and by the final membership insert) but, per Postgres's
+// WITH semantics, is evaluated only once, so both see the same mapping; ins
+// (the geo_objects insert) isn't referenced again but, being a
+// data-modifying CTE, still runs to completion regardless.
 func copyGeoObjectsAndGroupMembers(tx *gorm.DB, m MapCopy) error {
-	err := tx.Exec(`
+	var oldIDs []string
+
+	err := tx.Model(&GeoObjectRecord{}).
+		Where("map_uuid = ? AND version IN ?", m.SourceID, m.Versions).
+		Order("created_at, uuid").
+		Pluck("uuid", &oldIDs).Error
+	if err != nil {
+		return fmt.Errorf("copy map geo objects: list source ids: %w", err)
+	}
+
+	if len(oldIDs) == 0 {
+		return nil
+	}
+
+	newIDs := make(stringArray, len(oldIDs))
+	for i := range newIDs {
+		newIDs[i] = uuid.Must(uuid.NewV7()).String()
+	}
+
+	err = tx.Exec(`
 		WITH src AS (
 			SELECT
-				uuid AS old_uuid, gen_random_uuid() AS new_uuid,
-				version, name, external_id, latitude, longitude, street, housenumber,
-				postcode, city, city_district, created_at, updated_at, created_by, updated_by
-			FROM geo_objects WHERE map_uuid = ? AND version IN ?
+				g.uuid AS old_uuid, ids.new_uuid,
+				g.version, g.name, g.external_id, g.latitude, g.longitude, g.street, g.housenumber,
+				g.postcode, g.city, g.city_district, g.created_at, g.updated_at, g.created_by, g.updated_by
+			FROM unnest(?::uuid[], ?::uuid[]) AS ids(old_uuid, new_uuid)
+			JOIN geo_objects g ON g.uuid = ids.old_uuid
 		),
 		ins AS (
 			INSERT INTO geo_objects (uuid, map_uuid, version, name, external_id, latitude, longitude, street, housenumber, postcode, city, city_district, created_at, updated_at, created_by, updated_by)
@@ -222,7 +245,7 @@ func copyGeoObjectsAndGroupMembers(tx *gorm.DB, m MapCopy) error {
 		SELECT src.new_uuid, ?, src.version, gm.group_name
 		FROM src
 		JOIN geo_object_group_members gm ON gm.geo_object_uuid = src.old_uuid
-	`, m.SourceID, m.Versions, m.NewID, m.NewID).Error
+	`, stringArray(oldIDs), newIDs, m.NewID, m.NewID).Error
 	if err != nil {
 		return fmt.Errorf("copy map geo objects: %w", err)
 	}

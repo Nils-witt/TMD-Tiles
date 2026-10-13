@@ -132,7 +132,7 @@ func (s *Store) CreateMap(ctx context.Context, name, description, currentVersion
 	}
 
 	m := MapRecord{
-		UUID:             uuid.New(),
+		UUID:             uuid.Must(uuid.NewV7()),
 		Name:             name,
 		Description:      description,
 		CurrentVersion:   currentVersion,

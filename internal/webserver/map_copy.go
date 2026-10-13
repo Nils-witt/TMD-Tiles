@@ -151,7 +151,7 @@ func MapCopyHandler(st *store.Store, dataRoot string) http.HandlerFunc {
 
 		// Files first, then rows: a map row never points at missing tiles. A
 		// failure of either step removes what the other put in place.
-		newID := uuid.New()
+		newID := uuid.Must(uuid.NewV7())
 
 		if err := copyVersionFiles(r.Context(), dataRoot, id, newID, plan.versions); err != nil {
 			removeCopyDir(dataRoot, newID)

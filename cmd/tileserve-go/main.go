@@ -254,6 +254,24 @@ func statusCmd(args []string) {
 	fmt.Printf("tileserve-go is running on port %s\n", *port)
 }
 
+// ensureServerUUID loads (or creates) this instance's persistent server UUID
+// and, when serverid.EnsureServerUUID had to replace a legacy non-v7 one,
+// warns the operator: every sync remote this instance was registered on
+// still knows it by the old id and rejects its requests until re-registered.
+func ensureServerUUID(keysDir string) (uuid.UUID, error) {
+	id, replaced, err := serverid.EnsureServerUUID(keysDir)
+	if err != nil {
+		return uuid.UUID{}, fmt.Errorf("ensure server uuid: %w", err)
+	}
+
+	if replaced != uuid.Nil {
+		log.Printf("WARNING: replaced legacy server uuid %s with UUIDv7 %s; "+
+			"on every remote this server syncs from, re-register its public key as an API key under the new id", replaced, id)
+	}
+
+	return id, nil
+}
+
 func run(config *ApplicationConfig) error {
 	if config.DBDSN == "" {
 		return errors.New("db-dsn is required")
@@ -273,9 +291,9 @@ func run(config *ApplicationConfig) error {
 		return fmt.Errorf("ensure/load server key: %w", err)
 	}
 
-	serverUUID, err := serverid.EnsureServerUUID(config.KeysDir)
+	serverUUID, err := ensureServerUUID(config.KeysDir)
 	if err != nil {
-		return fmt.Errorf("ensure server uuid: %w", err)
+		return err
 	}
 
 	st, err := initStore(ctx, config.DBDSN, config.SeedUsername, config.SeedPassword, config.OIDC.AdminGroup)

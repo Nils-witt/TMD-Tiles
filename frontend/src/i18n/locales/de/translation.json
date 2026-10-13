@@ -550,7 +550,8 @@
   },
   "createApiKeyForm": {
     "idLabel": "Schlüssel-ID",
-    "idPlaceholder": "UUID — standardmäßig neu zufällig erzeugt",
+    "idPlaceholder": "UUIDv7 — standardmäßig neu erzeugt",
+    "idNotV7": "Muss eine UUIDv7 sein",
     "namePlaceholder": "z. B. edge-server-01 sync",
     "publicKeyLabel": "Öffentlicher Schlüssel (PEM)",
     "generateKeyPair": "Schlüsselpaar generieren"

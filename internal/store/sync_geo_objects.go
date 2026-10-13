@@ -9,7 +9,7 @@ import (
 )
 
 // UpsertSyncedGeoObject creates or overwrites a locally-mirrored geo object
-// under the remote's own UUID (never uuid.New(), matching UpsertSyncedMap),
+// under the remote's own UUID (never a fresh uuid.NewV7(), matching UpsertSyncedMap),
 // preserving the remote's CreatedAt/UpdatedAt/CreatedBy/UpdatedBy verbatim
 // for historical fidelity rather than resetting them to now()/the sync actor
 // — mirroring RecordSyncedMapVersion's philosophy for versions. Takes the

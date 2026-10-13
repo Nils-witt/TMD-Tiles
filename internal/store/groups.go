@@ -96,7 +96,7 @@ func (s *Store) GetGroup(ctx context.Context, id uuid.UUID) (GroupRecord, error)
 // already taken.
 func (s *Store) CreateGroup(ctx context.Context, name string, perms Permissions, oidcGroupClaim, actor string) (GroupRecord, error) {
 	g := GroupRecord{
-		ID:                  uuid.New(),
+		ID:                  uuid.Must(uuid.NewV7()),
 		Name:                name,
 		CanCreate:           perms.CanCreate,
 		CanEdit:             perms.CanEdit,

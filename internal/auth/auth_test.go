@@ -78,21 +78,33 @@ func signAPIKeyToken(t *testing.T, key *rsa.PrivateKey, keyID uuid.UUID, subject
 	return signed
 }
 
-// fakeAPIKeyResolver is a minimal authjwt.APIKeySigningKeyResolver implementation for tests that
-// don't need a live Postgres connection: it resolves exactly one key id to
-// one username/public key.
-type fakeAPIKeyResolver struct {
-	keyID        uuid.UUID
-	username     string
-	publicKeyPEM string
+// fakeCredentialStore is a minimal authjwt.CredentialStore implementation
+// for tests that don't need a live Postgres connection: it resolves exactly
+// one key id to one username/public key, and treats exactly the login
+// sessions in activeSessions as active (failing every lookup with
+// sessionErr instead, if set).
+type fakeCredentialStore struct {
+	keyID          uuid.UUID
+	username       string
+	publicKeyPEM   string
+	activeSessions map[uuid.UUID]bool
+	sessionErr     error
 }
 
-func (f fakeAPIKeyResolver) ResolveAPIKeySigningKey(_ context.Context, id uuid.UUID) (string, string, error) {
+func (f fakeCredentialStore) ResolveAPIKeySigningKey(_ context.Context, id uuid.UUID) (string, string, error) {
 	if f.publicKeyPEM != "" && id == f.keyID {
 		return f.username, f.publicKeyPEM, nil
 	}
 
 	return "", "", errInvalidAPIKeyForTest
+}
+
+func (f fakeCredentialStore) LoginSessionActive(_ context.Context, id uuid.UUID) (bool, error) {
+	if f.sessionErr != nil {
+		return false, f.sessionErr
+	}
+
+	return f.activeSessions[id], nil
 }
 
 var errInvalidAPIKeyForTest = errors.New("invalid or revoked api key")
@@ -124,7 +136,7 @@ type parseBearerTokenCase struct {
 
 // runParseBearerTokenCases runs tests against secret/resolver, one subtest
 // per case.
-func runParseBearerTokenCases(t *testing.T, secret []byte, resolver authjwt.APIKeySigningKeyResolver, tests []parseBearerTokenCase) {
+func runParseBearerTokenCases(t *testing.T, secret []byte, resolver authjwt.CredentialStore, tests []parseBearerTokenCase) {
 	t.Helper()
 
 	for _, tc := range tests {
@@ -158,7 +170,7 @@ func TestParseBearerToken(t *testing.T) {
 	validToken := signToken(t, secret, testUsername, time.Hour)
 	expiredToken := signToken(t, secret, testUsername, -time.Hour)
 	wrongSecretToken := signToken(t, []byte("other-secret"), testUsername, time.Hour)
-	resolver := fakeAPIKeyResolver{}
+	resolver := fakeCredentialStore{}
 
 	runParseBearerTokenCases(t, secret, resolver, []parseBearerTokenCase{
 		{
@@ -212,6 +224,89 @@ func TestParseBearerToken(t *testing.T) {
 	})
 }
 
+// signSessionToken returns a signed HS256 login JWT for testUsername whose
+// "sid" claim is sid, valid for an hour.
+func signSessionToken(t *testing.T, secret []byte, sid string) string {
+	t.Helper()
+
+	claims := jwt.MapClaims{
+		"sub": testUsername,
+		"sid": sid,
+		"iat": time.Now().Unix(),
+		"exp": time.Now().Add(time.Hour).Unix(),
+	}
+
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(secret)
+	if err != nil {
+		t.Fatalf("sign token: %v", err)
+	}
+
+	return token
+}
+
+// TestParseBearerTokenLoginSession covers rejecting a login JWT once its
+// login session ("sid" claim) is revoked, e.g. by an OIDC back-channel
+// logout.
+func TestParseBearerTokenLoginSession(t *testing.T) {
+	t.Parallel()
+
+	secret := []byte("test-secret")
+	activeID := uuid.New()
+	revokedID := uuid.New()
+
+	activeToken, err := authjwt.IssueLoginToken(secret, testUsername, activeID)
+	if err != nil {
+		t.Fatalf("IssueLoginToken: %v", err)
+	}
+
+	revokedToken, err := authjwt.IssueLoginToken(secret, testUsername, revokedID)
+	if err != nil {
+		t.Fatalf("IssueLoginToken: %v", err)
+	}
+
+	creds := fakeCredentialStore{activeSessions: map[uuid.UUID]bool{activeID: true}}
+
+	runParseBearerTokenCases(t, secret, creds, []parseBearerTokenCase{
+		{
+			name:         "token of an active session",
+			authHeader:   "Bearer " + activeToken,
+			wantUsername: testUsername,
+			wantHadToken: true,
+			wantValid:    true,
+		},
+		{
+			name:         "token of a revoked session",
+			authHeader:   "Bearer " + revokedToken,
+			wantHadToken: true,
+			wantValid:    false,
+		},
+		{
+			name:         "token with a malformed sid",
+			authHeader:   "Bearer " + signSessionToken(t, secret, "not-a-uuid"),
+			wantHadToken: true,
+			wantValid:    false,
+		},
+		{
+			name:         "token issued before login sessions existed has no sid",
+			authHeader:   "Bearer " + signToken(t, secret, testUsername, time.Hour),
+			wantUsername: testUsername,
+			wantHadToken: true,
+			wantValid:    true,
+		},
+	})
+
+	failing := fakeCredentialStore{sessionErr: errors.New("database unavailable")}
+
+	runParseBearerTokenCases(t, secret, failing, []parseBearerTokenCase{
+		{
+			name:         "session lookup failure fails closed",
+			authHeader:   "Bearer " + activeToken,
+			wantHadToken: true,
+			wantValid:    false,
+		},
+	})
+}
+
 // TestParseBearerTokenAPIKey covers the RS256/kid dispatch path — split out
 // from TestParseBearerToken to keep each test function a manageable length.
 func TestParseBearerTokenAPIKey(t *testing.T) {
@@ -222,7 +317,7 @@ func TestParseBearerTokenAPIKey(t *testing.T) {
 	apiKey := testRSAKeyPair(t)
 	otherKey := testRSAKeyPair(t)
 	keyID := uuid.New()
-	resolver := fakeAPIKeyResolver{keyID: keyID, username: testAPIKeyUsername, publicKeyPEM: pemEncodePublicKey(t, apiKey)}
+	resolver := fakeCredentialStore{keyID: keyID, username: testAPIKeyUsername, publicKeyPEM: pemEncodePublicKey(t, apiKey)}
 
 	now := time.Now()
 	validAPIKeyToken := signAPIKeyToken(t, apiKey, keyID, "spoofed-subject-should-be-ignored", now, 5*time.Minute)
@@ -283,11 +378,11 @@ func TestParseBearerTokenAPIKey(t *testing.T) {
 // requireAuth and optionalAuth adapt Middleware's requireToken bool into
 // the two-arg-plus-next shape the old RequireAuth/OptionalAuth middlewares
 // had, which the rest of this file's tests are written against.
-func requireAuth(secret []byte, resolver authjwt.APIKeySigningKeyResolver, next http.Handler) http.Handler {
+func requireAuth(secret []byte, resolver authjwt.CredentialStore, next http.Handler) http.Handler {
 	return Middleware(secret, resolver, nil, next, true)
 }
 
-func optionalAuth(secret []byte, resolver authjwt.APIKeySigningKeyResolver, next http.Handler) http.Handler {
+func optionalAuth(secret []byte, resolver authjwt.CredentialStore, next http.Handler) http.Handler {
 	return Middleware(secret, resolver, nil, next, false)
 }
 
@@ -314,7 +409,7 @@ func (p *authProbe) handler() http.Handler {
 // a garbage bearer token with a 401 without ever calling next. Shared by
 // TestRequireAuth and TestOptionalAuth, since both middlewares reject an
 // invalid token identically.
-func assertInvalidTokenRejected(t *testing.T, secret []byte, resolver authjwt.APIKeySigningKeyResolver, wrap func([]byte, authjwt.APIKeySigningKeyResolver, http.Handler) http.Handler) {
+func assertInvalidTokenRejected(t *testing.T, secret []byte, resolver authjwt.CredentialStore, wrap func([]byte, authjwt.CredentialStore, http.Handler) http.Handler) {
 	t.Helper()
 
 	probe := &authProbe{}
@@ -338,7 +433,7 @@ func TestRequireAuth(t *testing.T) {
 
 	secret := []byte("test-secret")
 	validToken := signToken(t, secret, testUsername, time.Hour)
-	resolver := fakeAPIKeyResolver{}
+	resolver := fakeCredentialStore{}
 
 	t.Run("missing token is rejected", func(t *testing.T) {
 		t.Parallel()
@@ -394,7 +489,7 @@ func TestRequireAuth(t *testing.T) {
 
 		apiKey := testRSAKeyPair(t)
 		keyID := uuid.New()
-		keyResolver := fakeAPIKeyResolver{keyID: keyID, username: testAPIKeyUsername, publicKeyPEM: pemEncodePublicKey(t, apiKey)}
+		keyResolver := fakeCredentialStore{keyID: keyID, username: testAPIKeyUsername, publicKeyPEM: pemEncodePublicKey(t, apiKey)}
 		token := signAPIKeyToken(t, apiKey, keyID, testAPIKeyUsername, time.Now(), 5*time.Minute)
 
 		probe := &authProbe{}
@@ -423,7 +518,7 @@ func TestOptionalAuth(t *testing.T) {
 
 	secret := []byte("test-secret")
 	validToken := signToken(t, secret, testUsername, time.Hour)
-	resolver := fakeAPIKeyResolver{}
+	resolver := fakeCredentialStore{}
 
 	t.Run("missing token passes through anonymously", func(t *testing.T) {
 		t.Parallel()
@@ -522,7 +617,7 @@ func TestMiddlewareAccessTokens(t *testing.T) {
 			r.Header.Set("Authorization", "Bearer "+tc.token)
 
 			w := httptest.NewRecorder()
-			Middleware(secret, fakeAPIKeyResolver{}, tc.accessTokens, probe.handler(), true).ServeHTTP(w, r)
+			Middleware(secret, fakeCredentialStore{}, tc.accessTokens, probe.handler(), true).ServeHTTP(w, r)
 
 			if w.Code != tc.wantStatus {
 				t.Fatalf("status = %d, want %d", w.Code, tc.wantStatus)

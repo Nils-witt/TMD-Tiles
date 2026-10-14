@@ -443,6 +443,7 @@ func registerRoutes(st *store.Store, config *ApplicationConfig, secret []byte, o
 	if oidcAuth != nil {
 		mux.HandleFunc("/login/oidc", oidc.LoginHandler(oidcAuth))
 		mux.HandleFunc("/login/oidc/callback", oidc.CallbackHandler(oidcAuth, secret, st))
+		mux.HandleFunc("/login/oidc/backchannel-logout", oidc.BackchannelLogoutHandler(oidcAuth, st))
 	}
 
 	guardAuth := func(h http.Handler) http.Handler {

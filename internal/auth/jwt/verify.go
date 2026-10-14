@@ -30,11 +30,25 @@ func TokenWithinLifetime(claims *jwt.RegisteredClaims, now time.Time) bool {
 // and its registered RSA public key PEM. *store.Store satisfies this
 // automatically via ResolveAPIKeySigningKey; it's declared as its own
 // interface here (rather than depending on *store.Store directly) so tests
-// can exercise the kid-less HS256 login path of parseBearerToken/
-// authMiddleware by passing nil — a token with no `kid` header never reaches
-// the resolver, so nil is never dereferenced.
+// can substitute a fake without a live Postgres connection.
 type APIKeySigningKeyResolver interface {
 	ResolveAPIKeySigningKey(ctx context.Context, id uuid.UUID) (username, publicKeyPEM string, err error)
+}
+
+// LoginSessionChecker reports whether the login session a login JWT belongs
+// to (its "sid" claim) is still active, i.e. exists and hasn't been revoked,
+// e.g. by an OIDC back-channel logout. *store.Store satisfies this via
+// LoginSessionActive.
+type LoginSessionChecker interface {
+	LoginSessionActive(ctx context.Context, id uuid.UUID) (bool, error)
+}
+
+// CredentialStore is the server-side state ParseBearerToken consults beyond
+// the shared secret: API keys' registered public keys and login sessions.
+// *store.Store satisfies it.
+type CredentialStore interface {
+	APIKeySigningKeyResolver
+	LoginSessionChecker
 }
 
 // resolveTokenKey returns the jwt.Keyfunc parseBearerToken parses with: a
@@ -104,7 +118,9 @@ func BearerTokenFromRequest(r *http.Request) string {
 // ParseBearerToken extracts and validates a bearer credential from the
 // request's Authorization header or ?token= query parameter. Every
 // credential is a JWT: one with no `kid` header is a human login/refresh
-// token (HS256, shared secret, subject trusted as claimed); one WITH a
+// token (HS256, shared secret, subject trusted as claimed, and rejected once
+// the login session named by its "sid" claim is revoked — see
+// loginSessionActive); one WITH a
 // `kid` header is an API-key token (RS256, verified against the public key
 // registered for that key id via resolver) whose identity comes from that
 // DB lookup, never from the token's own `sub` claim — a caller can't claim
@@ -116,7 +132,7 @@ func BearerTokenFromRequest(r *http.Request) string {
 // tell "anonymous" apart from "bad credentials". apiKeyID is the zero UUID
 // for a human login/refresh token (which never carries one); it is only
 // ever non-zero alongside a successfully validated API-key token.
-func ParseBearerToken(secret []byte, resolver APIKeySigningKeyResolver, r *http.Request) (username string, apiKeyID uuid.UUID, hadToken, valid bool) {
+func ParseBearerToken(secret []byte, creds CredentialStore, r *http.Request) (username string, apiKeyID uuid.UUID, hadToken, valid bool) {
 	tokenString := BearerTokenFromRequest(r)
 	if tokenString == "" {
 		return "", uuid.Nil, false, false
@@ -128,8 +144,8 @@ func ParseBearerToken(secret []byte, resolver APIKeySigningKeyResolver, r *http.
 		resolvedAPIKeyID uuid.UUID
 	)
 
-	claims := &jwt.RegisteredClaims{}
-	keyfunc := resolveTokenKey(r.Context(), secret, resolver, &resolvedUsername, &isAPIKeyToken, &resolvedAPIKeyID)
+	claims := &loginClaims{}
+	keyfunc := resolveTokenKey(r.Context(), secret, creds, &resolvedUsername, &isAPIKeyToken, &resolvedAPIKeyID)
 
 	token, err := jwt.ParseWithClaims(tokenString, claims, keyfunc, jwt.WithExpirationRequired())
 	if err != nil || !token.Valid {
@@ -137,12 +153,36 @@ func ParseBearerToken(secret []byte, resolver APIKeySigningKeyResolver, r *http.
 	}
 
 	if !isAPIKeyToken {
+		if !loginSessionActive(r.Context(), creds, claims.SessionID) {
+			return "", uuid.Nil, true, false
+		}
+
 		return claims.Subject, uuid.Nil, true, true
 	}
 
-	if !TokenWithinLifetime(claims, time.Now()) {
+	if !TokenWithinLifetime(&claims.RegisteredClaims, time.Now()) {
 		return "", uuid.Nil, true, false
 	}
 
 	return resolvedUsername, resolvedAPIKeyID, true, true
+}
+
+// loginSessionActive reports whether a login JWT whose "sid" claim is
+// sessionID may still be used. It fails closed: a malformed sid, or a lookup
+// error, counts as inactive. A token with no sid at all was issued before
+// login sessions existed and is accepted until it expires (at most
+// defaultTokenTTL after the upgrade); every token issued since carries one.
+func loginSessionActive(ctx context.Context, sessions LoginSessionChecker, sessionID string) bool {
+	if sessionID == "" {
+		return true
+	}
+
+	id, err := uuid.Parse(sessionID)
+	if err != nil {
+		return false
+	}
+
+	active, err := sessions.LoginSessionActive(ctx, id)
+
+	return err == nil && active
 }

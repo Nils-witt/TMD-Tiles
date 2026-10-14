@@ -404,6 +404,16 @@ first login as a given subject (`sub` claim) auto-creates a local account (linke
 logins) with no permissions at all — grant it whatever access is appropriate via the Users tab in `/ui/` or the
 `/users` API.
 
+To have signing out at the provider sign users out here too, register
+`https://tiles.example.com/login/oidc/backchannel-logout` with the provider as the client's back-channel logout URL
+([OpenID Connect Back-Channel Logout 1.0](https://openid.net/specs/openid-connect-backchannel-1_0.html); in Keycloak,
+"Backchannel logout URL" in the client settings). The provider must be able to reach that URL directly. When a
+user's session at the provider ends, the provider posts a signed logout token there, and every matching session here
+is ended: its refresh tokens are rejected at once and its login tokens within about 15 seconds. If the provider sends
+a session id (`sid` claim, e.g. Keycloak's "Backchannel logout session required"), only the sessions signed in under
+that provider session end; otherwise all of the user's sessions do. Login tokens issued before upgrading to a version
+with back-channel logout aren't tied to a session and stay valid until they expire, at most an hour later.
+
 Set `-oidc-admin-group`/`OIDC_ADMIN_GROUP` to a value of the `groups` claim (e.g. `tileserve-admins`) to make every
 member of that IdP group an admin. On startup the group linked to that claim value is created if needed and given
 admin, and since group membership is re-synced from the claim on every login, users added to or removed from the

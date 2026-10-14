@@ -59,6 +59,7 @@ type Store struct {
 	mapAliasCache       *ttlCache[mapAliasKey, string]
 	apiKeyCache         *ttlCache[uuid.UUID, apiKeySigningKey]
 	apiKeyScopeCache    *ttlCache[apiKeyScopeKey, apiKeyScopeEntry]
+	loginSessionCache   *ttlCache[uuid.UUID, bool]
 
 	// publisher receives entity-change notices; nil (the default) discards
 	// them. Set once via SetPublisher before the Store is shared.
@@ -107,6 +108,7 @@ func NewStore(ctx context.Context, dsn string) (*Store, error) {
 		mapAliasCache:       newTTLCache[mapAliasKey, string](cacheTTL),
 		apiKeyCache:         newTTLCache[uuid.UUID, apiKeySigningKey](cacheTTL),
 		apiKeyScopeCache:    newTTLCache[apiKeyScopeKey, apiKeyScopeEntry](cacheTTL),
+		loginSessionCache:   newTTLCache[uuid.UUID, bool](cacheTTL),
 	}, nil
 }
 
@@ -157,6 +159,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		&geoObjectGroupModel{},
 		&geoObjectGroupMemberModel{},
 		&mapPermissionModel{},
+		&loginSessionModel{},
 		&refreshTokenModel{},
 		&mapVersionAliasModel{},
 		&APIKeyRecord{},
@@ -238,6 +241,8 @@ var foreignKeys = []namedConstraint{
 	{"fk_map_permissions_map", `ALTER TABLE map_permissions ADD CONSTRAINT fk_map_permissions_map FOREIGN KEY (map_uuid) REFERENCES maps(uuid) ON DELETE CASCADE`},
 	{"fk_map_permissions_user", `ALTER TABLE map_permissions ADD CONSTRAINT fk_map_permissions_user FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE`},
 	{"fk_refresh_tokens_user", `ALTER TABLE refresh_tokens ADD CONSTRAINT fk_refresh_tokens_user FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE`},
+	{"fk_refresh_tokens_session", `ALTER TABLE refresh_tokens ADD CONSTRAINT fk_refresh_tokens_session FOREIGN KEY (session_id) REFERENCES login_sessions(id) ON DELETE CASCADE`},
+	{"fk_login_sessions_user", `ALTER TABLE login_sessions ADD CONSTRAINT fk_login_sessions_user FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE`},
 	{"fk_map_version_aliases_map", `ALTER TABLE map_version_aliases ADD CONSTRAINT fk_map_version_aliases_map FOREIGN KEY (map_uuid) REFERENCES maps(uuid) ON DELETE CASCADE`},
 	{"fk_map_version_aliases_map_version", `ALTER TABLE map_version_aliases ADD CONSTRAINT fk_map_version_aliases_map_version FOREIGN KEY (map_uuid, version) REFERENCES map_versions(map_uuid, version) ON DELETE CASCADE`},
 	{"fk_api_keys_user", `ALTER TABLE api_keys ADD CONSTRAINT fk_api_keys_user FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE`},
@@ -303,6 +308,8 @@ var secondaryIndexes = []string{
 	`CREATE INDEX IF NOT EXISTS idx_audit_logs_occurred_at ON audit_logs (occurred_at DESC, id DESC)`,
 	`CREATE INDEX IF NOT EXISTS idx_audit_logs_entity ON audit_logs (entity_type, entity_id)`,
 	`CREATE INDEX IF NOT EXISTS idx_audit_logs_actor ON audit_logs (actor)`,
+	`CREATE INDEX IF NOT EXISTS idx_login_sessions_username ON login_sessions (username)`,
+	`CREATE INDEX IF NOT EXISTS idx_refresh_tokens_session ON refresh_tokens (session_id)`,
 	// Partial unique indexes: '' is the "no linked identity" sentinel for a
 	// password-only account/group (see the OIDCIssuer/OIDCSubject and
 	// OIDCGroupClaim fields), so the uniqueness constraint must
@@ -313,6 +320,9 @@ var secondaryIndexes = []string{
 	// mergeDuplicateOIDCSubjects), so this can be built.
 	`CREATE UNIQUE INDEX IF NOT EXISTS ` + oidcSubjectIndex + ` ON users (oidc_subject) WHERE oidc_subject <> ''`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS idx_groups_oidc_claim ON groups (oidc_group_claim) WHERE oidc_group_claim <> ''`,
+	// Not unique: one identity provider session can sign in more than once
+	// (e.g. from two tabs), and a back-channel logout ends all of them.
+	`CREATE INDEX IF NOT EXISTS idx_login_sessions_oidc_sid ON login_sessions (oidc_sid) WHERE oidc_sid <> ''`,
 }
 
 // columnDefaults sets every DEFAULT clause this schema needs beyond what a

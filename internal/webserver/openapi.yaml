@@ -129,7 +129,9 @@ paths:
         Redeems a refresh token (issued by POST /login or a previous call to
         this endpoint) for a new login JWT, without re-sending credentials.
         The refresh token is single-use: this call also revokes it and
-        returns a new one to use next time.
+        returns a new one to use next time. Both continue the same login
+        session, so a refresh token whose session was ended by an OIDC
+        back-channel logout is rejected.
       security: []
       requestBody:
         required: true
@@ -248,6 +250,56 @@ paths:
             text/plain:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
+
+  /login/oidc/backchannel-logout:
+    post:
+      tags: [auth]
+      summary: OpenID Connect back-channel logout
+      description: >-
+        Only present when OIDC is configured (see GET /auth/methods).
+        Implements OpenID Connect Back-Channel Logout 1.0: register this URL
+        with the provider as the client's `backchannel_logout_uri`. The
+        provider calls it directly when a user's session there ends, with a
+        signed logout token naming the user (`sub`), the provider session
+        (`sid`), or both. The token is verified like an ID token (signature,
+        `iss`, `aud`, `exp`) and must carry `iat`, `jti` and the
+        back-channel logout event, and no `nonce`. Every matching login
+        session that started before the token was issued is then revoked:
+        its refresh tokens stop working at once, and its login JWTs within
+        about 15 seconds. A logout by `sid` ends the sessions signed in
+        under that provider session; a logout by `sub` alone ends all of
+        that account's sessions.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [logout_token]
+              properties:
+                logout_token:
+                  type: string
+                  description: The provider-signed logout token (a JWT).
+      responses:
+        "200":
+          description: >-
+            The matching sessions are revoked (including when none matched).
+        "400":
+          description: >-
+            Missing or invalid logout token (`invalid_request`), or the
+            sessions couldn't be revoked (`server_error`).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error:
+                    type: string
+                    enum: [invalid_request, server_error]
+                  error_description:
+                    type: string
 
   /ui/:
     get:
@@ -2463,7 +2515,9 @@ components:
       description: >-
         Every bearer token is a JWT, of one of two kinds: a human login/
         refresh token (`POST /login`, `POST /refresh`), signed HS256 with a
-        server-wide shared secret and carrying no `kid` header; or an API
+        server-wide shared secret and carrying no `kid` header, which stops
+        working once its login session (its `sid` claim) is revoked by an
+        OIDC back-channel logout; or an API
         key token, signed RS256 by the caller with the private half of a
         key pair whose public half was registered via `POST
         /users/{username}/api-keys`, carrying a `kid` header naming that

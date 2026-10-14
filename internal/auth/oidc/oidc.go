@@ -1,7 +1,8 @@
 // Package oidc implements the OpenID Connect authorization code flow for
 // tileserve-go: starting sign-in at GET /login/oidc, handling the provider's
-// callback, and resolving/provisioning the local account that a verified ID
-// token authenticates as.
+// callback, resolving/provisioning the local account that a verified ID
+// token authenticates as, and ending its sessions again when the provider
+// sends a back-channel logout (see BackchannelLogoutHandler).
 package oidc
 
 import (
@@ -168,7 +169,7 @@ func CallbackHandler(auth *Authenticator, secret []byte, st *store.Store) http.H
 			return
 		}
 
-		token, refreshToken, err := issueOIDCSession(ctx, st, secret, username)
+		token, refreshToken, err := issueOIDCSession(ctx, st, secret, username, claims.SID)
 		if err != nil {
 			http.Error(w, "failed to issue token", http.StatusInternalServerError)
 			return
@@ -206,6 +207,11 @@ type oidcClaims struct {
 	// to sync membership on every login (see syncOIDCGroups). Absent on a
 	// provider that doesn't send it, which is simply empty, not an error.
 	Groups []string `json:"groups"`
+	// SID is the provider's session id, recorded on the login session so a
+	// back-channel logout naming it can end that session (see
+	// BackchannelLogoutHandler). Absent if the provider doesn't support
+	// session ids, in which case only a logout by subject reaches it.
+	SID string `json:"sid"`
 }
 
 // exchangeAndVerify exchanges an authorization code for tokens, verifies the
@@ -286,20 +292,21 @@ func syncOIDCGroups(ctx context.Context, st *store.Store, username string, claim
 	}
 }
 
-// issueOIDCSession issues a login JWT and refresh token for username, same
-// as a password login (see issueLoginToken/LoginHandler).
-func issueOIDCSession(ctx context.Context, st *store.Store, secret []byte, username string) (token, refreshToken string, err error) {
-	token, err = jwt.IssueLoginToken(secret, username)
+// issueOIDCSession starts a login session for username under the
+// provider's session id sid (may be "") and issues its login JWT and refresh
+// token, same as a password login (see auth.LoginHandler).
+func issueOIDCSession(ctx context.Context, st *store.Store, secret []byte, username, sid string) (token, refreshToken string, err error) {
+	session, err := st.CreateLoginSession(ctx, username, sid, jwt.RefreshTokenTTL)
 	if err != nil {
 		return "", "", err
 	}
 
-	refreshToken, _, err = st.CreateRefreshToken(ctx, username, jwt.RefreshTokenTTL)
+	token, err = jwt.IssueLoginToken(secret, username, session.ID)
 	if err != nil {
 		return "", "", err
 	}
 
-	return token, refreshToken, nil
+	return token, session.RefreshToken, nil
 }
 
 // FirstNonEmpty returns the first non-empty string among values, or "" if

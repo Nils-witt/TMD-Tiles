@@ -62,13 +62,13 @@ func LoginHandler(secret []byte, st *store.Store, limiter *LoginLimiter) http.Ha
 
 		limiter.refund(clientKey)
 
-		token, err := jwt.IssueLoginToken(secret, req.Username)
+		session, err := st.CreateLoginSession(r.Context(), req.Username, "", jwt.RefreshTokenTTL)
 		if err != nil {
 			http.Error(w, "failed to issue token", http.StatusInternalServerError)
 			return
 		}
 
-		refreshToken, _, err := st.CreateRefreshToken(r.Context(), req.Username, jwt.RefreshTokenTTL)
+		token, err := jwt.IssueLoginToken(secret, req.Username, session.ID)
 		if err != nil {
 			http.Error(w, "failed to issue token", http.StatusInternalServerError)
 			return
@@ -76,7 +76,7 @@ func LoginHandler(secret []byte, st *store.Store, limiter *LoginLimiter) http.Ha
 
 		w.Header().Set("Content-Type", "application/json")
 		//nolint:gosec // this endpoint's purpose is to hand the refresh token to the client
-		_ = json.NewEncoder(w).Encode(loginResponse{Token: token, RefreshToken: refreshToken})
+		_ = json.NewEncoder(w).Encode(loginResponse{Token: token, RefreshToken: session.RefreshToken})
 	}
 }
 
@@ -108,7 +108,9 @@ func writeStoreError(w http.ResponseWriter, err, sentinel error, sentinelStatus 
 
 // RefreshHandler serves POST /refresh: redeems a valid, unexpired refresh
 // token (as previously issued by LoginHandler or a prior call to this
-// handler) for a new login JWT, plus a new refresh token that replaces it.
+// handler) for a new login JWT, plus a new refresh token that replaces it,
+// both continuing the same login session. A token whose session has been
+// revoked (see store.RevokeOIDCLoginSessions) is rejected.
 // The old refresh token is revoked as part of the same exchange, so each
 // one is single-use; reusing an already-redeemed refresh token is treated
 // as invalid, same as an unknown or expired one.
@@ -128,13 +130,13 @@ func RefreshHandler(secret []byte, st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		username, newRefreshToken, _, err := st.RotateRefreshToken(r.Context(), req.RefreshToken, jwt.RefreshTokenTTL)
+		rotated, err := st.RotateRefreshToken(r.Context(), req.RefreshToken, jwt.RefreshTokenTTL)
 		if err != nil {
 			writeStoreError(w, err, store.ErrInvalidRefreshToken, http.StatusUnauthorized, "invalid or expired refresh token", "failed to refresh token")
 			return
 		}
 
-		token, err := jwt.IssueLoginToken(secret, username)
+		token, err := jwt.IssueLoginToken(secret, rotated.Username, rotated.SessionID)
 		if err != nil {
 			http.Error(w, "failed to issue token", http.StatusInternalServerError)
 			return
@@ -142,6 +144,6 @@ func RefreshHandler(secret []byte, st *store.Store) http.HandlerFunc {
 
 		w.Header().Set("Content-Type", "application/json")
 		//nolint:gosec // this endpoint's purpose is to hand the refresh token to the client
-		_ = json.NewEncoder(w).Encode(loginResponse{Token: token, RefreshToken: newRefreshToken})
+		_ = json.NewEncoder(w).Encode(loginResponse{Token: token, RefreshToken: rotated.Token})
 	}
 }

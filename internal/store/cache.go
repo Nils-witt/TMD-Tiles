@@ -1,5 +1,6 @@
 // Package store implements PostgreSQL-backed persistence for tileserve-go:
-// users, maps, map versions, permissions, geo objects, and refresh tokens.
+// users, maps, map versions, permissions, geo objects, and login sessions
+// with their refresh tokens.
 package store
 
 import (

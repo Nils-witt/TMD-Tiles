@@ -59,7 +59,7 @@ func (a storeEventAccess) canViewMap(ctx context.Context, mapID uuid.UUID, usern
 		return false, err
 	}
 
-	return apiKeyMapAllowed(ctx, a.st, mapID)
+	return scopedMapAllowed(ctx, a.st, mapID)
 }
 
 func (a storeEventAccess) isGroupMember(ctx context.Context, groupID uuid.UUID, username string) (bool, error) {

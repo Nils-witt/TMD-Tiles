@@ -98,11 +98,16 @@ func readColorBody(w http.ResponseWriter, r *http.Request, maxSize int64, normal
 	return &c, true
 }
 
-// apiKeyMapAllowed reports whether the API key (if any) authenticating this
-// request may access mapID at all. A request authenticated by a human login
-// token (no API key in context) always passes — scoping only ever restricts
-// an API key's own access, never a user's login session.
-func apiKeyMapAllowed(ctx context.Context, st *store.Store, mapID uuid.UUID) (bool, error) {
+// scopedMapAllowed reports whether the credential authenticating this
+// request may access mapID at all: an API key must have mapID in its scope,
+// an MCP token in its map list (see mcpTokenMapAllowed). A request
+// authenticated by a human login token always passes — scoping only ever
+// restricts a credential's own access, never a user's login session.
+func scopedMapAllowed(ctx context.Context, st *store.Store, mapID uuid.UUID) (bool, error) {
+	if !mcpTokenMapAllowed(ctx, mapID) {
+		return false, nil
+	}
+
 	apiKeyID, ok := auth.APIKeyIDFromContext(ctx)
 	if !ok {
 		return true, nil
@@ -111,15 +116,29 @@ func apiKeyMapAllowed(ctx context.Context, st *store.Store, mapID uuid.UUID) (bo
 	return st.APIKeyCanAccessMap(ctx, apiKeyID, mapID)
 }
 
-// apiKeyMapVersionAllowed reports whether the API key (if any) authenticating
-// this request may access version of mapID. See apiKeyMapAllowed.
-func apiKeyMapVersionAllowed(ctx context.Context, st *store.Store, mapID uuid.UUID, version string) (bool, error) {
+// scopedMapVersionAllowed reports whether the credential authenticating this
+// request may access version of mapID. See scopedMapAllowed; an MCP token's
+// map list covers every version of a listed map.
+func scopedMapVersionAllowed(ctx context.Context, st *store.Store, mapID uuid.UUID, version string) (bool, error) {
+	if !mcpTokenMapAllowed(ctx, mapID) {
+		return false, nil
+	}
+
 	apiKeyID, ok := auth.APIKeyIDFromContext(ctx)
 	if !ok {
 		return true, nil
 	}
 
 	return st.APIKeyCanAccessMapVersion(ctx, apiKeyID, mapID, version)
+}
+
+// mcpTokenMapAllowed reports whether the MCP token (if any) authenticating
+// this request has mapID in its map list (see
+// store.MCPTokenGrants.MapAllowed). A request authenticated any other way
+// passes.
+func mcpTokenMapAllowed(ctx context.Context, mapID uuid.UUID) bool {
+	token, ok := auth.MCPTokenFromContext(ctx)
+	return !ok || token.Grants.MapAllowed(mapID)
 }
 
 // isMapOwner reports whether username is mapID's owner. An owner can do
@@ -148,9 +167,9 @@ func isMapOwner(ctx context.Context, st *store.Store, mapID uuid.UUID, username 
 // always pass), if they own the map (who can do everything with it), or
 // failing that, if they hold a matching per-map grant. A per-map
 // grant only ever adds capability on top of the global flags, never removes
-// it. Regardless of that outcome, an API-key-authenticated request
-// additionally requires mapID to be within the key's scope (see
-// apiKeyMapAllowed) — scope only ever narrows what the request could
+// it. Regardless of that outcome, a request authenticated by an API key or
+// MCP token additionally requires mapID to be within its scope (see
+// scopedMapAllowed) — scope only ever narrows what the request could
 // otherwise do.
 func requireMapPermission(w http.ResponseWriter, r *http.Request, st *store.Store, mapID uuid.UUID, globalAllowed func(store.Permissions) bool, mapAllowed func(store.MapPermission) bool) bool {
 	perms, ok := GetPermissionsOrFail(w, r, st)
@@ -171,7 +190,7 @@ func requireMapPermission(w http.ResponseWriter, r *http.Request, st *store.Stor
 		}
 	}
 
-	allowed, err := apiKeyMapAllowed(r.Context(), st, mapID)
+	allowed, err := scopedMapAllowed(r.Context(), st, mapID)
 	if err != nil {
 		http.Error(w, "failed to check permissions", http.StatusInternalServerError)
 		return false
@@ -233,8 +252,14 @@ func ownerOrMapAllowed(ctx context.Context, st *store.Store, mapID uuid.UUID, us
 // else can access their own map (and transferring ownership itself, see
 // updateMapOwnerItem) is part of an owner being able to do everything with
 // it. Anyone else gets a 403, same as requireMapPermission, without
-// revealing whether mapID exists.
+// revealing whether mapID exists. So does a request whose MCP token doesn't
+// list mapID (see mcpTokenMapAllowed), even an admin's.
 func requireMapAdmin(w http.ResponseWriter, r *http.Request, st *store.Store, mapID uuid.UUID) bool {
+	if !mcpTokenMapAllowed(r.Context(), mapID) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return false
+	}
+
 	perms, ok := GetPermissionsOrFail(w, r, st)
 	if !ok {
 		return false
@@ -267,16 +292,16 @@ func requireMapAdmin(w http.ResponseWriter, r *http.Request, st *store.Store, ma
 // nonsensical), because they hold can_view_all (a standalone permission
 // granting blanket visibility without any modify capability), or because
 // they hold a per-map grant (view, edit, or delete — any of the three
-// implies visibility). Regardless of that outcome, an API-key-authenticated
-// request additionally requires m to be within the key's scope (see
-// apiKeyMapAllowed).
+// implies visibility). Regardless of that outcome, a request authenticated by
+// an API key or MCP token additionally requires m to be within its scope
+// (see scopedMapAllowed).
 func canViewMap(ctx context.Context, st *store.Store, m store.MapRecord, username string) (bool, error) {
 	visible, err := userCanViewMap(ctx, st, m, username)
 	if err != nil || !visible {
 		return false, err
 	}
 
-	return apiKeyMapAllowed(ctx, st, m.UUID)
+	return scopedMapAllowed(ctx, st, m.UUID)
 }
 
 // userCanViewMap is canViewMap's check of the acting user's own
@@ -524,9 +549,9 @@ func requireVersionView(w http.ResponseWriter, r *http.Request, st *store.Store,
 // and returns ok=false if resolution fails; the caller must stop handling
 // the request in that case. Once resolved, a version other than the current
 // one additionally requires the right to view all versions (see
-// requireVersionView), and an API-key-authenticated request requires the
-// resulting version to be within the key's scope for id (see
-// apiKeyMapVersionAllowed) — this is the single chokepoint behind every
+// requireVersionView), and a request authenticated by an API key or MCP
+// token requires the resulting version to be within its scope for id (see
+// scopedMapVersionAllowed) — this is the single chokepoint behind every
 // version-scoped route (tile file serving, bounds, archive, geo-objects,
 // layers), so both restrictions are enforced here once.
 func resolveVersionSegment(w http.ResponseWriter, r *http.Request, st *store.Store, id uuid.UUID, segment string) (version string, ok bool) {
@@ -556,7 +581,7 @@ func resolveVersionSegment(w http.ResponseWriter, r *http.Request, st *store.Sto
 		return "", false
 	}
 
-	allowed, err := apiKeyMapVersionAllowed(r.Context(), st, id, version)
+	allowed, err := scopedMapVersionAllowed(r.Context(), st, id, version)
 	if err != nil {
 		http.Error(w, "failed to check permissions", http.StatusInternalServerError)
 		return "", false
@@ -571,7 +596,8 @@ func resolveVersionSegment(w http.ResponseWriter, r *http.Request, st *store.Sto
 }
 
 // MapsListHandler serves GET /maps: lists the maps visible to the caller,
-// honoring both stored visibility rules and any API-key scope restriction.
+// honoring both stored visibility rules and any API-key or MCP token scope
+// restriction.
 func MapsListHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		username := auth.UsernameFromContext(r.Context())
@@ -606,7 +632,7 @@ func MapsListHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		maps, err = filterMapsByAPIKeyScope(r.Context(), st, maps)
+		maps, err = filterMapsByScope(r.Context(), st, maps)
 		if err != nil {
 			http.Error(w, "failed to list maps", http.StatusInternalServerError)
 			return
@@ -616,10 +642,14 @@ func MapsListHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// filterMapsByAPIKeyScope narrows maps to those the request's API key (if
-// any) may access; a request authenticated by a human login token (no API
-// key in context) always passes all of them through unfiltered.
-func filterMapsByAPIKeyScope(ctx context.Context, st *store.Store, maps []store.MapRecord) ([]store.MapRecord, error) {
+// filterMapsByScope narrows maps to those the request's API key or MCP
+// token (if any) may access (see scopedMapAllowed); a request authenticated
+// by a human login token always passes all of them through unfiltered.
+func filterMapsByScope(ctx context.Context, st *store.Store, maps []store.MapRecord) ([]store.MapRecord, error) {
+	if token, ok := auth.MCPTokenFromContext(ctx); ok {
+		maps = slices.DeleteFunc(maps, func(m store.MapRecord) bool { return !token.Grants.MapAllowed(m.UUID) })
+	}
+
 	apiKeyID, ok := auth.APIKeyIDFromContext(ctx)
 	if !ok {
 		return maps, nil
@@ -641,7 +671,9 @@ func filterMapsByAPIKeyScope(ctx context.Context, st *store.Store, maps []store.
 	return filtered, nil
 }
 
-// MapCreateHandler serves POST /maps: creates a new map.
+// MapCreateHandler serves POST /maps: creates a new map. A map created
+// through an MCP token is added to the token's map list (see
+// addCreatedMapToMCPToken).
 func MapCreateHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !RequirePermission(w, r, st, func(p store.Permissions) bool { return p.CanCreate }) {
@@ -670,6 +702,7 @@ func MapCreateHandler(st *store.Store) http.HandlerFunc {
 		}
 
 		auditlog.RecordAudit(r, st, "create", "map", m.UUID.String(), fmt.Sprintf("name=%q visibleToAll=%v anonymousAllowed=%v", m.Name, m.VisibleToAll, m.AnonymousAllowed))
+		addCreatedMapToMCPToken(r, st, m.UUID)
 
 		httputil.WriteJSON(w, http.StatusCreated, m)
 	}
@@ -878,7 +911,7 @@ func MapVersionDeleteHandler(st *store.Store, dataRoot string) http.HandlerFunc 
 			return
 		}
 
-		allowed, err := apiKeyMapVersionAllowed(r.Context(), st, id, version)
+		allowed, err := scopedMapVersionAllowed(r.Context(), st, id, version)
 		if err != nil {
 			http.Error(w, "failed to check permissions", http.StatusInternalServerError)
 			return

@@ -395,33 +395,48 @@ endpoint, which applies the usual permission checks:
 ### MCP server
 
 `/mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server (Streamable HTTP, stateless), so AI
-agents can browse what's on the server. Its tools are read-only:
+agents can work with what's on the server. Its tools cover maps and their content, in three areas:
 
-| Tool | Returns |
-| --- | --- |
-| `list_maps` | maps the user can see (optional filters: `name`, `createdBy`, `visibleToAll`, `anonymousAllowed`) |
-| `get_map`, `list_map_versions`, `list_map_aliases` | one map, its versions, its version aliases |
-| `get_map_version_bounds` | a version's tile extent |
-| `list_layers`, `get_layer` | a version's GeoJSON layers, one layer's document |
-| `list_geo_objects`, `get_geo_object` | a version's geo objects (same filters as the REST endpoint), one geo object |
-| `list_geo_object_groups` | a version's geo object groups |
+| Area | Read (`list_*`, `get_*`) | Write | Delete |
+| --- | --- | --- | --- |
+| maps | `list_maps` (filters: `name`, `createdBy`, `visibleToAll`, `anonymousAllowed`), `get_map`, `get_map_owner`, `list_map_versions`, `get_map_version_bounds`, `list_map_aliases`, `get_map_alias` | `update_map`, `set_map_owner`, `set_map_alias` | `delete_map`, `delete_map_version` (admins only), `delete_map_alias` |
+| layers | `list_layers`, `get_layer` | `put_layer`, `set_layer_color` | `delete_layer` |
+| geo objects | `list_geo_objects` (same filters as the REST endpoint), `get_geo_object`, `list_geo_object_groups` | `create_geo_object`, `update_geo_object`, `put_geo_object_group`, `set_geo_object_group_color` | `delete_geo_object`, `delete_geo_object_group` |
 
-Tools that take a `version` accept a number, an alias or `current` (the default). Each tool is served by the
-matching REST `GET` endpoint, so the same permission checks apply: an agent sees exactly what the token's user (or
-scoped API key) may see. Results over 2 MiB are refused rather than truncated; narrow the query or fetch large
-layers through the REST API.
+`create_map` and `copy_map` make new maps. Uploading versions, downloading archives and managing map permissions
+stay REST-only. Tools that take a `version` accept a number, an alias or `current` (the default). `update_map` and
+`update_geo_object` replace every field, like the REST `PUT`s behind them.
 
-MCP clients send a fixed header, so `/mcp` accepts long-lived **MCP tokens**. Each user creates their own under
-*Account → MCP tokens* in the UI (or with the API below), optionally with an expiry. An MCP token acts as its owner,
-with their current permissions, but works on `/mcp` only: the REST API rejects it, so a leaked token exposes no more
-than the read-only tools. The server stores only a hash; the token is shown once. `/mcp` accepts MCP tokens in the
-`Authorization` header only, never as `?token=`. It also accepts any regular bearer token.
+Each tool is served by the matching REST endpoint, so the same permission checks apply: an agent can never do more
+than the token's user. Results over 2 MiB are refused rather than truncated; narrow the query or fetch large layers
+through the REST API. Request bodies are capped at 1 MiB, which also limits `put_layer`.
+
+MCP clients send a fixed header, so `/mcp` takes long-lived **MCP tokens**, and nothing else: login, API-key and
+OIDC tokens get a 401. Each user creates their own under *Account → MCP tokens* in the UI (or with the API below),
+optionally with an expiry. An MCP token acts as its owner, but only within the **grants** it was created with, and
+those default to nothing:
+
+- `maps`, `layers`, `geoObjects`: `read`, `write` and `delete` access to each area of tools above. Write and
+  delete each imply read.
+- `createMaps`: allows `create_map`, and `copy_map` together with read access to maps.
+- `allMaps`, or else `mapIds`: the maps the token reaches, out of those its owner can see. A map the token
+  creates or copies is added to its `mapIds`.
+
+Grants can't be changed later; create a new token for different access. Every tool is listed to every token, but
+calling one without the grant it needs returns a tool error that names the missing grant. MCP tokens work on `/mcp`
+only: the REST API rejects them, so a leaked token exposes no more than its grants. The server stores only a hash;
+the token is shown once. `/mcp` accepts MCP tokens in the `Authorization` header only, never as `?token=`.
+
+Tokens created before grants existed are revoked on the first startup of a version with grants, since grants can't
+be derived from what they could do before; create new ones.
 
 ```sh
-# create one (expiresAt is optional; without it the token is valid until revoked)
+# create one that can read one map and edit its geo objects (expiresAt is optional;
+# without it the token is valid until revoked)
 curl -X POST localhost:8085/mcp-tokens -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"name":"claude-laptop","expiresAt":"2027-10-01T00:00:00Z"}'
-# -> {"id":"...","name":"claude-laptop","hint":"tsmcp_…a1B2",...,"token":"tsmcp_..."}
+  -d '{"name":"claude-laptop","expiresAt":"2027-10-01T00:00:00Z",
+       "grants":{"maps":{"read":true},"geoObjects":{"write":true},"mapIds":["<map uuid>"]}}'
+# -> {"id":"...","name":"claude-laptop","hint":"tsmcp_…a1B2","grants":{...},...,"token":"tsmcp_..."}
 
 claude mcp add --transport http tileserve http://localhost:8085/mcp --header "Authorization: Bearer tsmcp_..."
 

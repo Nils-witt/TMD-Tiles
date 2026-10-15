@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -62,6 +63,87 @@ func TestMCPTokenHint(t *testing.T) {
 	}
 }
 
+func TestMCPTokenGrantsNormalized(t *testing.T) {
+	t.Parallel()
+
+	a := uuid.MustParse("00000000-0000-0000-0000-00000000000a")
+	b := uuid.MustParse("00000000-0000-0000-0000-00000000000b")
+
+	tests := []struct {
+		name     string
+		in       MCPTokenGrants
+		expected MCPTokenGrants
+	}{
+		{
+			name:     "zero value grants nothing",
+			in:       MCPTokenGrants{},
+			expected: MCPTokenGrants{MapIDs: []uuid.UUID{}},
+		},
+		{
+			name: "write and delete imply read",
+			in: MCPTokenGrants{
+				Maps:       MCPTokenAccess{Write: true},
+				Layers:     MCPTokenAccess{Delete: true},
+				GeoObjects: MCPTokenAccess{Read: true},
+			},
+			expected: MCPTokenGrants{
+				Maps:       MCPTokenAccess{Read: true, Write: true},
+				Layers:     MCPTokenAccess{Read: true, Delete: true},
+				GeoObjects: MCPTokenAccess{Read: true},
+				MapIDs:     []uuid.UUID{},
+			},
+		},
+		{
+			name:     "map list is sorted and deduplicated",
+			in:       MCPTokenGrants{MapIDs: []uuid.UUID{b, a, b}},
+			expected: MCPTokenGrants{MapIDs: []uuid.UUID{a, b}},
+		},
+		{
+			name:     "all maps drops the map list",
+			in:       MCPTokenGrants{AllMaps: true, CreateMaps: true, MapIDs: []uuid.UUID{a}},
+			expected: MCPTokenGrants{AllMaps: true, CreateMaps: true, MapIDs: []uuid.UUID{}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := tt.in.normalized(); !reflect.DeepEqual(got, tt.expected) {
+				t.Errorf("normalized() = %+v, want %+v", got, tt.expected)
+			}
+		})
+	}
+}
+
+func TestMCPTokenGrantsMapAllowed(t *testing.T) {
+	t.Parallel()
+
+	listed := uuid.New()
+
+	tests := []struct {
+		name     string
+		grants   MCPTokenGrants
+		mapID    uuid.UUID
+		expected bool
+	}{
+		{name: "listed map", grants: MCPTokenGrants{MapIDs: []uuid.UUID{listed}}, mapID: listed, expected: true},
+		{name: "unlisted map", grants: MCPTokenGrants{MapIDs: []uuid.UUID{listed}}, mapID: uuid.New(), expected: false},
+		{name: "no maps", grants: MCPTokenGrants{}, mapID: listed, expected: false},
+		{name: "all maps", grants: MCPTokenGrants{AllMaps: true}, mapID: uuid.New(), expected: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := tt.grants.MapAllowed(tt.mapID); got != tt.expected {
+				t.Errorf("MapAllowed() = %v, want %v", got, tt.expected)
+			}
+		})
+	}
+}
+
 func TestMCPTokenLifecycle(t *testing.T) {
 	t.Parallel()
 
@@ -69,7 +151,7 @@ func TestMCPTokenLifecycle(t *testing.T) {
 	owner := mustCreateUser(t, s, Permissions{})
 	other := mustCreateUser(t, s, Permissions{})
 
-	rec, token, err := s.CreateMCPToken(t.Context(), owner, "laptop", nil)
+	rec, token, err := s.CreateMCPToken(t.Context(), owner, MCPTokenSpec{Name: "laptop"})
 	if err != nil {
 		t.Fatalf("CreateMCPToken: %v", err)
 	}
@@ -78,9 +160,9 @@ func TestMCPTokenLifecycle(t *testing.T) {
 		t.Errorf("record %+v exposes or misdescribes the token", rec)
 	}
 
-	username, err := s.ResolveMCPToken(t.Context(), token)
-	if err != nil || username != owner {
-		t.Fatalf("ResolveMCPToken() = %q, %v, want %q", username, err, owner)
+	resolved, err := s.ResolveMCPToken(t.Context(), token)
+	if err != nil || resolved.Username != owner {
+		t.Fatalf("ResolveMCPToken() = %+v, %v, want a token of %q", resolved, err, owner)
 	}
 
 	list, err := s.ListMCPTokens(t.Context(), owner)
@@ -106,6 +188,36 @@ func TestMCPTokenLifecycle(t *testing.T) {
 	}
 }
 
+func TestCreateMCPTokenGrants(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	owner := mustCreateUser(t, s, Permissions{})
+	mapID := mustCreateMap(t, s, owner)
+
+	grants := MCPTokenGrants{Layers: MCPTokenAccess{Write: true}, MapIDs: []uuid.UUID{mapID, mapID}}
+	want := MCPTokenGrants{Layers: MCPTokenAccess{Read: true, Write: true}, MapIDs: []uuid.UUID{mapID}}
+
+	rec, token, err := s.CreateMCPToken(t.Context(), owner, MCPTokenSpec{Name: "layers", Grants: grants})
+	if err != nil {
+		t.Fatalf("CreateMCPToken: %v", err)
+	}
+
+	if !reflect.DeepEqual(rec.Grants, want) {
+		t.Errorf("created grants = %+v, want %+v", rec.Grants, want)
+	}
+
+	resolved, err := s.ResolveMCPToken(t.Context(), token)
+	if err != nil || resolved.ID != rec.ID || !reflect.DeepEqual(resolved.Grants, want) {
+		t.Errorf("ResolveMCPToken() = %+v, %v, want %s with grants %+v", resolved, err, rec.ID, want)
+	}
+
+	list, err := s.ListMCPTokens(t.Context(), owner)
+	if err != nil || len(list) != 1 || !reflect.DeepEqual(list[0].Grants, want) {
+		t.Errorf("ListMCPTokens() = %+v, %v, want one token with grants %+v", list, err, want)
+	}
+}
+
 func TestResolveMCPTokenRejects(t *testing.T) {
 	t.Parallel()
 
@@ -114,7 +226,7 @@ func TestResolveMCPTokenRejects(t *testing.T) {
 
 	past := time.Now().Add(-time.Minute)
 
-	_, expired, err := s.CreateMCPToken(t.Context(), owner, "expired", &past)
+	_, expired, err := s.CreateMCPToken(t.Context(), owner, MCPTokenSpec{Name: "expired", ExpiresAt: &past})
 	if err != nil {
 		t.Fatalf("CreateMCPToken: %v", err)
 	}
@@ -145,17 +257,72 @@ func TestCreateMCPTokenLimits(t *testing.T) {
 	s := newTestStore(t)
 	owner := mustCreateUser(t, s, Permissions{})
 
-	if _, _, err := s.CreateMCPToken(t.Context(), uniqueName("missing"), "x", nil); !errors.Is(err, ErrUserNotFound) {
+	if _, _, err := s.CreateMCPToken(t.Context(), uniqueName("missing"), MCPTokenSpec{Name: "x"}); !errors.Is(err, ErrUserNotFound) {
 		t.Errorf("unknown user: error = %v, want ErrUserNotFound", err)
 	}
 
+	unknownMap := MCPTokenSpec{Name: "x", Grants: MCPTokenGrants{MapIDs: []uuid.UUID{uuid.New()}}}
+	if _, _, err := s.CreateMCPToken(t.Context(), owner, unknownMap); !errors.Is(err, ErrMCPTokenMapNotFound) {
+		t.Errorf("unknown map: error = %v, want ErrMCPTokenMapNotFound", err)
+	}
+
 	for i := range MaxMCPTokensPerUser {
-		if _, _, err := s.CreateMCPToken(t.Context(), owner, "t", nil); err != nil {
+		if _, _, err := s.CreateMCPToken(t.Context(), owner, MCPTokenSpec{Name: "t"}); err != nil {
 			t.Fatalf("CreateMCPToken #%d: %v", i, err)
 		}
 	}
 
-	if _, _, err := s.CreateMCPToken(t.Context(), owner, "one too many", nil); !errors.Is(err, ErrTooManyMCPTokens) {
+	if _, _, err := s.CreateMCPToken(t.Context(), owner, MCPTokenSpec{Name: "one too many"}); !errors.Is(err, ErrTooManyMCPTokens) {
 		t.Errorf("over the limit: error = %v, want ErrTooManyMCPTokens", err)
+	}
+}
+
+func TestAddMCPTokenMap(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	owner := mustCreateUser(t, s, Permissions{})
+	mapID := mustCreateMap(t, s, owner)
+
+	scoped, token, err := s.CreateMCPToken(t.Context(), owner, MCPTokenSpec{Name: "scoped"})
+	if err != nil {
+		t.Fatalf("CreateMCPToken: %v", err)
+	}
+
+	all, _, err := s.CreateMCPToken(t.Context(), owner, MCPTokenSpec{Name: "all", Grants: MCPTokenGrants{AllMaps: true}})
+	if err != nil {
+		t.Fatalf("CreateMCPToken: %v", err)
+	}
+
+	// Resolve once so the token is cached: adding a map must still show.
+	if _, err := s.ResolveMCPToken(t.Context(), token); err != nil {
+		t.Fatalf("ResolveMCPToken: %v", err)
+	}
+
+	for range 2 { // the second add is a no-op
+		if err := s.AddMCPTokenMap(t.Context(), scoped.ID, mapID); err != nil {
+			t.Fatalf("AddMCPTokenMap: %v", err)
+		}
+	}
+
+	resolved, err := s.ResolveMCPToken(t.Context(), token)
+	if err != nil || !reflect.DeepEqual(resolved.Grants.MapIDs, []uuid.UUID{mapID}) {
+		t.Errorf("after adding a map: ResolveMCPToken() = %+v, %v, want map list [%s]", resolved, err, mapID)
+	}
+
+	if err := s.AddMCPTokenMap(t.Context(), scoped.ID, uuid.New()); !errors.Is(err, ErrMCPTokenMapNotFound) {
+		t.Errorf("unknown map: error = %v, want ErrMCPTokenMapNotFound", err)
+	}
+
+	if err := s.AddMCPTokenMap(t.Context(), all.ID, mapID); !errors.Is(err, ErrMCPTokenNotFound) {
+		t.Errorf("all-maps token: error = %v, want ErrMCPTokenNotFound", err)
+	}
+
+	if err := s.RevokeMCPToken(t.Context(), owner, scoped.ID); err != nil {
+		t.Fatalf("RevokeMCPToken: %v", err)
+	}
+
+	if err := s.AddMCPTokenMap(t.Context(), scoped.ID, mapID); !errors.Is(err, ErrMCPTokenNotFound) {
+		t.Errorf("revoked token: error = %v, want ErrMCPTokenNotFound", err)
 	}
 }

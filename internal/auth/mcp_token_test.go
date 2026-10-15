@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -10,37 +11,38 @@ import (
 	"nilswitt.dev/tileserve-go/internal/store"
 )
 
-// fakeMCPTokens resolves goodMCPToken to testUsername and fails
+// fakeMCPTokens resolves goodMCPToken to a token of testUsername and fails
 // brokenMCPToken with a lookup error; anything else is invalid.
 type fakeMCPTokens struct{}
 
 const (
 	goodMCPToken   = store.MCPTokenPrefix + "good"
 	brokenMCPToken = store.MCPTokenPrefix + "broken"
+
+	// errMCPTokenRequired is the response to a request without an MCP token.
+	errMCPTokenRequired = "an mcp token is required\n" //nolint:gosec // G101: a response body, not a credential
 )
 
-func (fakeMCPTokens) ResolveMCPToken(_ context.Context, token string) (string, error) {
+func (fakeMCPTokens) ResolveMCPToken(_ context.Context, token string) (store.ResolvedMCPToken, error) {
 	switch token {
 	case goodMCPToken:
-		return testUsername, nil
+		return store.ResolvedMCPToken{Username: testUsername, Grants: store.MCPTokenGrants{CreateMaps: true}}, nil
 	case brokenMCPToken:
-		return "", errors.New("db down")
+		return store.ResolvedMCPToken{}, errors.New("db down")
 	default:
-		return "", store.ErrInvalidMCPToken
+		return store.ResolvedMCPToken{}, store.ErrInvalidMCPToken
 	}
 }
 
 func TestMCPTokenMiddleware(t *testing.T) {
 	t.Parallel()
 
-	// next reports who it served; otherwise marks the fallback path.
+	// next reports who it served and whether the token's grants came along.
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("next:" + UsernameFromContext(r.Context())))
+		token, _ := MCPTokenFromContext(r.Context())
+		_, _ = fmt.Fprintf(w, "next:%s:%v", UsernameFromContext(r.Context()), token.Grants.CreateMaps)
 	})
-	otherwise := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("otherwise"))
-	})
-	h := MCPTokenMiddleware(fakeMCPTokens{}, next, otherwise)
+	h := MCPTokenMiddleware(fakeMCPTokens{}, next)
 
 	tests := []struct {
 		name       string
@@ -49,12 +51,12 @@ func TestMCPTokenMiddleware(t *testing.T) {
 		wantStatus int
 		wantBody   string
 	}{
-		{name: "valid mcp token", header: "Bearer " + goodMCPToken, wantStatus: http.StatusOK, wantBody: "next:" + testUsername},
+		{name: "valid mcp token", header: "Bearer " + goodMCPToken, wantStatus: http.StatusOK, wantBody: "next:" + testUsername + ":true"},
 		{name: "invalid mcp token", header: "Bearer " + store.MCPTokenPrefix + "nope", wantStatus: http.StatusUnauthorized, wantBody: "invalid or expired token\n"},
 		{name: "lookup failure", header: "Bearer " + brokenMCPToken, wantStatus: http.StatusInternalServerError, wantBody: "failed to check token\n"},
-		{name: "jwt goes to the regular auth", header: "Bearer eyJhbGciOiJIUzI1NiJ9.e30.x", wantStatus: http.StatusOK, wantBody: "otherwise"},
-		{name: "no token goes to the regular auth", wantStatus: http.StatusOK, wantBody: "otherwise"},
-		{name: "mcp token in the query isn't accepted", query: "?token=" + goodMCPToken, wantStatus: http.StatusOK, wantBody: "otherwise"},
+		{name: "jwt is refused", header: "Bearer eyJhbGciOiJIUzI1NiJ9.e30.x", wantStatus: http.StatusUnauthorized, wantBody: errMCPTokenRequired},
+		{name: "no token is refused", wantStatus: http.StatusUnauthorized, wantBody: errMCPTokenRequired},
+		{name: "mcp token in the query isn't accepted", query: "?token=" + goodMCPToken, wantStatus: http.StatusUnauthorized, wantBody: errMCPTokenRequired},
 	}
 
 	for _, tc := range tests {

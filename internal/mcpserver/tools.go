@@ -2,6 +2,9 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
 	"net/url"
 	"strconv"
 
@@ -12,9 +15,33 @@ import (
 // current version, used when a tool's version argument is left out.
 const currentVersion = "current"
 
-// readOnly marks every tool as side-effect free and closed-world, which lets
-// clients run them without asking the user for confirmation.
-var readOnly = &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(false)}
+// Path segments of the per-map and per-version sub-resources.
+const (
+	segAliases         = "aliases"
+	segColor           = "color"
+	segLayers          = "layers"
+	segGeoObjects      = "geo-objects"
+	segGeoObjectGroups = "geo-object-groups"
+)
+
+// Content types of request bodies.
+const (
+	contentTypeJSON    = "application/json"
+	contentTypeGeoJSON = "application/geo+json"
+)
+
+// Annotations of the three kinds of tools. None reaches beyond this server,
+// so all are closed-world.
+var (
+	// readOnly tools have no side effects, which lets clients run them
+	// without asking the user for confirmation.
+	readOnly = &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(false)}
+	// additive tools create something new on every call.
+	additive = &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)}
+	// destructive tools replace or delete what is there; repeating a call
+	// changes nothing more.
+	destructive = &mcp.ToolAnnotations{DestructiveHint: new(true), IdempotentHint: true, OpenWorldHint: new(false)}
+)
 
 type mapArgs struct {
 	MapID string `json:"mapId" jsonschema:"the map's UUID, as returned by list_maps"`
@@ -25,10 +52,17 @@ type versionArgs struct {
 	Version string `json:"version,omitempty" jsonschema:"a version number, a version alias or \"current\" (the default)"`
 }
 
-type layerArgs struct {
+type namedArgs struct {
 	MapID   string `json:"mapId"             jsonschema:"the map's UUID, as returned by list_maps"`
 	Version string `json:"version,omitempty" jsonschema:"a version number, a version alias or \"current\" (the default)"`
-	Name    string `json:"name"              jsonschema:"the layer's name, as returned by list_layers"`
+	Name    string `json:"name"              jsonschema:"the name, as returned by the matching list tool"`
+}
+
+type colorArgs struct {
+	MapID   string  `json:"mapId"             jsonschema:"the map's UUID, as returned by list_maps"`
+	Version string  `json:"version,omitempty" jsonschema:"a version number, a version alias or \"current\" (the default)"`
+	Name    string  `json:"name"              jsonschema:"the name, as returned by the matching list tool"`
+	Color   *string `json:"color,omitempty"   jsonschema:"a \"#rrggbb\" color; leave it out to remove the color"`
 }
 
 type geoObjectArgs struct {
@@ -42,6 +76,72 @@ type listMapsArgs struct {
 	CreatedBy        string `json:"createdBy,omitempty"        jsonschema:"only maps created by this username"`
 	VisibleToAll     *bool  `json:"visibleToAll,omitempty"     jsonschema:"only maps that are (true) or aren't (false) visible to every user"`
 	AnonymousAllowed *bool  `json:"anonymousAllowed,omitempty" jsonschema:"only maps whose tiles can (true) or can't (false) be fetched anonymously"`
+}
+
+type createMapArgs struct {
+	Name             string `json:"name"                       jsonschema:"the new map's name"`
+	Description      string `json:"description,omitempty"      jsonschema:"a description of at most 4000 characters"`
+	VisibleToAll     bool   `json:"visibleToAll,omitempty"     jsonschema:"whether every user can see the map (default false)"`
+	AnonymousAllowed bool   `json:"anonymousAllowed,omitempty" jsonschema:"whether the map's tiles can be fetched without signing in (default false)"`
+}
+
+type updateMapArgs struct {
+	MapID            string `json:"mapId"            jsonschema:"the map's UUID, as returned by list_maps"`
+	Name             string `json:"name"             jsonschema:"the map's name"`
+	Description      string `json:"description"      jsonschema:"a description of at most 4000 characters, or empty"`
+	CurrentVersion   string `json:"currentVersion"   jsonschema:"the version number served as \"current\", as returned by list_map_versions"`
+	VisibleToAll     bool   `json:"visibleToAll"     jsonschema:"whether every user can see the map"`
+	AnonymousAllowed bool   `json:"anonymousAllowed" jsonschema:"whether the map's tiles can be fetched without signing in"`
+}
+
+// mapBody is the body of POST /maps and PUT /maps/{id}.
+type mapBody struct {
+	Name             string `json:"name"`
+	Description      string `json:"description"`
+	CurrentVersion   string `json:"currentVersion"`
+	VisibleToAll     bool   `json:"visibleToAll"`
+	AnonymousAllowed bool   `json:"anonymousAllowed"`
+}
+
+type copyMapArgs struct {
+	MapID string `json:"mapId"          jsonschema:"the UUID of the map to copy, as returned by list_maps"`
+	Name  string `json:"name,omitempty" jsonschema:"the copy's name (default: the original's name plus \" (copy)\")"`
+}
+
+type setMapOwnerArgs struct {
+	MapID string `json:"mapId" jsonschema:"the map's UUID, as returned by list_maps"`
+	Owner string `json:"owner" jsonschema:"the username of the new owner"`
+}
+
+type deleteMapVersionArgs struct {
+	MapID   string `json:"mapId"   jsonschema:"the map's UUID, as returned by list_maps"`
+	Version string `json:"version" jsonschema:"the version number to delete; an alias or \"current\" is not accepted"`
+}
+
+type aliasArgs struct {
+	MapID string `json:"mapId" jsonschema:"the map's UUID, as returned by list_maps"`
+	Alias string `json:"alias" jsonschema:"the alias name, as returned by list_map_aliases"`
+}
+
+type setMapAliasArgs struct {
+	MapID   string `json:"mapId"   jsonschema:"the map's UUID, as returned by list_maps"`
+	Alias   string `json:"alias"   jsonschema:"the alias name; not purely numeric and not \"current\""`
+	Version string `json:"version" jsonschema:"the version number the alias points at"`
+}
+
+type putLayerArgs struct {
+	MapID   string         `json:"mapId"             jsonschema:"the map's UUID, as returned by list_maps"`
+	Version string         `json:"version,omitempty" jsonschema:"a version number, a version alias or \"current\" (the default)"`
+	Name    string         `json:"name"              jsonschema:"the layer's name"`
+	GeoJSON map[string]any `json:"geojson"           jsonschema:"the GeoJSON document: a FeatureCollection, a Feature or a geometry"`
+	Color   string         `json:"color,omitempty"   jsonschema:"a \"#rrggbb\" color; left out, a replaced layer keeps its color"`
+}
+
+type putGeoObjectGroupArgs struct {
+	MapID   string `json:"mapId"             jsonschema:"the map's UUID, as returned by list_maps"`
+	Version string `json:"version,omitempty" jsonschema:"a version number, a version alias or \"current\" (the default)"`
+	Name    string `json:"name"              jsonschema:"the group's name"`
+	Color   string `json:"color,omitempty"   jsonschema:"a \"#rrggbb\" color; left out, an existing group keeps its color"`
 }
 
 type listGeoObjectsArgs struct {
@@ -60,132 +160,489 @@ type listGeoObjectsArgs struct {
 	MaxLon       *float64 `json:"maxLon,omitempty"       jsonschema:"bounding box east edge"`
 }
 
+type createGeoObjectArgs struct {
+	MapID        string   `json:"mapId"                  jsonschema:"the map's UUID, as returned by list_maps"`
+	Version      string   `json:"version,omitempty"      jsonschema:"a version number, a version alias or \"current\" (the default)"`
+	Name         string   `json:"name"                   jsonschema:"the object's name"`
+	Latitude     float64  `json:"latitude"               jsonschema:"latitude in degrees (WGS 84)"`
+	Longitude    float64  `json:"longitude"              jsonschema:"longitude in degrees (WGS 84)"`
+	ExternalID   string   `json:"externalId,omitempty"   jsonschema:"an id from another system"`
+	Street       string   `json:"street,omitempty"       jsonschema:"street name"`
+	HouseNumber  string   `json:"housenumber,omitempty"  jsonschema:"house number"`
+	Postcode     string   `json:"postcode,omitempty"     jsonschema:"postcode"`
+	City         string   `json:"city,omitempty"         jsonschema:"city"`
+	CityDistrict string   `json:"cityDistrict,omitempty" jsonschema:"city district"`
+	Groups       []string `json:"groups,omitempty"       jsonschema:"names of existing geo object groups (see list_geo_object_groups) the object belongs to"`
+}
+
+type updateGeoObjectArgs struct {
+	MapID        string   `json:"mapId"             jsonschema:"the map's UUID, as returned by list_maps"`
+	Version      string   `json:"version,omitempty" jsonschema:"a version number, a version alias or \"current\" (the default)"`
+	ObjectID     string   `json:"objectId"          jsonschema:"the geo object's UUID, as returned by list_geo_objects"`
+	Name         string   `json:"name"              jsonschema:"the object's name"`
+	Latitude     float64  `json:"latitude"          jsonschema:"latitude in degrees (WGS 84)"`
+	Longitude    float64  `json:"longitude"         jsonschema:"longitude in degrees (WGS 84)"`
+	ExternalID   string   `json:"externalId"        jsonschema:"an id from another system, or empty"`
+	Street       string   `json:"street"            jsonschema:"street name, or empty"`
+	HouseNumber  string   `json:"housenumber"       jsonschema:"house number, or empty"`
+	Postcode     string   `json:"postcode"          jsonschema:"postcode, or empty"`
+	City         string   `json:"city"              jsonschema:"city, or empty"`
+	CityDistrict string   `json:"cityDistrict"      jsonschema:"city district, or empty"`
+	Groups       []string `json:"groups"            jsonschema:"names of existing geo object groups (see list_geo_object_groups) the object belongs to, or empty"`
+}
+
+// geoObjectBody is the body of POST .../geo-objects and PUT
+// .../geo-objects/{objectId}.
+type geoObjectBody struct {
+	Name         string   `json:"name"`
+	ExternalID   string   `json:"externalId"`
+	Latitude     float64  `json:"latitude"`
+	Longitude    float64  `json:"longitude"`
+	Street       string   `json:"street"`
+	HouseNumber  string   `json:"housenumber"`
+	Postcode     string   `json:"postcode"`
+	City         string   `json:"city"`
+	CityDistrict string   `json:"cityDistrict"`
+	Groups       []string `json:"groups"`
+}
+
 // Tool names, as agents call them. They are part of the MCP contract, so the
 // tests refer to the same constants rather than repeating the strings.
 const (
 	toolListMaps            = "list_maps"
+	toolCreateMap           = "create_map"
 	toolGetMap              = "get_map"
+	toolUpdateMap           = "update_map"
+	toolDeleteMap           = "delete_map"
+	toolCopyMap             = "copy_map"
+	toolGetMapOwner         = "get_map_owner"
+	toolSetMapOwner         = "set_map_owner"
 	toolListMapVersions     = "list_map_versions"
-	toolListMapAliases      = "list_map_aliases"
 	toolGetMapVersionBounds = "get_map_version_bounds"
-	toolListLayers          = "list_layers"
-	toolGetLayer            = "get_layer"
-	toolListGeoObjects      = "list_geo_objects"
-	toolGetGeoObject        = "get_geo_object"
-	toolListGeoObjectGroups = "list_geo_object_groups"
+	toolDeleteMapVersion    = "delete_map_version"
+	toolListMapAliases      = "list_map_aliases"
+	toolGetMapAlias         = "get_map_alias"
+	toolSetMapAlias         = "set_map_alias"
+	toolDeleteMapAlias      = "delete_map_alias"
+
+	toolListLayers    = "list_layers"
+	toolGetLayer      = "get_layer"
+	toolPutLayer      = "put_layer"
+	toolSetLayerColor = "set_layer_color"
+	toolDeleteLayer   = "delete_layer"
+
+	toolListGeoObjects         = "list_geo_objects"
+	toolCreateGeoObject        = "create_geo_object"
+	toolGetGeoObject           = "get_geo_object"
+	toolUpdateGeoObject        = "update_geo_object"
+	toolDeleteGeoObject        = "delete_geo_object"
+	toolListGeoObjectGroups    = "list_geo_object_groups"
+	toolPutGeoObjectGroup      = "put_geo_object_group"
+	toolSetGeoObjectGroupColor = "set_geo_object_group_color"
+	toolDeleteGeoObjectGroup   = "delete_geo_object_group"
 )
 
-// addTools registers every tool on server. Each one only maps its arguments
-// to a REST path and query (see apiClient.get).
+// addTools registers every tool on server. Each one only checks the calling
+// token's grants and maps its arguments to a REST request (see
+// addAPITool); the REST handler does the rest.
 func addTools(server *mcp.Server, api *apiClient) {
-	addGetTool(server, api, &mcp.Tool{
+	addMapTools(server, api)
+	addMapVersionTools(server, api)
+	addMapAliasTools(server, api)
+	addLayerTools(server, api)
+	addGeoObjectTools(server, api)
+	addGeoObjectGroupTools(server, api)
+}
+
+// addMapTools registers the tools about maps themselves.
+func addMapTools(server *mcp.Server, api *apiClient) {
+	addAPITool(server, api, &mcp.Tool{
 		Name:        toolListMaps,
-		Description: "Lists the maps the user can see, with their uuid, name, description and current version.",
-	}, func(in listMapsArgs) (string, url.Values, error) {
+		Description: "Lists the maps the token can reach, with their uuid, name, description and current version.",
+		Annotations: readOnly,
+	}, []requirement{needMapsRead}, func(in listMapsArgs) (apiRequest, error) {
 		q := url.Values{}
 		setString(q, "name", in.Name)
 		setString(q, "createdBy", in.CreatedBy)
 		setBool(q, "visibleToAll", in.VisibleToAll)
 		setBool(q, "anonymousAllowed", in.AnonymousAllowed)
 
-		return "/maps", q, nil
+		return queryRequest(q, "maps")
 	})
 
-	addGetTool(server, api, &mcp.Tool{
+	addAPITool(server, api, &mcp.Tool{
+		Name:        toolCreateMap,
+		Description: "Creates a new, empty map owned by the user, and returns it. Versions are uploaded outside MCP.",
+		Annotations: additive,
+	}, []requirement{needCreateMaps}, func(in createMapArgs) (apiRequest, error) {
+		return jsonRequest(http.MethodPost, mapBody{
+			Name:             in.Name,
+			Description:      in.Description,
+			VisibleToAll:     in.VisibleToAll,
+			AnonymousAllowed: in.AnonymousAllowed,
+		}, "maps")
+	})
+
+	addAPITool(server, api, &mcp.Tool{
 		Name:        toolGetMap,
 		Description: "Gets one map.",
-	}, func(in mapArgs) (string, url.Values, error) {
-		p, err := apiPath("maps", in.MapID)
-		return p, nil, err
+		Annotations: readOnly,
+	}, []requirement{needMapsRead}, func(in mapArgs) (apiRequest, error) {
+		return request(http.MethodGet, mapSegments(in.MapID)...)
 	})
 
-	addGetTool(server, api, &mcp.Tool{
+	addAPITool(server, api, &mcp.Tool{
+		Name: toolUpdateMap,
+		Description: "Replaces a map's name, description, current version and visibility flags, and returns the map. " +
+			"Every field is replaced, so pass the current values (see get_map) of those to keep. Synced maps can't be changed.",
+		Annotations: destructive,
+	}, []requirement{needMapsWrite}, func(in updateMapArgs) (apiRequest, error) {
+		return jsonRequest(http.MethodPut, mapBody{
+			Name:             in.Name,
+			Description:      in.Description,
+			CurrentVersion:   in.CurrentVersion,
+			VisibleToAll:     in.VisibleToAll,
+			AnonymousAllowed: in.AnonymousAllowed,
+		}, mapSegments(in.MapID)...)
+	})
+
+	addAPITool(server, api, &mcp.Tool{
+		Name:        toolDeleteMap,
+		Description: "Deletes a map with all its versions, layers and geo objects. Synced maps can't be deleted.",
+		Annotations: destructive,
+	}, []requirement{needMapsDelete}, func(in mapArgs) (apiRequest, error) {
+		return request(http.MethodDelete, mapSegments(in.MapID)...)
+	})
+
+	addAPITool(server, api, &mcp.Tool{
+		Name: toolCopyMap,
+		Description: "Copies a map, with every version the user can see, into a new map owned by the user, and returns the copy. " +
+			"Its permission grants come along only if the user may manage the original's.",
+		Annotations: additive,
+	}, []requirement{needCreateMaps, needMapsRead}, func(in copyMapArgs) (apiRequest, error) {
+		return jsonRequest(http.MethodPost, struct {
+			Name string `json:"name,omitempty"`
+		}{in.Name}, mapSegments(in.MapID, "copy")...)
+	})
+
+	addAPITool(server, api, &mcp.Tool{
+		Name:        toolGetMapOwner,
+		Description: "Gets a map's owner.",
+		Annotations: readOnly,
+	}, []requirement{needMapsRead}, func(in mapArgs) (apiRequest, error) {
+		return request(http.MethodGet, mapSegments(in.MapID, "owner")...)
+	})
+
+	addAPITool(server, api, &mcp.Tool{
+		Name:        toolSetMapOwner,
+		Description: "Transfers a map to another user. Only an admin or the map's current owner may do this.",
+		Annotations: destructive,
+	}, []requirement{needMapsWrite}, func(in setMapOwnerArgs) (apiRequest, error) {
+		return jsonRequest(http.MethodPut, struct {
+			Owner string `json:"owner"`
+		}{in.Owner}, mapSegments(in.MapID, "owner")...)
+	})
+}
+
+// addMapVersionTools registers the tools about a map's uploaded versions.
+func addMapVersionTools(server *mcp.Server, api *apiClient) {
+	addAPITool(server, api, &mcp.Tool{
 		Name:        toolListMapVersions,
 		Description: "Lists a map's uploaded versions, most recent first. Users without access to every version only see the current one.",
-	}, func(in mapArgs) (string, url.Values, error) {
-		p, err := apiPath("maps", in.MapID, "versions")
-		return p, nil, err
+		Annotations: readOnly,
+	}, []requirement{needMapsRead}, func(in mapArgs) (apiRequest, error) {
+		return request(http.MethodGet, mapSegments(in.MapID, "versions")...)
 	})
 
-	addGetTool(server, api, &mcp.Tool{
-		Name:        toolListMapAliases,
-		Description: "Lists a map's version aliases: names such as \"stable\" that point at a version number.",
-	}, func(in mapArgs) (string, url.Values, error) {
-		p, err := apiPath("maps", in.MapID, "aliases")
-		return p, nil, err
-	})
-
-	addVersionTools(server, api)
-}
-
-// addVersionTools registers the tools about one map version's contents.
-// Split out of addTools to keep its length in check.
-func addVersionTools(server *mcp.Server, api *apiClient) {
-	addGetTool(server, api, &mcp.Tool{
+	addAPITool(server, api, &mcp.Tool{
 		Name:        toolGetMapVersionBounds,
 		Description: "Gets the geographic extent (west/south/east/north, center and zoom range) of a map version's tiles.",
-	}, func(in versionArgs) (string, url.Values, error) {
-		p, err := apiPath("maps", in.MapID, "version", versionOrCurrent(in.Version), "bounds")
-		return p, nil, err
+		Annotations: readOnly,
+	}, []requirement{needMapsRead}, func(in versionArgs) (apiRequest, error) {
+		return request(http.MethodGet, versionSegments(in.MapID, in.Version, "bounds")...)
 	})
 
-	addGetTool(server, api, &mcp.Tool{
-		Name:        toolListLayers,
-		Description: "Lists a map version's GeoJSON layers (name and color, without their data).",
-	}, func(in versionArgs) (string, url.Values, error) {
-		p, err := apiPath("maps", in.MapID, "version", versionOrCurrent(in.Version), "layers")
-		return p, nil, err
-	})
-
-	addGetTool(server, api, &mcp.Tool{
-		Name:        toolGetLayer,
-		Description: "Gets a GeoJSON layer's document. Large layers are refused; there is no way to fetch part of one.",
-	}, func(in layerArgs) (string, url.Values, error) {
-		p, err := apiPath("maps", in.MapID, "version", versionOrCurrent(in.Version), "layers", in.Name)
-		return p, nil, err
-	})
-
-	addGetTool(server, api, &mcp.Tool{
-		Name:        toolListGeoObjects,
-		Description: "Lists a map version's geo objects (named points with an optional address and groups). All filters are optional and combine with AND.",
-	}, func(in listGeoObjectsArgs) (string, url.Values, error) {
-		p, err := apiPath("maps", in.MapID, "version", versionOrCurrent(in.Version), "geo-objects")
-		return p, geoObjectQuery(in), err
-	})
-
-	addGetTool(server, api, &mcp.Tool{
-		Name:        toolGetGeoObject,
-		Description: "Gets one geo object.",
-	}, func(in geoObjectArgs) (string, url.Values, error) {
-		p, err := apiPath("maps", in.MapID, "version", versionOrCurrent(in.Version), "geo-objects", in.ObjectID)
-		return p, nil, err
-	})
-
-	addGetTool(server, api, &mcp.Tool{
-		Name:        toolListGeoObjectGroups,
-		Description: "Lists the named groups (with their colors) a map version's geo objects can belong to.",
-	}, func(in versionArgs) (string, url.Values, error) {
-		p, err := apiPath("maps", in.MapID, "version", versionOrCurrent(in.Version), "geo-object-groups")
-		return p, nil, err
+	addAPITool(server, api, &mcp.Tool{
+		Name: toolDeleteMapVersion,
+		Description: "Deletes one version of a map, with its tiles, layers, geo objects and aliases. Admins only. " +
+			"The map's current version and versions of synced maps can't be deleted.",
+		Annotations: destructive,
+	}, []requirement{needMapsDelete}, func(in deleteMapVersionArgs) (apiRequest, error) {
+		return request(http.MethodDelete, mapSegments(in.MapID, "version", in.Version)...)
 	})
 }
 
-// addGetTool registers tool on server as a read-only tool that serves the
-// REST GET request route builds from its arguments. An error from route
-// (such as an empty id) becomes an error result the agent can correct.
-func addGetTool[In any](server *mcp.Server, api *apiClient, tool *mcp.Tool, route func(In) (path string, query url.Values, err error)) {
-	tool.Annotations = readOnly
+// addMapAliasTools registers the tools about a map's version aliases.
+func addMapAliasTools(server *mcp.Server, api *apiClient) {
+	addAPITool(server, api, &mcp.Tool{
+		Name:        toolListMapAliases,
+		Description: "Lists a map's version aliases: names such as \"stable\" that point at a version number.",
+		Annotations: readOnly,
+	}, []requirement{needMapsRead}, func(in mapArgs) (apiRequest, error) {
+		return request(http.MethodGet, mapSegments(in.MapID, segAliases)...)
+	})
 
+	addAPITool(server, api, &mcp.Tool{
+		Name:        toolGetMapAlias,
+		Description: "Gets the version number one of a map's aliases points at.",
+		Annotations: readOnly,
+	}, []requirement{needMapsRead}, func(in aliasArgs) (apiRequest, error) {
+		return request(http.MethodGet, mapSegments(in.MapID, segAliases, in.Alias)...)
+	})
+
+	addAPITool(server, api, &mcp.Tool{
+		Name:        toolSetMapAlias,
+		Description: "Creates or moves a map's version alias, pointing it at a version number. Synced maps can't be changed.",
+		Annotations: destructive,
+	}, []requirement{needMapsWrite}, func(in setMapAliasArgs) (apiRequest, error) {
+		return jsonRequest(http.MethodPut, struct {
+			Version string `json:"version"`
+		}{in.Version}, mapSegments(in.MapID, segAliases, in.Alias)...)
+	})
+
+	addAPITool(server, api, &mcp.Tool{
+		Name:        toolDeleteMapAlias,
+		Description: "Deletes a map's version alias; the version itself stays. Synced maps can't be changed.",
+		Annotations: destructive,
+	}, []requirement{needMapsDelete}, func(in aliasArgs) (apiRequest, error) {
+		return request(http.MethodDelete, mapSegments(in.MapID, segAliases, in.Alias)...)
+	})
+}
+
+// addLayerTools registers the tools about a map version's GeoJSON layers.
+func addLayerTools(server *mcp.Server, api *apiClient) {
+	addAPITool(server, api, &mcp.Tool{
+		Name:        toolListLayers,
+		Description: "Lists a map version's GeoJSON layers (name and color, without their data).",
+		Annotations: readOnly,
+	}, []requirement{needLayersRead}, func(in versionArgs) (apiRequest, error) {
+		return request(http.MethodGet, versionSegments(in.MapID, in.Version, segLayers)...)
+	})
+
+	addAPITool(server, api, &mcp.Tool{
+		Name:        toolGetLayer,
+		Description: "Gets a GeoJSON layer's document. Large layers are refused; there is no way to fetch part of one.",
+		Annotations: readOnly,
+	}, []requirement{needLayersRead}, func(in namedArgs) (apiRequest, error) {
+		return request(http.MethodGet, versionSegments(in.MapID, in.Version, segLayers, in.Name)...)
+	})
+
+	addAPITool(server, api, &mcp.Tool{
+		Name:        toolPutLayer,
+		Description: "Creates or replaces a GeoJSON layer of a map version, and returns its name and color. Synced maps can't be changed.",
+		Annotations: destructive,
+	}, []requirement{needLayersWrite}, func(in putLayerArgs) (apiRequest, error) {
+		req, err := jsonRequest(http.MethodPut, in.GeoJSON, versionSegments(in.MapID, in.Version, segLayers, in.Name)...)
+		req.contentType = contentTypeGeoJSON
+		req.query = url.Values{}
+		setString(req.query, segColor, in.Color)
+
+		return req, err
+	})
+
+	addAPITool(server, api, &mcp.Tool{
+		Name:        toolSetLayerColor,
+		Description: "Sets or removes the color a layer is drawn in, without touching its document. Synced maps can't be changed.",
+		Annotations: destructive,
+	}, []requirement{needLayersWrite}, func(in colorArgs) (apiRequest, error) {
+		return colorRequest(in, segLayers)
+	})
+
+	addAPITool(server, api, &mcp.Tool{
+		Name:        toolDeleteLayer,
+		Description: "Deletes a GeoJSON layer of a map version. Synced maps can't be changed.",
+		Annotations: destructive,
+	}, []requirement{needLayersDelete}, func(in namedArgs) (apiRequest, error) {
+		return request(http.MethodDelete, versionSegments(in.MapID, in.Version, segLayers, in.Name)...)
+	})
+}
+
+// addGeoObjectTools registers the tools about a map version's geo objects.
+func addGeoObjectTools(server *mcp.Server, api *apiClient) {
+	addAPITool(server, api, &mcp.Tool{
+		Name:        toolListGeoObjects,
+		Description: "Lists a map version's geo objects (named points with an optional address and groups). All filters are optional and combine with AND.",
+		Annotations: readOnly,
+	}, []requirement{needGeoObjectsRead}, func(in listGeoObjectsArgs) (apiRequest, error) {
+		req, err := request(http.MethodGet, versionSegments(in.MapID, in.Version, segGeoObjects)...)
+		req.query = geoObjectQuery(in)
+
+		return req, err
+	})
+
+	addAPITool(server, api, &mcp.Tool{
+		Name:        toolCreateGeoObject,
+		Description: "Creates a geo object in a map version, and returns it. Synced maps can't be changed.",
+		Annotations: additive,
+	}, []requirement{needGeoObjectsWrite}, func(in createGeoObjectArgs) (apiRequest, error) {
+		return jsonRequest(http.MethodPost, geoObjectBody{
+			Name:         in.Name,
+			ExternalID:   in.ExternalID,
+			Latitude:     in.Latitude,
+			Longitude:    in.Longitude,
+			Street:       in.Street,
+			HouseNumber:  in.HouseNumber,
+			Postcode:     in.Postcode,
+			City:         in.City,
+			CityDistrict: in.CityDistrict,
+			Groups:       in.Groups,
+		}, versionSegments(in.MapID, in.Version, segGeoObjects)...)
+	})
+
+	addAPITool(server, api, &mcp.Tool{
+		Name:        toolGetGeoObject,
+		Description: "Gets one geo object.",
+		Annotations: readOnly,
+	}, []requirement{needGeoObjectsRead}, func(in geoObjectArgs) (apiRequest, error) {
+		return request(http.MethodGet, versionSegments(in.MapID, in.Version, segGeoObjects, in.ObjectID)...)
+	})
+
+	addAPITool(server, api, &mcp.Tool{
+		Name: toolUpdateGeoObject,
+		Description: "Replaces all fields of a geo object, and returns it. Every field is replaced, so pass the current values " +
+			"(see get_geo_object) of those to keep. Synced maps can't be changed.",
+		Annotations: destructive,
+	}, []requirement{needGeoObjectsWrite}, func(in updateGeoObjectArgs) (apiRequest, error) {
+		return jsonRequest(http.MethodPut, geoObjectBody{
+			Name:         in.Name,
+			ExternalID:   in.ExternalID,
+			Latitude:     in.Latitude,
+			Longitude:    in.Longitude,
+			Street:       in.Street,
+			HouseNumber:  in.HouseNumber,
+			Postcode:     in.Postcode,
+			City:         in.City,
+			CityDistrict: in.CityDistrict,
+			Groups:       in.Groups,
+		}, versionSegments(in.MapID, in.Version, segGeoObjects, in.ObjectID)...)
+	})
+
+	addAPITool(server, api, &mcp.Tool{
+		Name:        toolDeleteGeoObject,
+		Description: "Deletes a geo object. Synced maps can't be changed.",
+		Annotations: destructive,
+	}, []requirement{needGeoObjectsDelete}, func(in geoObjectArgs) (apiRequest, error) {
+		return request(http.MethodDelete, versionSegments(in.MapID, in.Version, segGeoObjects, in.ObjectID)...)
+	})
+}
+
+// addGeoObjectGroupTools registers the tools about the named groups a map
+// version's geo objects can belong to. They count as part of the geo
+// objects area.
+func addGeoObjectGroupTools(server *mcp.Server, api *apiClient) {
+	addAPITool(server, api, &mcp.Tool{
+		Name:        toolListGeoObjectGroups,
+		Description: "Lists the named groups (with their colors) a map version's geo objects can belong to.",
+		Annotations: readOnly,
+	}, []requirement{needGeoObjectsRead}, func(in versionArgs) (apiRequest, error) {
+		return request(http.MethodGet, versionSegments(in.MapID, in.Version, segGeoObjectGroups)...)
+	})
+
+	addAPITool(server, api, &mcp.Tool{
+		Name:        toolPutGeoObjectGroup,
+		Description: "Creates a geo object group in a map version, or sets an existing group's color, and returns the group. Synced maps can't be changed.",
+		Annotations: destructive,
+	}, []requirement{needGeoObjectsWrite}, func(in putGeoObjectGroupArgs) (apiRequest, error) {
+		req, err := request(http.MethodPut, versionSegments(in.MapID, in.Version, segGeoObjectGroups, in.Name)...)
+		req.query = url.Values{}
+		setString(req.query, segColor, in.Color)
+
+		return req, err
+	})
+
+	addAPITool(server, api, &mcp.Tool{
+		Name:        toolSetGeoObjectGroupColor,
+		Description: "Sets or removes the color a geo object group is drawn in. Synced maps can't be changed.",
+		Annotations: destructive,
+	}, []requirement{needGeoObjectsWrite}, func(in colorArgs) (apiRequest, error) {
+		return colorRequest(in, segGeoObjectGroups)
+	})
+
+	addAPITool(server, api, &mcp.Tool{
+		Name:        toolDeleteGeoObjectGroup,
+		Description: "Deletes a geo object group; its geo objects stay, without the group. Synced maps can't be changed.",
+		Annotations: destructive,
+	}, []requirement{needGeoObjectsDelete}, func(in namedArgs) (apiRequest, error) {
+		return request(http.MethodDelete, versionSegments(in.MapID, in.Version, segGeoObjectGroups, in.Name)...)
+	})
+}
+
+// addAPITool registers tool on server. A call first checks that the calling
+// MCP token holds every grant in needs, then serves the REST request route
+// builds from its arguments. A missing grant or an error from route (such
+// as an empty id) becomes an error result the agent can act on.
+func addAPITool[In any](server *mcp.Server, api *apiClient, tool *mcp.Tool, needs []requirement, route func(In) (apiRequest, error)) {
 	mcp.AddTool(server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
-		path, query, err := route(in)
+		if err := checkGrants(ctx, needs); err != nil {
+			return nil, nil, err
+		}
+
+		req, err := route(in)
 		if err != nil {
 			return nil, nil, err
 		}
 
-		result, err := api.get(ctx, path, query)
+		result, err := api.do(ctx, req)
 
 		return result, nil, err
 	})
+}
+
+// request returns a bodiless request for method at the path made of
+// segments (see apiPath).
+func request(method string, segments ...string) (apiRequest, error) {
+	path, err := apiPath(segments...)
+	if err != nil {
+		return apiRequest{}, err
+	}
+
+	return apiRequest{method: method, path: path}, nil
+}
+
+// queryRequest returns a GET request with query at the path made of
+// segments.
+func queryRequest(query url.Values, segments ...string) (apiRequest, error) {
+	req, err := request(http.MethodGet, segments...)
+	req.query = query
+
+	return req, err
+}
+
+// jsonRequest returns a request for method at the path made of segments,
+// with body encoded as JSON.
+func jsonRequest(method string, body any, segments ...string) (apiRequest, error) {
+	req, err := request(method, segments...)
+	if err != nil {
+		return apiRequest{}, err
+	}
+
+	req.body, err = json.Marshal(body)
+	if err != nil {
+		return apiRequest{}, fmt.Errorf("encode request body: %w", err)
+	}
+
+	req.contentType = contentTypeJSON
+
+	return req, nil
+}
+
+// colorRequest returns the PUT .../{resource}/{name}/color request that sets
+// (or, with no color, removes) the color of a layer or geo object group.
+func colorRequest(in colorArgs, resource string) (apiRequest, error) {
+	return jsonRequest(http.MethodPut, struct {
+		Color *string `json:"color"`
+	}{in.Color}, versionSegments(in.MapID, in.Version, resource, in.Name, segColor)...)
+}
+
+// mapSegments returns the path segments of mapID's sub-resource rest.
+func mapSegments(mapID string, rest ...string) []string {
+	return append([]string{"maps", mapID}, rest...)
+}
+
+// versionSegments returns the path segments of the sub-resource rest of
+// mapID's version, which defaults to the current one.
+func versionSegments(mapID, version string, rest ...string) []string {
+	return append([]string{"maps", mapID, "version", versionOrCurrent(version)}, rest...)
 }
 
 // versionOrCurrent defaults an omitted version argument to the current one.

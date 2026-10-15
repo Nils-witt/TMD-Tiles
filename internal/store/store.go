@@ -152,29 +152,8 @@ func (s *Store) Close() {
 func (s *Store) Migrate(ctx context.Context) error {
 	db := s.db.WithContext(ctx)
 
-	if err := db.AutoMigrate(
-		&UserRecord{},
-		&MapRecord{},
-		&mapVersionModel{},
-		&GeoObjectRecord{},
-		&mapLayerModel{},
-		&geoObjectGroupModel{},
-		&geoObjectGroupMemberModel{},
-		&mapPermissionModel{},
-		&loginSessionModel{},
-		&refreshTokenModel{},
-		&mapVersionAliasModel{},
-		&APIKeyRecord{},
-		&MCPTokenRecord{},
-		&SyncRemote{},
-		&syncRemoteMapModel{},
-		&apiKeyScopeModel{},
-		&AuditLogEntry{},
-		&GroupRecord{},
-		&groupMemberModel{},
-		&groupMapPermissionModel{},
-	); err != nil {
-		return fmt.Errorf("automigrate: %w", err)
+	if err := autoMigrate(db); err != nil {
+		return err
 	}
 
 	if err := addConstraintsIfMissing(db, foreignKeys); err != nil {
@@ -216,6 +195,43 @@ func (s *Store) Migrate(ctx context.Context) error {
 	return nil
 }
 
+// autoMigrate creates every table and adds every column the models declare,
+// first revoking the MCP tokens that predate grants, which it has to do
+// while their grant columns don't exist yet (see revokeUngrantedMCPTokens).
+func autoMigrate(db *gorm.DB) error {
+	if err := revokeUngrantedMCPTokens(db); err != nil {
+		return err
+	}
+
+	if err := db.AutoMigrate(
+		&UserRecord{},
+		&MapRecord{},
+		&mapVersionModel{},
+		&GeoObjectRecord{},
+		&mapLayerModel{},
+		&geoObjectGroupModel{},
+		&geoObjectGroupMemberModel{},
+		&mapPermissionModel{},
+		&loginSessionModel{},
+		&refreshTokenModel{},
+		&mapVersionAliasModel{},
+		&APIKeyRecord{},
+		&MCPTokenRecord{},
+		&mcpTokenMapModel{},
+		&SyncRemote{},
+		&syncRemoteMapModel{},
+		&apiKeyScopeModel{},
+		&AuditLogEntry{},
+		&GroupRecord{},
+		&groupMemberModel{},
+		&groupMapPermissionModel{},
+	); err != nil {
+		return fmt.Errorf("automigrate: %w", err)
+	}
+
+	return nil
+}
+
 // namedConstraint is one foreign key to add if it doesn't already exist.
 type namedConstraint struct {
 	name string
@@ -250,6 +266,8 @@ var foreignKeys = []namedConstraint{
 	{"fk_map_version_aliases_map_version", `ALTER TABLE map_version_aliases ADD CONSTRAINT fk_map_version_aliases_map_version FOREIGN KEY (map_uuid, version) REFERENCES map_versions(map_uuid, version) ON DELETE CASCADE`},
 	{"fk_api_keys_user", `ALTER TABLE api_keys ADD CONSTRAINT fk_api_keys_user FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE`},
 	{"fk_mcp_tokens_user", `ALTER TABLE mcp_tokens ADD CONSTRAINT fk_mcp_tokens_user FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE`},
+	{"fk_mcp_token_maps_token", `ALTER TABLE mcp_token_maps ADD CONSTRAINT fk_mcp_token_maps_token FOREIGN KEY (token_id) REFERENCES mcp_tokens(id) ON DELETE CASCADE`},
+	{"fk_mcp_token_maps_map", `ALTER TABLE mcp_token_maps ADD CONSTRAINT fk_mcp_token_maps_map FOREIGN KEY (map_uuid) REFERENCES maps(uuid) ON DELETE CASCADE`},
 	{"fk_sync_remote_maps_remote", `ALTER TABLE sync_remote_maps ADD CONSTRAINT fk_sync_remote_maps_remote FOREIGN KEY (remote_id) REFERENCES sync_remotes(id) ON DELETE CASCADE`},
 	{"fk_api_key_scopes_key", `ALTER TABLE api_key_scopes ADD CONSTRAINT fk_api_key_scopes_key FOREIGN KEY (api_key_id) REFERENCES api_keys(id) ON DELETE CASCADE`},
 	{"fk_api_key_scopes_map", `ALTER TABLE api_key_scopes ADD CONSTRAINT fk_api_key_scopes_map FOREIGN KEY (map_uuid) REFERENCES maps(uuid) ON DELETE CASCADE`},

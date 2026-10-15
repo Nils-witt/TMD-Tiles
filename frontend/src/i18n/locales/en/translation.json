@@ -135,7 +135,7 @@
   },
   "mcpTokens": {
     "title": "MCP tokens",
-    "intro": "Long-lived tokens that let AI agents read your maps through the MCP endpoint (/mcp). They act as you, with your current permissions, but only work for MCP and can't change anything.",
+    "intro": "Long-lived tokens that let AI agents work with your maps through the MCP endpoint (/mcp). A token acts as you, but only within the access you grant it when you create it: by default it can't read or change anything. Its access can't be changed later.",
     "newToken": "New token",
     "newTitle": "New MCP token",
     "namePlaceholder": "e.g. Claude on my laptop",
@@ -155,7 +155,31 @@
     "tokenLabel": "Token",
     "usage": "Send it as “Authorization: Bearer <token>” to {{endpoint}}. For Claude Code:",
     "commandLabel": "Command",
-    "savedConfirm": "I have saved this token"
+    "savedConfirm": "I have saved this token",
+    "grantsLabel": "Access",
+    "grantsHelp": "Nothing is allowed unless you tick it. Write and delete include read. Access can't be changed later; create a new token instead.",
+    "areas": {
+      "maps": "Maps, versions & aliases",
+      "layers": "Layers",
+      "geoObjects": "Geo objects & groups"
+    },
+    "access": {
+      "read": "Read",
+      "write": "Write",
+      "delete": "Delete"
+    },
+    "accessAria": "{{access}} {{area}}",
+    "createMaps": "Create and copy maps",
+    "mapsLabel": "Maps",
+    "selectedMaps": "Only these maps",
+    "allMaps": "All maps I can see",
+    "selectMaps": "Maps",
+    "selectedMapsHelp": "Maps the token creates or copies are added automatically.",
+    "noAccess": "No access",
+    "areaChip": "{{area}}: {{access}}",
+    "allMapsChip": "All maps",
+    "mapCount_one": "{{count}} map",
+    "mapCount_other": "{{count}} maps"
   },
   "audit": {
     "loadMore": "Load more",

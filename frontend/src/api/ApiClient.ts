@@ -34,6 +34,7 @@ import type {
   MapSummary,
   MapVersion,
   McpToken,
+  McpTokenGrants,
   RemoteMap,
   SyncLogEntry,
   SyncRemote,
@@ -612,7 +613,11 @@ export class ApiClient {
   }
 
   /** `expiresAt` null: valid until revoked. */
-  createMcpToken(input: { name: string; expiresAt: string | null }): Promise<CreatedMcpToken> {
+  createMcpToken(input: {
+    name: string;
+    expiresAt: string | null;
+    grants: McpTokenGrants;
+  }): Promise<CreatedMcpToken> {
     return this.sendJsonForJson('/mcp-tokens', 'POST', input);
   }
 

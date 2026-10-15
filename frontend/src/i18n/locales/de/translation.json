@@ -135,7 +135,7 @@
   },
   "mcpTokens": {
     "title": "MCP-Tokens",
-    "intro": "Langlebige Tokens, mit denen KI-Agenten Ihre Karten über den MCP-Endpunkt (/mcp) lesen können. Sie handeln als Sie, mit Ihren aktuellen Berechtigungen, funktionieren aber nur für MCP und können nichts ändern.",
+    "intro": "Langlebige Tokens, mit denen KI-Agenten über den MCP-Endpunkt (/mcp) mit Ihren Karten arbeiten können. Ein Token handelt als Sie, aber nur mit dem Zugriff, den Sie ihm beim Erstellen gewähren: Standardmäßig kann es nichts lesen oder ändern. Der Zugriff lässt sich nachträglich nicht ändern.",
     "newToken": "Neues Token",
     "newTitle": "Neues MCP-Token",
     "namePlaceholder": "z. B. Claude auf meinem Laptop",
@@ -155,7 +155,31 @@
     "tokenLabel": "Token",
     "usage": "Senden Sie es als „Authorization: Bearer <token>“ an {{endpoint}}. Für Claude Code:",
     "commandLabel": "Befehl",
-    "savedConfirm": "Ich habe dieses Token gespeichert"
+    "savedConfirm": "Ich habe dieses Token gespeichert",
+    "grantsLabel": "Zugriff",
+    "grantsHelp": "Nur Angekreuztes ist erlaubt. Schreiben und Löschen schließen Lesen ein. Der Zugriff lässt sich nachträglich nicht ändern; erstellen Sie stattdessen ein neues Token.",
+    "areas": {
+      "maps": "Karten, Versionen & Aliase",
+      "layers": "Ebenen",
+      "geoObjects": "Geo-Objekte & Gruppen"
+    },
+    "access": {
+      "read": "Lesen",
+      "write": "Schreiben",
+      "delete": "Löschen"
+    },
+    "accessAria": "{{area}}: {{access}}",
+    "createMaps": "Karten erstellen und kopieren",
+    "mapsLabel": "Karten",
+    "selectedMaps": "Nur diese Karten",
+    "allMaps": "Alle Karten, die ich sehen kann",
+    "selectMaps": "Karten",
+    "selectedMapsHelp": "Karten, die das Token erstellt oder kopiert, werden automatisch hinzugefügt.",
+    "noAccess": "Kein Zugriff",
+    "areaChip": "{{area}}: {{access}}",
+    "allMapsChip": "Alle Karten",
+    "mapCount_one": "{{count}} Karte",
+    "mapCount_other": "{{count}} Karten"
   },
   "audit": {
     "loadMore": "Mehr laden",

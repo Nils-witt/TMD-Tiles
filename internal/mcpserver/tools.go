@@ -60,11 +60,26 @@ type listGeoObjectsArgs struct {
 	MaxLon       *float64 `json:"maxLon,omitempty"       jsonschema:"bounding box east edge"`
 }
 
+// Tool names, as agents call them. They are part of the MCP contract, so the
+// tests refer to the same constants rather than repeating the strings.
+const (
+	toolListMaps            = "list_maps"
+	toolGetMap              = "get_map"
+	toolListMapVersions     = "list_map_versions"
+	toolListMapAliases      = "list_map_aliases"
+	toolGetMapVersionBounds = "get_map_version_bounds"
+	toolListLayers          = "list_layers"
+	toolGetLayer            = "get_layer"
+	toolListGeoObjects      = "list_geo_objects"
+	toolGetGeoObject        = "get_geo_object"
+	toolListGeoObjectGroups = "list_geo_object_groups"
+)
+
 // addTools registers every tool on server. Each one only maps its arguments
 // to a REST path and query (see apiClient.get).
 func addTools(server *mcp.Server, api *apiClient) {
 	addGetTool(server, api, &mcp.Tool{
-		Name:        "list_maps",
+		Name:        toolListMaps,
 		Description: "Lists the maps the user can see, with their uuid, name, description and current version.",
 	}, func(in listMapsArgs) (string, url.Values, error) {
 		q := url.Values{}
@@ -77,7 +92,7 @@ func addTools(server *mcp.Server, api *apiClient) {
 	})
 
 	addGetTool(server, api, &mcp.Tool{
-		Name:        "get_map",
+		Name:        toolGetMap,
 		Description: "Gets one map.",
 	}, func(in mapArgs) (string, url.Values, error) {
 		p, err := apiPath("maps", in.MapID)
@@ -85,7 +100,7 @@ func addTools(server *mcp.Server, api *apiClient) {
 	})
 
 	addGetTool(server, api, &mcp.Tool{
-		Name:        "list_map_versions",
+		Name:        toolListMapVersions,
 		Description: "Lists a map's uploaded versions, most recent first. Users without access to every version only see the current one.",
 	}, func(in mapArgs) (string, url.Values, error) {
 		p, err := apiPath("maps", in.MapID, "versions")
@@ -93,7 +108,7 @@ func addTools(server *mcp.Server, api *apiClient) {
 	})
 
 	addGetTool(server, api, &mcp.Tool{
-		Name:        "list_map_aliases",
+		Name:        toolListMapAliases,
 		Description: "Lists a map's version aliases: names such as \"stable\" that point at a version number.",
 	}, func(in mapArgs) (string, url.Values, error) {
 		p, err := apiPath("maps", in.MapID, "aliases")
@@ -107,7 +122,7 @@ func addTools(server *mcp.Server, api *apiClient) {
 // Split out of addTools to keep its length in check.
 func addVersionTools(server *mcp.Server, api *apiClient) {
 	addGetTool(server, api, &mcp.Tool{
-		Name:        "get_map_version_bounds",
+		Name:        toolGetMapVersionBounds,
 		Description: "Gets the geographic extent (west/south/east/north, center and zoom range) of a map version's tiles.",
 	}, func(in versionArgs) (string, url.Values, error) {
 		p, err := apiPath("maps", in.MapID, "version", versionOrCurrent(in.Version), "bounds")
@@ -115,7 +130,7 @@ func addVersionTools(server *mcp.Server, api *apiClient) {
 	})
 
 	addGetTool(server, api, &mcp.Tool{
-		Name:        "list_layers",
+		Name:        toolListLayers,
 		Description: "Lists a map version's GeoJSON layers (name and color, without their data).",
 	}, func(in versionArgs) (string, url.Values, error) {
 		p, err := apiPath("maps", in.MapID, "version", versionOrCurrent(in.Version), "layers")
@@ -123,7 +138,7 @@ func addVersionTools(server *mcp.Server, api *apiClient) {
 	})
 
 	addGetTool(server, api, &mcp.Tool{
-		Name:        "get_layer",
+		Name:        toolGetLayer,
 		Description: "Gets a GeoJSON layer's document. Large layers are refused; there is no way to fetch part of one.",
 	}, func(in layerArgs) (string, url.Values, error) {
 		p, err := apiPath("maps", in.MapID, "version", versionOrCurrent(in.Version), "layers", in.Name)
@@ -131,7 +146,7 @@ func addVersionTools(server *mcp.Server, api *apiClient) {
 	})
 
 	addGetTool(server, api, &mcp.Tool{
-		Name:        "list_geo_objects",
+		Name:        toolListGeoObjects,
 		Description: "Lists a map version's geo objects (named points with an optional address and groups). All filters are optional and combine with AND.",
 	}, func(in listGeoObjectsArgs) (string, url.Values, error) {
 		p, err := apiPath("maps", in.MapID, "version", versionOrCurrent(in.Version), "geo-objects")
@@ -139,7 +154,7 @@ func addVersionTools(server *mcp.Server, api *apiClient) {
 	})
 
 	addGetTool(server, api, &mcp.Tool{
-		Name:        "get_geo_object",
+		Name:        toolGetGeoObject,
 		Description: "Gets one geo object.",
 	}, func(in geoObjectArgs) (string, url.Values, error) {
 		p, err := apiPath("maps", in.MapID, "version", versionOrCurrent(in.Version), "geo-objects", in.ObjectID)
@@ -147,7 +162,7 @@ func addVersionTools(server *mcp.Server, api *apiClient) {
 	})
 
 	addGetTool(server, api, &mcp.Tool{
-		Name:        "list_geo_object_groups",
+		Name:        toolListGeoObjectGroups,
 		Description: "Lists the named groups (with their colors) a map version's geo objects can belong to.",
 	}, func(in versionArgs) (string, url.Values, error) {
 		p, err := apiPath("maps", in.MapID, "version", versionOrCurrent(in.Version), "geo-object-groups")

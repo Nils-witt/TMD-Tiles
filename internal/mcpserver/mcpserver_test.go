@@ -129,31 +129,31 @@ func TestToolErrors(t *testing.T) {
 	}{
 		{
 			name: "handler error status and message reach the agent",
-			tool: "get_map",
+			tool: toolGetMap,
 			args: map[string]any{argMapID: "m1"},
 			want: "map not found (HTTP 404)",
 		},
 		{
 			name: "dot-dot segment is refused",
-			tool: "get_map",
+			tool: toolGetMap,
 			args: map[string]any{argMapID: ".."},
 			want: errEmptySegment.Error(),
 		},
 		{
 			name: "empty segment is refused",
-			tool: "get_layer",
+			tool: toolGetLayer,
 			args: map[string]any{argMapID: "m1", argName: ""},
 			want: errEmptySegment.Error(),
 		},
 		{
 			name: "oversized result is refused",
-			tool: "get_layer",
+			tool: toolGetLayer,
 			args: map[string]any{argMapID: "m1", argName: "big"},
 			want: fmt.Sprintf("result exceeds %d bytes; narrow the query (e.g. with filters or a bounding box)", maxResultBytes),
 		},
 		{
 			name: "handler panic is recovered",
-			tool: "list_layers",
+			tool: toolListLayers,
 			args: map[string]any{argMapID: "m1"},
 			want: "internal error",
 		},

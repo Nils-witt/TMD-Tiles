@@ -28,6 +28,8 @@ export const queryKeys = {
 
   groups: ['groups', 'list'] as const,
 
+  mcpTokens: ['mcp-tokens'] as const,
+
   syncRemotes: ['sync', 'remotes'] as const,
   syncRemoteMaps: (remoteId: string) => ['sync', 'remotes', remoteId, 'maps'] as const,
   syncLog: (remoteId: string) => ['sync', 'remotes', remoteId, 'log'] as const,

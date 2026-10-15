@@ -159,6 +159,23 @@ export interface ApiKey {
   scoped: boolean;
 }
 
+/** A long-lived token for the read-only MCP endpoint (/mcp). The token
+ * itself is only ever returned once, on creation (see CreatedMcpToken). */
+export interface McpToken {
+  id: string;
+  name: string;
+  /** Prefix and last characters, to tell tokens apart. */
+  hint: string;
+  createdAt: string;
+  /** Absent: valid until revoked. */
+  expiresAt?: string;
+  lastUsedAt?: string;
+}
+
+export interface CreatedMcpToken extends McpToken {
+  token: string;
+}
+
 export interface GeneratedKeyPair {
   publicKeyPem: string;
   privateKeyPem: string;

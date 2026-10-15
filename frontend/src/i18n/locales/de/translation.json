@@ -33,7 +33,8 @@
     "account": "Konto",
     "logout": "Abmelden",
     "openNavMenu": "Navigationsmenü öffnen",
-    "brandFallback": "TileServe"
+    "brandFallback": "TileServe",
+    "mcpTokens": "MCP-Tokens"
   },
   "notFound": {
     "message": "Seite nicht gefunden."
@@ -131,6 +132,30 @@
     "deleteGroupsMessage_other": "{{count}} ausgewählte Gruppen löschen?",
     "failedToDeleteCount_one": "Löschen von {{count}} Gruppe fehlgeschlagen",
     "failedToDeleteCount_other": "Löschen von {{count}} Gruppen fehlgeschlagen"
+  },
+  "mcpTokens": {
+    "title": "MCP-Tokens",
+    "intro": "Langlebige Tokens, mit denen KI-Agenten Ihre Karten über den MCP-Endpunkt (/mcp) lesen können. Sie handeln als Sie, mit Ihren aktuellen Berechtigungen, funktionieren aber nur für MCP und können nichts ändern.",
+    "newToken": "Neues Token",
+    "newTitle": "Neues MCP-Token",
+    "namePlaceholder": "z. B. Claude auf meinem Laptop",
+    "expiresLabel": "Läuft ab",
+    "lifetimeDays_one": "In {{count}} Tag",
+    "lifetimeDays_other": "In {{count}} Tagen",
+    "lifetimeNever": "Nie",
+    "hint": "Token",
+    "expires": "Läuft ab",
+    "empty": "Noch keine MCP-Tokens.",
+    "revoke": "Widerrufen",
+    "revokeAria": "Token {{name}} widerrufen",
+    "revokeTitle": "MCP-Token widerrufen?",
+    "revokeMessage": "Agenten, die „{{name}}“ verwenden, verlieren sofort den Zugriff. Dies kann nicht rückgängig gemacht werden.",
+    "secretTitle": "MCP-Token speichern",
+    "secretWarning": "Dieses Token wird genau einmal angezeigt. Der Server speichert nur einen Hash davon, ein verlorenes Token kann daher nicht wiederhergestellt werden — widerrufen Sie es und erstellen Sie ein neues.",
+    "tokenLabel": "Token",
+    "usage": "Senden Sie es als „Authorization: Bearer <token>“ an {{endpoint}}. Für Claude Code:",
+    "commandLabel": "Befehl",
+    "savedConfirm": "Ich habe dieses Token gespeichert"
   },
   "audit": {
     "loadMore": "Mehr laden",

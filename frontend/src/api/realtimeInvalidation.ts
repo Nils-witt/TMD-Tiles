@@ -57,6 +57,8 @@ export function invalidationsFor(message: RealtimeMessage): Invalidation {
       return [under.users, queryKeys.currentPermissions];
     case 'group':
       return [under.groups, under.users, queryKeys.currentPermissions];
+    case 'mcp_token':
+      return [queryKeys.mcpTokens];
     case 'sync_remote':
       return [under.sync];
     case 'audit_log':

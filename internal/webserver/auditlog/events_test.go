@@ -89,6 +89,10 @@ func TestEventFromAudit(t *testing.T) {
 			want: events.Event{Entity: "api_key_scope", Action: actionGrant, ID: groupID + ":" + mapID},
 		},
 		{
+			name: "mcp token targets its owner", action: actionCreate, entityType: "mcp_token", entityID: objID, detail: `owner=bob name="owner=evil"`,
+			want: events.Event{Entity: "mcp_token", Action: actionCreate, ID: objID, Username: "bob"},
+		},
+		{
 			name: "sync remote", action: "trigger", entityType: "sync_remote", entityID: groupID,
 			want: events.Event{Entity: "sync_remote", Action: "trigger", ID: groupID},
 		},

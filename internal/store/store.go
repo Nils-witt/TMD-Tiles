@@ -60,6 +60,7 @@ type Store struct {
 	apiKeyCache         *ttlCache[uuid.UUID, apiKeySigningKey]
 	apiKeyScopeCache    *ttlCache[apiKeyScopeKey, apiKeyScopeEntry]
 	loginSessionCache   *ttlCache[uuid.UUID, bool]
+	mcpTokenCache       *ttlCache[string, resolvedMCPToken]
 
 	// publisher receives entity-change notices; nil (the default) discards
 	// them. Set once via SetPublisher before the Store is shared.
@@ -109,6 +110,7 @@ func NewStore(ctx context.Context, dsn string) (*Store, error) {
 		apiKeyCache:         newTTLCache[uuid.UUID, apiKeySigningKey](cacheTTL),
 		apiKeyScopeCache:    newTTLCache[apiKeyScopeKey, apiKeyScopeEntry](cacheTTL),
 		loginSessionCache:   newTTLCache[uuid.UUID, bool](cacheTTL),
+		mcpTokenCache:       newTTLCache[string, resolvedMCPToken](cacheTTL),
 	}, nil
 }
 
@@ -163,6 +165,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		&refreshTokenModel{},
 		&mapVersionAliasModel{},
 		&APIKeyRecord{},
+		&MCPTokenRecord{},
 		&SyncRemote{},
 		&syncRemoteMapModel{},
 		&apiKeyScopeModel{},
@@ -246,6 +249,7 @@ var foreignKeys = []namedConstraint{
 	{"fk_map_version_aliases_map", `ALTER TABLE map_version_aliases ADD CONSTRAINT fk_map_version_aliases_map FOREIGN KEY (map_uuid) REFERENCES maps(uuid) ON DELETE CASCADE`},
 	{"fk_map_version_aliases_map_version", `ALTER TABLE map_version_aliases ADD CONSTRAINT fk_map_version_aliases_map_version FOREIGN KEY (map_uuid, version) REFERENCES map_versions(map_uuid, version) ON DELETE CASCADE`},
 	{"fk_api_keys_user", `ALTER TABLE api_keys ADD CONSTRAINT fk_api_keys_user FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE`},
+	{"fk_mcp_tokens_user", `ALTER TABLE mcp_tokens ADD CONSTRAINT fk_mcp_tokens_user FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE`},
 	{"fk_sync_remote_maps_remote", `ALTER TABLE sync_remote_maps ADD CONSTRAINT fk_sync_remote_maps_remote FOREIGN KEY (remote_id) REFERENCES sync_remotes(id) ON DELETE CASCADE`},
 	{"fk_api_key_scopes_key", `ALTER TABLE api_key_scopes ADD CONSTRAINT fk_api_key_scopes_key FOREIGN KEY (api_key_id) REFERENCES api_keys(id) ON DELETE CASCADE`},
 	{"fk_api_key_scopes_map", `ALTER TABLE api_key_scopes ADD CONSTRAINT fk_api_key_scopes_map FOREIGN KEY (map_uuid) REFERENCES maps(uuid) ON DELETE CASCADE`},
@@ -303,6 +307,7 @@ var secondaryIndexes = []string{
 	`CREATE INDEX IF NOT EXISTS idx_geo_objects_map_version ON geo_objects (map_uuid, version)`,
 	`CREATE INDEX IF NOT EXISTS idx_geo_object_group_members_group ON geo_object_group_members (map_uuid, version, group_name)`,
 	`CREATE INDEX IF NOT EXISTS idx_api_keys_username ON api_keys (username)`,
+	`CREATE INDEX IF NOT EXISTS idx_mcp_tokens_username ON mcp_tokens (username)`,
 	`CREATE INDEX IF NOT EXISTS idx_api_key_scopes_api_key ON api_key_scopes (api_key_id)`,
 	`CREATE INDEX IF NOT EXISTS idx_group_members_username ON group_members (username)`,
 	`CREATE INDEX IF NOT EXISTS idx_audit_logs_occurred_at ON audit_logs (occurred_at DESC, id DESC)`,

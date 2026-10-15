@@ -102,6 +102,9 @@ func TestMayReceive(t *testing.T) {
 		{"non-admin doesn't get sync remote changes", wsTestAlice, events.Event{Type: events.TypeChange, Entity: events.EntitySyncRemote, Action: wsTestUpdate}, false},
 		{"unattributable map event is admin only (admin)", wsTestAdmin, events.Event{Type: events.TypeChange, Entity: events.EntityGeoObject}, true},
 		{"unattributable map event is admin only (viewer)", wsTestAlice, events.Event{Type: events.TypeChange, Entity: events.EntityGeoObject}, false},
+		{"owner hears of their mcp token", wsTestBob, events.Event{Type: events.TypeChange, Entity: events.EntityMCPToken, Action: events.ActionCreate, Username: wsTestBob}, true},
+		{"admin hears of anyone's mcp token", wsTestAdmin, events.Event{Type: events.TypeChange, Entity: events.EntityMCPToken, Action: events.ActionCreate, Username: wsTestBob}, true},
+		{"others don't hear of someone's mcp token", wsTestAlice, events.Event{Type: events.TypeChange, Entity: events.EntityMCPToken, Action: events.ActionCreate, Username: wsTestBob}, false},
 		{"non-change types are never delivered", wsTestAdmin, events.Event{Type: "bogus", Entity: events.EntityUser}, false},
 	}
 

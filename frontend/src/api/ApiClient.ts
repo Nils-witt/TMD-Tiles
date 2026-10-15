@@ -13,6 +13,7 @@ import type {
   AccountPermissions,
   ApiKey,
   ApiKeyScope,
+  CreatedMcpToken,
   AuditLogEntry,
   AuditLogQuery,
   AuthMethods,
@@ -32,6 +33,7 @@ import type {
   MapPermission,
   MapSummary,
   MapVersion,
+  McpToken,
   RemoteMap,
   SyncLogEntry,
   SyncRemote,
@@ -601,6 +603,21 @@ export class ApiClient {
   /** Removes every scope, leaving the key unscoped. */
   deleteAllApiKeyScopes(username: string, keyId: string): Promise<void> {
     return this.del(`/users/${enc(username)}/api-keys/${keyId}/scopes`);
+  }
+
+  // ---- MCP tokens (the caller's own) -------------------------------------
+
+  listMcpTokens(): Promise<McpToken[]> {
+    return this.getJson('/mcp-tokens');
+  }
+
+  /** `expiresAt` null: valid until revoked. */
+  createMcpToken(input: { name: string; expiresAt: string | null }): Promise<CreatedMcpToken> {
+    return this.sendJsonForJson('/mcp-tokens', 'POST', input);
+  }
+
+  deleteMcpToken(id: string): Promise<void> {
+    return this.del(`/mcp-tokens/${enc(id)}`);
   }
 
   // ---- groups ------------------------------------------------------------

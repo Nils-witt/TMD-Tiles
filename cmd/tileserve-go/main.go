@@ -23,6 +23,7 @@ import (
 	"nilswitt.dev/tileserve-go/internal/auth/oidc"
 	"nilswitt.dev/tileserve-go/internal/events"
 	"nilswitt.dev/tileserve-go/internal/httputil"
+	"nilswitt.dev/tileserve-go/internal/mcpserver"
 	"nilswitt.dev/tileserve-go/internal/serverid"
 	"nilswitt.dev/tileserve-go/internal/serverkey"
 	"nilswitt.dev/tileserve-go/internal/store"
@@ -400,11 +401,47 @@ func registerGeoObjectGroupRoutes(mux *http.ServeMux, st *store.Store, guardAuth
 }
 
 // registerServiceRoutes wires up the routes that aren't about a domain entity:
-// the API description and the WebSocket over which entity changes are pushed.
-// Split out of registerRoutes to keep that function's length in check.
-func registerServiceRoutes(mux *http.ServeMux, st *store.Store, hub *events.Hub, corsAllowedOrigins []string, guardAuth func(http.Handler) http.Handler) {
+// the API description, the WebSocket over which entity changes are pushed and
+// the MCP server. Split out of registerRoutes to keep that function's length
+// in check.
+func registerServiceRoutes(mux *http.ServeMux, st *store.Store, hub *events.Hub, config *ApplicationConfig, guardAuth, guardAdmin func(http.Handler) http.Handler) {
 	mux.Handle("GET /openapi.yaml", webserver.OpenAPIHandler())
-	mux.Handle("GET /ws", guardAuth(webserver.WebSocketHandler(st, hub, corsAllowedOrigins)))
+	mux.Handle("GET /ws", guardAuth(webserver.WebSocketHandler(st, hub, config.CORSAllowedOrigins)))
+	registerMCPRoutes(mux, st, config.DataRoot, guardAuth, guardAdmin)
+}
+
+// registerMCPRoutes wires up the read-only MCP server and the management of
+// the MCP tokens that authenticate on it. The MCP tools delegate to the REST
+// GET handlers below, unwrapped, since the /mcp request itself is
+// authenticated once: by an MCP token (auth.MCPTokenMiddleware) or else by
+// any regular bearer token (guardAuth). See mcpserver.NewHandler. The /mcp
+// method is left unpinned so that a GET (the optional SSE stream,
+// unsupported by this stateless server) gets the MCP handler's 405 rather
+// than the SPA.
+//
+// The token routes take only regular tokens (guardAuth/guardAdmin), so an
+// MCP token can't be used to mint or list more of them. Split out of
+// registerServiceRoutes to keep that function's length in check.
+func registerMCPRoutes(mux *http.ServeMux, st *store.Store, dataRoot string, guardAuth, guardAdmin func(http.Handler) http.Handler) {
+	mcpHandler := mcpserver.NewHandler(mcpserver.Handlers{
+		ListMaps:            webserver.MapsListHandler(st),
+		GetMap:              webserver.GetMapHandler(st),
+		ListMapVersions:     webserver.MapVersionsHandler(st),
+		ListMapAliases:      webserver.MapAliasesListHandler(st),
+		GetMapVersionBounds: webserver.MapVersionBoundsHandler(st, dataRoot),
+		ListLayers:          webserver.MapLayersListHandler(st),
+		GetLayer:            webserver.MapLayerGetHandler(st),
+		ListGeoObjects:      webserver.GeoObjectsListHandler(st),
+		GetGeoObject:        webserver.GeoObjectGetHandler(st),
+		ListGeoObjectGroups: webserver.GeoObjectGroupsListHandler(st),
+	})
+	mux.Handle("/mcp", auth.MCPTokenMiddleware(st, mcpHandler, guardAuth(mcpHandler)))
+
+	mux.Handle("GET /mcp-tokens", guardAuth(webserver.MCPTokensListHandler(st)))
+	mux.Handle("POST /mcp-tokens", guardAuth(webserver.MCPTokenCreateHandler(st)))
+	mux.Handle("DELETE /mcp-tokens/{id}", guardAuth(webserver.MCPTokenDeleteHandler(st)))
+	mux.Handle("GET /users/{username}/mcp-tokens", guardAdmin(webserver.UserMCPTokensListHandler(st)))
+	mux.Handle("DELETE /users/{username}/mcp-tokens/{id}", guardAdmin(webserver.UserMCPTokenDeleteHandler(st)))
 }
 
 // registerTileFileRoutes wires up raw extracted tile file serving, the one
@@ -481,7 +518,7 @@ func registerRoutes(st *store.Store, config *ApplicationConfig, secret []byte, o
 	// and neither dominates the other.
 	mux.Handle("/", spaHandler)
 
-	registerServiceRoutes(mux, st, hub, config.CORSAllowedOrigins, guardAuth)
+	registerServiceRoutes(mux, st, hub, config, guardAuth, guardAdmin)
 
 	mux.Handle("GET /maps", guardAuth(webserver.MapsListHandler(st)))
 	mux.Handle("POST /maps", guardAuth(webserver.MapCreateHandler(st)))

@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tileserve-go/internal/auth"
+	"nilswitt.dev/tileserve-go/internal/store"
 )
 
 func TestValidateMCPTokenRequest(t *testing.T) {
@@ -31,6 +32,8 @@ func TestValidateMCPTokenRequest(t *testing.T) {
 		{name: "name at the limit", req: mcpTokenRequest{Name: strings.Repeat("ä", maxMCPTokenNameLen)}, wantName: strings.Repeat("ä", maxMCPTokenNameLen)},
 		{name: "name over the limit", req: mcpTokenRequest{Name: strings.Repeat("a", maxMCPTokenNameLen+1)}, wantErr: errMCPTokenNameTooLong},
 		{name: "expiry now", req: mcpTokenRequest{Name: "x", ExpiresAt: &now}, wantErr: errMCPTokenExpiryPast},
+		{name: "map list at the limit", req: mcpTokenRequest{Name: "x", Grants: store.MCPTokenGrants{MapIDs: make([]uuid.UUID, maxMCPTokenMaps)}}, wantName: "x"},
+		{name: "map list over the limit", req: mcpTokenRequest{Name: "x", Grants: store.MCPTokenGrants{MapIDs: make([]uuid.UUID, maxMCPTokenMaps+1)}}, wantErr: errMCPTokenTooManyMaps},
 	}
 
 	for _, tc := range tests {
@@ -44,6 +47,42 @@ func TestValidateMCPTokenRequest(t *testing.T) {
 
 			if err == nil && got.Name != tc.wantName {
 				t.Errorf("name = %q, want %q", got.Name, tc.wantName)
+			}
+		})
+	}
+}
+
+func TestDescribeMCPTokenGrants(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		grants   store.MCPTokenGrants
+		expected string
+	}{
+		{
+			name:     "nothing granted",
+			grants:   store.MCPTokenGrants{},
+			expected: "maps=--- layers=--- geoObjects=--- createMaps=false allMaps=false mapIds=0",
+		},
+		{
+			name: "mixed grants",
+			grants: store.MCPTokenGrants{
+				Maps:       store.MCPTokenAccess{Read: true, Write: true},
+				GeoObjects: store.MCPTokenAccess{Read: true, Delete: true},
+				CreateMaps: true,
+				MapIDs:     []uuid.UUID{uuid.New(), uuid.New()},
+			},
+			expected: "maps=rw- layers=--- geoObjects=r-d createMaps=true allMaps=false mapIds=2",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := describeMCPTokenGrants(tt.grants); got != tt.expected {
+				t.Errorf("describeMCPTokenGrants() = %q, want %q", got, tt.expected)
 			}
 		})
 	}

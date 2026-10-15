@@ -54,6 +54,21 @@ func RequireAdmin(w http.ResponseWriter, r *http.Request, st *store.Store) bool 
 	return RequirePermission(w, r, st, func(p store.Permissions) bool { return p.IsAdmin })
 }
 
+// AdminOnly wraps h so that only an admin reaches it; anyone else gets
+// RequireAdmin's 403. It doesn't authenticate the request itself, so it
+// must sit behind something that did: auth middleware on a public route,
+// or the MCP server, whose tools reach their handlers already
+// authenticated.
+func AdminOnly(st *store.Store, h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !RequireAdmin(w, r, st) {
+			return
+		}
+
+		h.ServeHTTP(w, r)
+	})
+}
+
 // CurrentPermissionsHandler serves GET /permissions/me: the authenticated
 // caller's own effective global permissions — their personal grants OR'd
 // together with those of every group they belong to (see

@@ -410,12 +410,12 @@ func registerServiceRoutes(mux *http.ServeMux, st *store.Store, hub *events.Hub,
 	registerMCPRoutes(mux, st, config.DataRoot, guardAuth, guardAdmin)
 }
 
-// registerMCPRoutes wires up the read-only MCP server and the management of
-// the MCP tokens that authenticate on it. The MCP tools delegate to the REST
-// GET handlers below, unwrapped, since the /mcp request itself is
-// authenticated once: by an MCP token (auth.MCPTokenMiddleware) or else by
-// any regular bearer token (guardAuth). See mcpserver.NewHandler. The /mcp
-// method is left unpinned so that a GET (the optional SSE stream,
+// registerMCPRoutes wires up the MCP server and the management of the MCP
+// tokens that authenticate on it. The MCP tools delegate to the REST
+// handlers (see mcpHandlers), unwrapped, since the /mcp request itself is
+// authenticated once, by an MCP token (auth.MCPTokenMiddleware); no other
+// kind of bearer token is accepted there. See mcpserver.NewHandler. The
+// /mcp method is left unpinned so that a GET (the optional SSE stream,
 // unsupported by this stateless server) gets the MCP handler's 405 rather
 // than the SPA.
 //
@@ -423,25 +423,55 @@ func registerServiceRoutes(mux *http.ServeMux, st *store.Store, hub *events.Hub,
 // MCP token can't be used to mint or list more of them. Split out of
 // registerServiceRoutes to keep that function's length in check.
 func registerMCPRoutes(mux *http.ServeMux, st *store.Store, dataRoot string, guardAuth, guardAdmin func(http.Handler) http.Handler) {
-	mcpHandler := mcpserver.NewHandler(mcpserver.Handlers{
-		ListMaps:            webserver.MapsListHandler(st),
-		GetMap:              webserver.GetMapHandler(st),
-		ListMapVersions:     webserver.MapVersionsHandler(st),
-		ListMapAliases:      webserver.MapAliasesListHandler(st),
-		GetMapVersionBounds: webserver.MapVersionBoundsHandler(st, dataRoot),
-		ListLayers:          webserver.MapLayersListHandler(st),
-		GetLayer:            webserver.MapLayerGetHandler(st),
-		ListGeoObjects:      webserver.GeoObjectsListHandler(st),
-		GetGeoObject:        webserver.GeoObjectGetHandler(st),
-		ListGeoObjectGroups: webserver.GeoObjectGroupsListHandler(st),
-	})
-	mux.Handle("/mcp", auth.MCPTokenMiddleware(st, mcpHandler, guardAuth(mcpHandler)))
+	mux.Handle("/mcp", auth.MCPTokenMiddleware(st, mcpserver.NewHandler(mcpHandlers(st, dataRoot))))
 
 	mux.Handle("GET /mcp-tokens", guardAuth(webserver.MCPTokensListHandler(st)))
 	mux.Handle("POST /mcp-tokens", guardAuth(webserver.MCPTokenCreateHandler(st)))
 	mux.Handle("DELETE /mcp-tokens/{id}", guardAuth(webserver.MCPTokenDeleteHandler(st)))
 	mux.Handle("GET /users/{username}/mcp-tokens", guardAdmin(webserver.UserMCPTokensListHandler(st)))
 	mux.Handle("DELETE /users/{username}/mcp-tokens/{id}", guardAdmin(webserver.UserMCPTokenDeleteHandler(st)))
+}
+
+// mcpHandlers are the REST handlers behind the MCP tools: the same ones
+// registered on the matching public routes, with the same admin-only gate
+// on deleting a version, but without the auth middleware.
+func mcpHandlers(st *store.Store, dataRoot string) mcpserver.Handlers {
+	return mcpserver.Handlers{
+		ListMaps:    webserver.MapsListHandler(st),
+		CreateMap:   webserver.MapCreateHandler(st),
+		GetMap:      webserver.GetMapHandler(st),
+		UpdateMap:   webserver.UpdateMapHandler(st),
+		DeleteMap:   webserver.DeleteMapHandler(st, dataRoot),
+		CopyMap:     webserver.MapCopyHandler(st, dataRoot),
+		GetMapOwner: webserver.MapOwnerGetHandler(st),
+		SetMapOwner: webserver.MapOwnerSetHandler(st),
+
+		ListMapVersions:     webserver.MapVersionsHandler(st),
+		GetMapVersionBounds: webserver.MapVersionBoundsHandler(st, dataRoot),
+		DeleteMapVersion:    webserver.AdminOnly(st, webserver.MapVersionDeleteHandler(st, dataRoot)),
+
+		ListMapAliases: webserver.MapAliasesListHandler(st),
+		GetMapAlias:    webserver.MapAliasGetHandler(st),
+		SetMapAlias:    webserver.MapAliasSetHandler(st),
+		DeleteMapAlias: webserver.MapAliasDeleteHandler(st),
+
+		ListLayers:    webserver.MapLayersListHandler(st),
+		GetLayer:      webserver.MapLayerGetHandler(st),
+		PutLayer:      webserver.MapLayerPutHandler(st),
+		SetLayerColor: webserver.MapLayerColorPutHandler(st),
+		DeleteLayer:   webserver.MapLayerDeleteHandler(st),
+
+		ListGeoObjects:  webserver.GeoObjectsListHandler(st),
+		CreateGeoObject: webserver.GeoObjectCreateHandler(st),
+		GetGeoObject:    webserver.GeoObjectGetHandler(st),
+		UpdateGeoObject: webserver.GeoObjectUpdateHandler(st),
+		DeleteGeoObject: webserver.GeoObjectDeleteHandler(st),
+
+		ListGeoObjectGroups:    webserver.GeoObjectGroupsListHandler(st),
+		PutGeoObjectGroup:      webserver.GeoObjectGroupPutHandler(st),
+		SetGeoObjectGroupColor: webserver.GeoObjectGroupColorPutHandler(st),
+		DeleteGeoObjectGroup:   webserver.GeoObjectGroupDeleteHandler(st),
+	}
 }
 
 // registerTileFileRoutes wires up raw extracted tile file serving, the one
@@ -496,13 +526,7 @@ func registerRoutes(st *store.Store, config *ApplicationConfig, secret []byte, o
 	// webserver.RequireAdmin call this refactor removes in favor of gating
 	// admin-only routes once, here, at registration time.
 	guardAdmin := func(h http.Handler) http.Handler {
-		return guardAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if !webserver.RequireAdmin(w, r, st) {
-				return
-			}
-
-			h.ServeHTTP(w, r)
-		}))
+		return guardAuth(webserver.AdminOnly(st, h))
 	}
 
 	// The SPA's own page (index.html, plus its JS/CSS asset chunks) is

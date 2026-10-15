@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"nilswitt.dev/tileserve-go/internal/store"
 )
 
 type contextKey string
@@ -11,6 +12,7 @@ type contextKey string
 const (
 	usernameContextKey contextKey = "username"
 	apiKeyIDContextKey contextKey = "apiKeyID"
+	mcpTokenContextKey contextKey = "mcpToken"
 )
 
 // UsernameFromContext returns the username stored in ctx by
@@ -37,4 +39,19 @@ func ContextWithUsername(ctx context.Context, username string) context.Context {
 // APIKeyIDFromContext.
 func ContextWithAPIKeyID(ctx context.Context, id uuid.UUID) context.Context {
 	return context.WithValue(ctx, apiKeyIDContextKey, id)
+}
+
+// MCPTokenFromContext returns the MCP token stored in ctx by
+// ContextWithMCPToken: present only on a request MCPTokenMiddleware
+// authenticated.
+func MCPTokenFromContext(ctx context.Context) (store.ResolvedMCPToken, bool) {
+	token, ok := ctx.Value(mcpTokenContextKey).(store.ResolvedMCPToken)
+	return token, ok
+}
+
+// ContextWithMCPToken returns a copy of ctx carrying token, retrievable via
+// MCPTokenFromContext, and token's owner, retrievable via
+// UsernameFromContext.
+func ContextWithMCPToken(ctx context.Context, token store.ResolvedMCPToken) context.Context {
+	return context.WithValue(ContextWithUsername(ctx, token.Username), mcpTokenContextKey, token)
 }

@@ -14,8 +14,9 @@ import McpTokenSecretDialog from './mcp-tokens-page/McpTokenSecretDialog';
 import McpTokensTable from './mcp-tokens-page/McpTokensTable';
 import './users-page/UsersToolbar.scss';
 
-/** The signed-in user's own MCP tokens: long-lived bearer tokens that only
- * work on the read-only /mcp endpoint, for AI agents. Open to every user. */
+/** The signed-in user's own MCP tokens: long-lived bearer tokens for AI agents
+ * that only work on the /mcp endpoint, within the grants chosen when each one is
+ * created. Open to every user. */
 export default function McpTokensPage() {
   const { t } = useTranslation();
   const api = useApi();

@@ -159,17 +159,40 @@ export interface ApiKey {
   scoped: boolean;
 }
 
-/** A long-lived token for the read-only MCP endpoint (/mcp). The token
+/** A long-lived token for the MCP endpoint (/mcp), limited to its grants. The token
  * itself is only ever returned once, on creation (see CreatedMcpToken). */
 export interface McpToken {
   id: string;
   name: string;
   /** Prefix and last characters, to tell tokens apart. */
   hint: string;
+  grants: McpTokenGrants;
   createdAt: string;
   /** Absent: valid until revoked. */
   expiresAt?: string;
   lastUsedAt?: string;
+}
+
+/** What an MCP token may do within one area. Write and delete each imply read. */
+export interface McpTokenAccess {
+  read: boolean;
+  write: boolean;
+  delete: boolean;
+}
+
+/** What an MCP token may do, never beyond its owner. Everything starts out off,
+ * and can't be changed once the token exists. */
+export interface McpTokenGrants {
+  maps: McpTokenAccess;
+  layers: McpTokenAccess;
+  geoObjects: McpTokenAccess;
+  /** Creating maps, and copying them together with read access to maps. */
+  createMaps: boolean;
+  /** Every map the owner can see; `mapIds` is then empty. */
+  allMaps: boolean;
+  /** The maps the token reaches when `allMaps` is off. Maps the token creates or
+   * copies are added by the server. */
+  mapIds: string[];
 }
 
 export interface CreatedMcpToken extends McpToken {

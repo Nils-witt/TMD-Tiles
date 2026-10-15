@@ -1,14 +1,17 @@
-// Package mcpserver exposes a read-only Model Context Protocol (MCP) server,
-// letting AI agents browse the maps, versions, GeoJSON layers and geo objects
-// the calling user can see.
+// Package mcpserver exposes a Model Context Protocol (MCP) server, letting AI
+// agents work with the maps, versions, aliases, GeoJSON layers and geo
+// objects the calling MCP token may reach.
 //
-// Every tool is a thin adapter over an existing REST GET handler: the tool
-// call becomes an in-process GET request against those handlers, carrying the
-// MCP request's already-authenticated context. Authorization (map visibility,
-// version visibility, per-map and group grants, API-key scopes) therefore
-// lives in exactly one place, the webserver package, and can't drift between
-// the REST API and MCP. Only GET handlers are ever handed to this package, so
-// no tool can change data, whatever an agent is prompted to do.
+// Every tool is a thin adapter over an existing REST handler: the tool call
+// becomes an in-process request against that handler, carrying the MCP
+// request's already-authenticated context. Authorization (map visibility,
+// version visibility, per-map and group grants, the token's map list)
+// therefore lives in exactly one place, the webserver package, and can't
+// drift between the REST API and MCP. What this package adds is the other
+// half of an MCP token's grants (see store.MCPTokenGrants): before a tool
+// runs, the token must hold the read, write or delete access to the tool's
+// area, or the right to create maps, that the tool needs (see requirement).
+// A token holds none of these unless its owner granted it explicitly.
 package mcpserver
 
 import (
@@ -16,6 +19,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -27,8 +31,10 @@ import (
 )
 
 const (
-	// maxRequestBodyBytes caps an MCP request body. Tool arguments are a few
-	// ids and filters, so this is generous.
+	// maxRequestBodyBytes caps an MCP request body. Most tool arguments are
+	// a few ids and fields; the largest are GeoJSON layers (put_layer), which
+	// are therefore limited to roughly this size over MCP, against
+	// maxLayerSize over REST.
 	maxRequestBodyBytes = 1 << 20
 
 	// maxResultBytes caps the REST response a tool returns to the agent. A
@@ -42,38 +48,70 @@ const (
 		"each version carrying GeoJSON layers and geo objects (named points " +
 		"with an address). Start with list_maps to find a map's id, then use " +
 		"its id with the other tools. A version is a number, an alias (see " +
-		"list_map_aliases) or \"current\" (the default). All tools are " +
-		"read-only and only see what the authenticated user may see."
+		"list_map_aliases) or \"current\" (the default). Tools act as the " +
+		"token's owner, limited to what the token was granted when it was " +
+		"created: read, write and delete access per area (maps, layers, geo " +
+		"objects), creating maps, and which maps it reaches. A call outside " +
+		"those grants fails with an error naming the missing grant; grants " +
+		"can't be changed, so more access needs a new token."
 )
 
 // errEmptySegment is returned for a map id, version, layer name or object id
 // that can't stand as one URL path segment.
 var errEmptySegment = errors.New(`ids, versions and names must not be empty, "." or ".."`)
 
-// Handlers are the REST GET handlers the tools delegate to, without any auth
-// middleware: NewHandler's caller authenticates the MCP request itself. Each
-// one must be read-only. A nil field panics in NewHandler.
+// Handlers are the REST handlers the tools delegate to, without any auth
+// middleware: NewHandler's caller authenticates the MCP request itself
+// (see auth.MCPTokenMiddleware). Each one is served at the same pattern as
+// its public route. A nil field panics in NewHandler.
 type Handlers struct {
-	ListMaps            http.Handler // GET /maps
-	GetMap              http.Handler // GET /maps/{id}
+	ListMaps    http.Handler // GET /maps
+	CreateMap   http.Handler // POST /maps
+	GetMap      http.Handler // GET /maps/{id}
+	UpdateMap   http.Handler // PUT /maps/{id}
+	DeleteMap   http.Handler // DELETE /maps/{id}
+	CopyMap     http.Handler // POST /maps/{id}/copy
+	GetMapOwner http.Handler // GET /maps/{id}/owner
+	SetMapOwner http.Handler // PUT /maps/{id}/owner
+
 	ListMapVersions     http.Handler // GET /maps/{id}/versions
-	ListMapAliases      http.Handler // GET /maps/{id}/aliases
 	GetMapVersionBounds http.Handler // GET /maps/{id}/version/{version}/bounds
-	ListLayers          http.Handler // GET /maps/{id}/version/{version}/layers
-	GetLayer            http.Handler // GET /maps/{id}/version/{version}/layers/{name}
-	ListGeoObjects      http.Handler // GET /maps/{id}/version/{version}/geo-objects
-	GetGeoObject        http.Handler // GET /maps/{id}/version/{version}/geo-objects/{objectId}
-	ListGeoObjectGroups http.Handler // GET /maps/{id}/version/{version}/geo-object-groups
+	// DeleteMapVersion is admin-only on the REST API, where that is checked
+	// at registration rather than in the handler; the caller must wrap it
+	// in the same check.
+	DeleteMapVersion http.Handler // DELETE /maps/{id}/version/{version}
+
+	ListMapAliases http.Handler // GET /maps/{id}/aliases
+	GetMapAlias    http.Handler // GET /maps/{id}/aliases/{alias}
+	SetMapAlias    http.Handler // PUT /maps/{id}/aliases/{alias}
+	DeleteMapAlias http.Handler // DELETE /maps/{id}/aliases/{alias}
+
+	ListLayers    http.Handler // GET /maps/{id}/version/{version}/layers
+	GetLayer      http.Handler // GET /maps/{id}/version/{version}/layers/{name}
+	PutLayer      http.Handler // PUT /maps/{id}/version/{version}/layers/{name}
+	SetLayerColor http.Handler // PUT /maps/{id}/version/{version}/layers/{name}/color
+	DeleteLayer   http.Handler // DELETE /maps/{id}/version/{version}/layers/{name}
+
+	ListGeoObjects  http.Handler // GET /maps/{id}/version/{version}/geo-objects
+	CreateGeoObject http.Handler // POST /maps/{id}/version/{version}/geo-objects
+	GetGeoObject    http.Handler // GET /maps/{id}/version/{version}/geo-objects/{objectId}
+	UpdateGeoObject http.Handler // PUT /maps/{id}/version/{version}/geo-objects/{objectId}
+	DeleteGeoObject http.Handler // DELETE /maps/{id}/version/{version}/geo-objects/{objectId}
+
+	ListGeoObjectGroups    http.Handler // GET /maps/{id}/version/{version}/geo-object-groups
+	PutGeoObjectGroup      http.Handler // PUT /maps/{id}/version/{version}/geo-object-groups/{name}
+	SetGeoObjectGroupColor http.Handler // PUT /maps/{id}/version/{version}/geo-object-groups/{name}/color
+	DeleteGeoObjectGroup   http.Handler // DELETE /maps/{id}/version/{version}/geo-object-groups/{name}
 }
 
 // NewHandler returns the Streamable HTTP endpoint of the MCP server. It must
-// be wrapped in auth.Middleware with a token required: tools act as the user
-// in the request context and refuse to run without one.
+// be wrapped in auth.MCPTokenMiddleware: tools act as the MCP token in the
+// request context, within its grants, and refuse to run without one.
 //
 // The server is stateless: each POST is handled on its own, with no
 // Mcp-Session-Id. That is what lets tools see the request's context (and so
-// its authenticated user) at all, and it also means a session can't outlive
-// the token that opened it or be picked up by another user.
+// its token) at all, and it also means a session can't outlive the token
+// that opened it or be picked up by another user.
 //
 // Localhost DNS-rebinding protection is off. It would reject every request
 // forwarded by a reverse proxy on the same host (loopback local address,
@@ -113,17 +151,50 @@ func serverVersion() string {
 // patterns as the public routes so the handlers' r.PathValue calls work
 // unchanged.
 func newAPIMux(h Handlers) *http.ServeMux {
+	const (
+		mapPath     = "/maps/{id}"
+		versionPath = mapPath + "/version/{version}"
+	)
+
 	mux := http.NewServeMux()
-	mux.Handle("GET /maps", h.ListMaps)
-	mux.Handle("GET /maps/{id}", h.GetMap)
-	mux.Handle("GET /maps/{id}/versions", h.ListMapVersions)
-	mux.Handle("GET /maps/{id}/aliases", h.ListMapAliases)
-	mux.Handle("GET /maps/{id}/version/{version}/bounds", h.GetMapVersionBounds)
-	mux.Handle("GET /maps/{id}/version/{version}/layers", h.ListLayers)
-	mux.Handle("GET /maps/{id}/version/{version}/layers/{name}", h.GetLayer)
-	mux.Handle("GET /maps/{id}/version/{version}/geo-objects", h.ListGeoObjects)
-	mux.Handle("GET /maps/{id}/version/{version}/geo-objects/{objectId}", h.GetGeoObject)
-	mux.Handle("GET /maps/{id}/version/{version}/geo-object-groups", h.ListGeoObjectGroups)
+	routes := []struct {
+		pattern string
+		handler http.Handler
+	}{
+		{"GET /maps", h.ListMaps},
+		{"POST /maps", h.CreateMap},
+		{"GET " + mapPath, h.GetMap},
+		{"PUT " + mapPath, h.UpdateMap},
+		{"DELETE " + mapPath, h.DeleteMap},
+		{"POST " + mapPath + "/copy", h.CopyMap},
+		{"GET " + mapPath + "/owner", h.GetMapOwner},
+		{"PUT " + mapPath + "/owner", h.SetMapOwner},
+		{"GET " + mapPath + "/versions", h.ListMapVersions},
+		{"GET " + versionPath + "/bounds", h.GetMapVersionBounds},
+		{"DELETE " + versionPath, h.DeleteMapVersion},
+		{"GET " + mapPath + "/aliases", h.ListMapAliases},
+		{"GET " + mapPath + "/aliases/{alias}", h.GetMapAlias},
+		{"PUT " + mapPath + "/aliases/{alias}", h.SetMapAlias},
+		{"DELETE " + mapPath + "/aliases/{alias}", h.DeleteMapAlias},
+		{"GET " + versionPath + "/layers", h.ListLayers},
+		{"GET " + versionPath + "/layers/{name}", h.GetLayer},
+		{"PUT " + versionPath + "/layers/{name}", h.PutLayer},
+		{"PUT " + versionPath + "/layers/{name}/color", h.SetLayerColor},
+		{"DELETE " + versionPath + "/layers/{name}", h.DeleteLayer},
+		{"GET " + versionPath + "/geo-objects", h.ListGeoObjects},
+		{"POST " + versionPath + "/geo-objects", h.CreateGeoObject},
+		{"GET " + versionPath + "/geo-objects/{objectId}", h.GetGeoObject},
+		{"PUT " + versionPath + "/geo-objects/{objectId}", h.UpdateGeoObject},
+		{"DELETE " + versionPath + "/geo-objects/{objectId}", h.DeleteGeoObject},
+		{"GET " + versionPath + "/geo-object-groups", h.ListGeoObjectGroups},
+		{"PUT " + versionPath + "/geo-object-groups/{name}", h.PutGeoObjectGroup},
+		{"PUT " + versionPath + "/geo-object-groups/{name}/color", h.SetGeoObjectGroupColor},
+		{"DELETE " + versionPath + "/geo-object-groups/{name}", h.DeleteGeoObjectGroup},
+	}
+
+	for _, r := range routes {
+		mux.Handle(r.pattern, r.handler)
+	}
 
 	return mux
 }
@@ -147,30 +218,49 @@ func apiPath(segments ...string) (string, error) {
 	return b.String(), nil
 }
 
+// apiRequest is the REST request a tool call turns into.
+type apiRequest struct {
+	method string
+	path   string
+	query  url.Values
+	// body is sent as the request body, with contentType, if not nil.
+	body        []byte
+	contentType string
+}
+
 // apiClient runs tool calls against the REST handlers in-process.
 type apiClient struct {
 	mux http.Handler
 }
 
-// get serves a GET for path and query as the user authenticated in ctx and
-// turns the response into a tool result: the body as text on success, or an
-// error result carrying the handler's (client-safe) error message and status
-// otherwise, so the agent can see why and correct its arguments.
-func (c *apiClient) get(ctx context.Context, path string, query url.Values) (*mcp.CallToolResult, error) {
+// do serves req as the user authenticated in ctx and turns the response
+// into a tool result: the body as text on success (or the status alone, for
+// one without a body), or an error result carrying the handler's
+// (client-safe) error message and status otherwise, so the agent can see
+// why and correct its arguments.
+func (c *apiClient) do(ctx context.Context, req apiRequest) (*mcp.CallToolResult, error) {
 	// Fail closed: without a user the handlers would treat the call as
 	// anonymous, which isn't what any MCP caller is entitled to.
 	if auth.UsernameFromContext(ctx) == "" {
-		return nil, errors.New("not authenticated")
+		return nil, errNotAuthenticated
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, path, http.NoBody)
+	var body io.Reader = http.NoBody
+	if req.body != nil {
+		body = bytes.NewReader(req.body)
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, req.method, req.path, body)
 	if err != nil {
 		return nil, fmt.Errorf("build request: %w", err)
 	}
 
-	req.URL.RawQuery = query.Encode()
+	httpReq.URL.RawQuery = req.query.Encode()
+	if req.body != nil {
+		httpReq.Header.Set("Content-Type", req.contentType)
+	}
 
-	resp, err := c.serve(req)
+	resp, err := c.serve(httpReq)
 	if err != nil {
 		return nil, err
 	}
@@ -179,12 +269,16 @@ func (c *apiClient) get(ctx context.Context, path string, query url.Values) (*mc
 		return nil, fmt.Errorf("result exceeds %d bytes; narrow the query (e.g. with filters or a bounding box)", maxResultBytes)
 	}
 
-	text := resp.body.String()
+	text := strings.TrimSpace(resp.body.String())
 	if resp.status < http.StatusOK || resp.status >= http.StatusMultipleChoices {
 		return &mcp.CallToolResult{
 			IsError: true,
-			Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("%s (HTTP %d)", strings.TrimSpace(text), resp.status)}},
+			Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("%s (HTTP %d)", text, resp.status)}},
 		}, nil
+	}
+
+	if text == "" {
+		text = fmt.Sprintf("OK (HTTP %d)", resp.status)
 	}
 
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil
@@ -196,7 +290,7 @@ func (c *apiClient) get(ctx context.Context, path string, query url.Values) (*mc
 func (c *apiClient) serve(req *http.Request) (resp *responseBuffer, err error) {
 	defer func() {
 		if p := recover(); p != nil {
-			log.Printf("mcp: panic serving %s: %v", req.URL.Path, p)
+			log.Printf("mcp: panic serving %s %s: %v", req.Method, req.URL.Path, p)
 
 			resp, err = nil, errors.New("internal error")
 		}

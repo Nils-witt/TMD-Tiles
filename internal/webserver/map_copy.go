@@ -127,7 +127,8 @@ func planMapCopy(w http.ResponseWriter, r *http.Request, st *store.Store, src st
 // per-group grants come along only if the acting user could list them (an
 // admin or the original's owner, see mayAdminMap); for anyone else they are
 // left out rather than revealed. A synced map can be copied: the copy is a
-// plain local map that can be edited.
+// plain local map that can be edited. A copy made through an MCP token is
+// added to the token's map list (see addCreatedMapToMCPToken).
 func MapCopyHandler(st *store.Store, dataRoot string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -186,6 +187,7 @@ func MapCopyHandler(st *store.Store, dataRoot string) http.HandlerFunc {
 		}
 
 		auditlog.RecordAudit(r, st, "copy", "map", m.UUID.String(), fmt.Sprintf("source=%s name=%q versions=%d permissions=%v", id, m.Name, len(plan.versions), plan.permissions))
+		addCreatedMapToMCPToken(r, st, m.UUID)
 
 		httputil.WriteJSON(w, http.StatusCreated, m)
 	}

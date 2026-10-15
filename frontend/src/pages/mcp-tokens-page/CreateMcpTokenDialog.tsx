@@ -1,8 +1,11 @@
 import { type FormEvent, useState } from 'react';
 import { Button, MenuItem, Stack, TextField } from '@mui/material';
 import { useTranslation } from 'react-i18next';
+import type { McpTokenGrants } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
+import { NO_GRANTS } from '../../lib/mcpTokenGrants';
+import McpTokenGrantFields from './McpTokenGrantFields';
 import './CreateMcpTokenDialog.scss';
 
 /** Lifetimes offered for a new token, in days; 0 means "until revoked". */
@@ -15,6 +18,7 @@ export interface McpTokenFormValues {
   name: string;
   /** ISO timestamp, or null for a token that never expires. */
   expiresAt: string | null;
+  grants: McpTokenGrants;
 }
 
 /** Mounted by the modal only while it is open, so it starts fresh each time. */
@@ -28,6 +32,7 @@ function CreateMcpTokenForm({
   const { t } = useTranslation();
   const [name, setName] = useState('');
   const [lifetime, setLifetime] = useState<Lifetime>(365);
+  const [grants, setGrants] = useState<McpTokenGrants>(NO_GRANTS);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -38,7 +43,7 @@ function CreateMcpTokenForm({
     try {
       const expiresAt =
         lifetime === 0 ? null : new Date(Date.now() + lifetime * DAY_MS).toISOString();
-      await onSubmit({ name: name.trim(), expiresAt });
+      await onSubmit({ name: name.trim(), expiresAt, grants });
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -79,6 +84,7 @@ function CreateMcpTokenForm({
           </MenuItem>
         ))}
       </TextField>
+      <McpTokenGrantFields value={grants} onChange={setGrants} />
       <Stack direction="row" spacing={1} className="create-mcp-token-dialog__actions">
         <Button onClick={onClose} disabled={submitting}>
           {t('common.cancel')}

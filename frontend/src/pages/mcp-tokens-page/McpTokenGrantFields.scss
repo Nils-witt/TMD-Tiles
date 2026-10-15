@@ -1,0 +1,17 @@
+.mcp-token-grant-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.mcp-token-grant-fields__matrix {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) repeat(3, auto);
+  align-items: center;
+  column-gap: 8px;
+  margin-top: 8px;
+}
+
+.mcp-token-grant-fields__kind {
+  text-align: center;
+}

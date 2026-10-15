@@ -43,7 +43,7 @@ tags:
   - name: realtime
     description: WebSocket that pushes entity-change notices to clients
   - name: mcp
-    description: Read-only Model Context Protocol server for AI agents
+    description: Model Context Protocol server for AI agents, limited by per-token grants
   - name: health
     description: Health check
 
@@ -374,18 +374,40 @@ paths:
       description: >-
         A stateless MCP server over Streamable HTTP: the body is a JSON-RPC
         message and the response is JSON (no Mcp-Session-Id is issued). Its
-        tools (list_maps, get_map, list_map_versions, list_map_aliases,
-        get_map_version_bounds, list_layers, get_layer, list_geo_objects,
-        get_geo_object, list_geo_object_groups) are read-only and served by
-        the matching GET endpoints, with the same permission checks. A tool
-        result over 2 MiB is returned as a tool error.
+        tools are served by the matching REST endpoints, with the same
+        permission checks:
 
 
-        Besides any regular bearer token, this endpoint (and only this one)
-        accepts an MCP token, which authenticates as its owner.
+        - maps: list_maps, get_map, update_map, delete_map, get_map_owner,
+          set_map_owner, list_map_versions, get_map_version_bounds,
+          delete_map_version (admins only), list_map_aliases, get_map_alias,
+          set_map_alias, delete_map_alias
+
+        - creating maps: create_map, copy_map (copying also needs read
+          access to maps)
+
+        - layers: list_layers, get_layer, put_layer, set_layer_color,
+          delete_layer
+
+        - geo objects: list_geo_objects, get_geo_object, create_geo_object,
+          update_geo_object, delete_geo_object, list_geo_object_groups,
+          put_geo_object_group, set_geo_object_group_color,
+          delete_geo_object_group
+
+
+        Every tool is listed to every token, but a call additionally needs
+        the token's grant (see `MCPTokenGrants`): read access to the tool's
+        area for list_ and get_ tools, write access for tools that create or
+        change something, delete access for delete_ tools, and createMaps
+        for creating or copying a map. A call without it, or for a map the
+        token doesn't reach, returns a tool error. A tool result over 2 MiB
+        is returned as a tool error.
+
+
+        Only an MCP token is accepted here; login, API-key and OIDC tokens
+        are refused with 401.
       security:
         - mcpToken: []
-        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -409,7 +431,7 @@ paths:
               schema:
                 type: string
         "401":
-          description: Missing or invalid token
+          description: Missing, invalid or expired MCP token, or a bearer token of another kind
           content:
             text/plain:
               schema:
@@ -447,12 +469,14 @@ paths:
       summary: Create an MCP token
       description: >-
         Issues the caller a long-lived token that authenticates as them on
-        `/mcp` and nowhere else. The token is in this response only; the
-        server keeps just its hash. Tokens are always issued to the caller,
-        so not even an admin can create one for someone else. A user may
-        hold at most 25 active tokens. Refused with 403 for an API-key
-        caller, whose access is meant to be short-lived and possibly scoped,
-        and an MCP token can't be used here either.
+        `/mcp` and nowhere else, limited to `grants`. A token can do nothing
+        it isn't granted, reading included, and never more than its owner
+        can; grants can't be changed later. The token is in this response
+        only; the server keeps just its hash. Tokens are always issued to
+        the caller, so not even an admin can create one for someone else. A
+        user may hold at most 25 active tokens. Refused with 403 for an
+        API-key caller, whose access is meant to be short-lived and possibly
+        scoped, and an MCP token can't be used here either.
       security:
         - bearerAuth: []
       requestBody:
@@ -471,6 +495,8 @@ paths:
                   format: date-time
                   nullable: true
                   description: Must be in the future. Omitted or null, the token is valid until revoked.
+                grants:
+                  $ref: "#/components/schemas/MCPTokenGrants"
       responses:
         "201":
           description: The created token, including the token itself
@@ -485,7 +511,10 @@ paths:
                         type: string
                         description: The bearer token. Shown once.
         "400":
-          description: Missing or too long name, or an expiry not in the future
+          description: >-
+            Missing or too long name, an expiry not in the future, more than
+            1000 map ids, or a map id that doesn't exist or the caller can't
+            see
           content:
             text/plain:
               schema:
@@ -3491,6 +3520,51 @@ components:
         lastUsedAt:
           type: string
           format: date-time
+        grants:
+          $ref: "#/components/schemas/MCPTokenGrants"
+
+    MCPTokenGrants:
+      type: object
+      description: >-
+        What an MCP token may do, on top of (never beyond) what its owner
+        may do. Everything defaults to false and an empty map list, so a
+        token without grants can do nothing. Write and delete each imply
+        read, and are stored that way. A map the token creates or copies is
+        added to `mapIds`, unless `allMaps` is set.
+      properties:
+        maps:
+          $ref: "#/components/schemas/MCPTokenAccess"
+        layers:
+          $ref: "#/components/schemas/MCPTokenAccess"
+        geoObjects:
+          $ref: "#/components/schemas/MCPTokenAccess"
+        createMaps:
+          type: boolean
+          description: Allows creating maps, and copying them with read access to maps.
+        allMaps:
+          type: boolean
+          description: The token reaches every map its owner can see; `mapIds` is then ignored and returned empty.
+        mapIds:
+          type: array
+          description: The maps the token reaches when `allMaps` is false. Each must be visible to the caller.
+          items:
+            type: string
+            format: uuid
+
+    MCPTokenAccess:
+      type: object
+      description: >-
+        Access to one area: maps (with their versions, aliases and owner),
+        layers, or geo objects (with their groups).
+      properties:
+        read:
+          type: boolean
+        write:
+          type: boolean
+          description: Creating and changing. Implies read.
+        delete:
+          type: boolean
+          description: Implies read.
 
     KeyPair:
       type: object

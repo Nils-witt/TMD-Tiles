@@ -69,6 +69,7 @@ func mergeUserInto(tx *gorm.DB, dup, keep UserRecord) error {
 	}{
 		{`UPDATE maps SET owner_id = ? WHERE owner_id = ?`, []any{keep.ID, dup.ID}},
 		{`UPDATE api_keys SET username = ? WHERE username = ?`, []any{keep.Username, dup.Username}},
+		{`UPDATE mcp_tokens SET username = ? WHERE username = ?`, []any{keep.Username, dup.Username}},
 		{`UPDATE refresh_tokens SET username = ? WHERE username = ?`, []any{keep.Username, dup.Username}},
 		{
 			`INSERT INTO map_permissions (map_uuid, username, can_view, can_edit, can_delete, can_edit_geo_objects, can_delete_geo_objects, can_view_all_versions, granted_at, granted_by)

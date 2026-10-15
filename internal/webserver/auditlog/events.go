@@ -37,6 +37,9 @@ func eventFromAudit(action, entityType, entityID, detail string) events.Event {
 	case events.EntityGeoObject:
 		ev.MapID = detailField(detail, "map")
 		ev.Version = detailField(detail, "version")
+	case events.EntityMCPToken:
+		// The owner manages their own tokens, so they must hear of changes.
+		ev.Username = detailField(detail, "owner")
 	}
 
 	return ev

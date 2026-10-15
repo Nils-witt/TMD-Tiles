@@ -42,6 +42,8 @@ tags:
     description: Browser-based management UI
   - name: realtime
     description: WebSocket that pushes entity-change notices to clients
+  - name: mcp
+    description: Read-only Model Context Protocol server for AI agents
   - name: health
     description: Health check
 
@@ -336,7 +338,8 @@ paths:
         Messages carry identifiers only; fetch the data through the normal
         endpoints. Map-related messages reach only users who can view the
         map; `user`, `group`, `api_key`, `api_key_scope`, `sync_remote` and
-        `audit_log` messages reach admins only. A `resync` message means
+        `audit_log` messages reach admins only, `mcp_token` messages the
+        token's owner and admins. A `resync` message means
         messages were dropped because the client fell behind; refetch
         everything. Messages sent while disconnected are not replayed.
       security:
@@ -363,6 +366,220 @@ paths:
             text/plain:
               schema:
                 type: string
+
+  /mcp:
+    post:
+      tags: [mcp]
+      summary: Model Context Protocol endpoint
+      description: >-
+        A stateless MCP server over Streamable HTTP: the body is a JSON-RPC
+        message and the response is JSON (no Mcp-Session-Id is issued). Its
+        tools (list_maps, get_map, list_map_versions, list_map_aliases,
+        get_map_version_bounds, list_layers, get_layer, list_geo_objects,
+        get_geo_object, list_geo_object_groups) are read-only and served by
+        the matching GET endpoints, with the same permission checks. A tool
+        result over 2 MiB is returned as a tool error.
+
+
+        Besides any regular bearer token, this endpoint (and only this one)
+        accepts an MCP token, which authenticates as its owner.
+      security:
+        - mcpToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: A JSON-RPC 2.0 request or notification
+      responses:
+        "200":
+          description: JSON-RPC response
+          content:
+            application/json:
+              schema:
+                type: object
+        "202":
+          description: Notification accepted
+        "400":
+          description: Malformed request or unsupported protocol version
+          content:
+            text/plain:
+              schema:
+                type: string
+        "401":
+          description: Missing or invalid token
+          content:
+            text/plain:
+              schema:
+                type: string
+        "405":
+          description: >-
+            Any method but POST. The server is stateless, so there is no SSE
+            stream to GET and no session to DELETE.
+
+  /mcp-tokens:
+    get:
+      tags: [mcp]
+      summary: List your MCP tokens
+      description: >-
+        The caller's own active (not revoked, not expired) MCP tokens,
+        without the tokens themselves. Refused with 403 for an API-key
+        caller.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Array of MCP tokens, most recently created first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MCPToken"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [mcp]
+      summary: Create an MCP token
+      description: >-
+        Issues the caller a long-lived token that authenticates as them on
+        `/mcp` and nowhere else. The token is in this response only; the
+        server keeps just its hash. Tokens are always issued to the caller,
+        so not even an admin can create one for someone else. A user may
+        hold at most 25 active tokens. Refused with 403 for an API-key
+        caller, whose access is meant to be short-lived and possibly scoped,
+        and an MCP token can't be used here either.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  maxLength: 100
+                expiresAt:
+                  type: string
+                  format: date-time
+                  nullable: true
+                  description: Must be in the future. Omitted or null, the token is valid until revoked.
+      responses:
+        "201":
+          description: The created token, including the token itself
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/MCPToken"
+                  - type: object
+                    properties:
+                      token:
+                        type: string
+                        description: The bearer token. Shown once.
+        "400":
+          description: Missing or too long name, or an expiry not in the future
+          content:
+            text/plain:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: The caller already holds the maximum number of tokens
+          content:
+            text/plain:
+              schema:
+                type: string
+
+  /mcp-tokens/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags: [mcp]
+      summary: Revoke one of your MCP tokens
+      description: It stops working at once.
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /users/{username}/mcp-tokens:
+    parameters:
+      - name: username
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [mcp]
+      summary: List a user's MCP tokens
+      description: Requires the acting user's `is_admin` permission.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Array of MCP tokens
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MCPToken"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /users/{username}/mcp-tokens/{id}:
+    parameters:
+      - name: username
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags: [mcp]
+      summary: Revoke a user's MCP token
+      description: Requires the acting user's `is_admin` permission, e.g. to revoke a leaked token.
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /maps:
     get:
@@ -2535,6 +2752,12 @@ components:
       in: query
       name: token
       description: JWT (login or API key) passed as a query parameter instead of the Authorization header.
+    mcpToken:
+      type: http
+      scheme: bearer
+      description: >-
+        A long-lived MCP token (`tsmcp_...`, see `POST /mcp-tokens`). Accepted
+        by `/mcp` only, and only in the Authorization header.
 
   parameters:
     MapId:
@@ -2593,6 +2816,7 @@ components:
             - group
             - api_key
             - api_key_scope
+            - mcp_token
             - sync_remote
             - audit_log
         action:
@@ -3239,6 +3463,31 @@ components:
           format: date-time
         createdBy:
           type: string
+        lastUsedAt:
+          type: string
+          format: date-time
+
+    MCPToken:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        name:
+          type: string
+        hint:
+          type: string
+          description: The token's prefix and last four characters, to tell tokens apart.
+          example: "tsmcp_…a1B2"
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          description: Absent for a token that is valid until revoked.
         lastUsedAt:
           type: string
           format: date-time

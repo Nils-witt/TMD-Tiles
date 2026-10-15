@@ -33,7 +33,8 @@
     "account": "Account",
     "logout": "Logout",
     "openNavMenu": "Open navigation menu",
-    "brandFallback": "TileServe"
+    "brandFallback": "TileServe",
+    "mcpTokens": "MCP tokens"
   },
   "notFound": {
     "message": "Page not found."
@@ -131,6 +132,30 @@
     "deleteGroupsMessage_other": "Delete {{count}} selected groups?",
     "failedToDeleteCount_one": "Failed to delete {{count}} group",
     "failedToDeleteCount_other": "Failed to delete {{count}} groups"
+  },
+  "mcpTokens": {
+    "title": "MCP tokens",
+    "intro": "Long-lived tokens that let AI agents read your maps through the MCP endpoint (/mcp). They act as you, with your current permissions, but only work for MCP and can't change anything.",
+    "newToken": "New token",
+    "newTitle": "New MCP token",
+    "namePlaceholder": "e.g. Claude on my laptop",
+    "expiresLabel": "Expires",
+    "lifetimeDays_one": "In {{count}} day",
+    "lifetimeDays_other": "In {{count}} days",
+    "lifetimeNever": "Never",
+    "hint": "Token",
+    "expires": "Expires",
+    "empty": "No MCP tokens yet.",
+    "revoke": "Revoke",
+    "revokeAria": "Revoke token {{name}}",
+    "revokeTitle": "Revoke MCP token?",
+    "revokeMessage": "Agents using “{{name}}” lose access immediately. This can't be undone.",
+    "secretTitle": "Save your MCP token",
+    "secretWarning": "This token is shown exactly once. The server only keeps a hash of it, so a lost token can't be recovered — revoke it and create a new one.",
+    "tokenLabel": "Token",
+    "usage": "Send it as “Authorization: Bearer <token>” to {{endpoint}}. For Claude Code:",
+    "commandLabel": "Command",
+    "savedConfirm": "I have saved this token"
   },
   "audit": {
     "loadMore": "Load more",

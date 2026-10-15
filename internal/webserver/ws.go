@@ -81,6 +81,8 @@ func mayReceive(ctx context.Context, access eventAccess, username string, ev eve
 	case events.EntityUser, events.EntityGroup, events.EntityAPIKey, events.EntityAPIKeyScope,
 		events.EntitySyncRemote, events.EntityAuditLog:
 		return isAdminOf(ctx, access, username)
+	case events.EntityMCPToken:
+		return ev.Username == username || isAdminOf(ctx, access, username)
 	}
 
 	// The map row is gone, so its visibility can't be evaluated; the notice

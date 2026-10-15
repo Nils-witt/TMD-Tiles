@@ -27,6 +27,7 @@ const (
 	EntityGroup              = "group"
 	EntityAPIKey             = "api_key"
 	EntityAPIKeyScope        = "api_key_scope" //nolint:gosec // G101: an entity name, not a credential
+	EntityMCPToken           = "mcp_token"     //nolint:gosec // G101: an entity name, not a credential
 	EntitySyncRemote         = "sync_remote"
 	EntityAuditLog           = "audit_log"
 )

@@ -377,7 +377,7 @@ endpoint, which applies the usual permission checks:
 ```
 
 - `entity` is one of `map`, `map_version`, `map_version_layer`, `map_alias`, `map_owner`, `map_permission`,
-  `group_map_permission`, `geo_object`, `user`, `group`, `api_key`, `api_key_scope`, `sync_remote`, `audit_log`;
+  `group_map_permission`, `geo_object`, `user`, `group`, `api_key`, `api_key_scope`, `mcp_token`, `sync_remote`, `audit_log`;
   `action` is `create`, `update`, `delete`, `grant`, `revoke`, `upload`, `copy`, `trigger`, or `sync` (a change
   mirrored in by a [sync](#synced-maps) worker; sent once per changed map/version, not per object). `mapId` and
   `version` are present where they apply.
@@ -386,10 +386,53 @@ endpoint, which applies the usual permission checks:
 - Notices are filtered per connection: map-related ones reach only users who can view that map (owner, visible to
   all, or a global/per-map grant; API keys also need the map in their scope), and the user who is the target of a
   permission grant or revoke (or, for a group grant, its members) also hears of it. `user`, `group`, `api_key`,
-  `api_key_scope`, `sync_remote` and `audit_log` notices go to admins only. One exception: a `map` `delete` notice
+  `api_key_scope`, `sync_remote` and `audit_log` notices go to admins only; `mcp_token` notices go to the token's
+  owner and admins. One exception: a `map` `delete` notice
   goes to every connected user (it carries only the deleted map's id), since the map can no longer be checked.
 - A map that is switched to private is not pushed to users who just lost access to it; their next fetch returns 403.
 - Behind a reverse proxy, forward the `Upgrade` and `Connection` headers and allow long-lived connections.
+
+### MCP server
+
+`/mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server (Streamable HTTP, stateless), so AI
+agents can browse what's on the server. Its tools are read-only:
+
+| Tool | Returns |
+| --- | --- |
+| `list_maps` | maps the user can see (optional filters: `name`, `createdBy`, `visibleToAll`, `anonymousAllowed`) |
+| `get_map`, `list_map_versions`, `list_map_aliases` | one map, its versions, its version aliases |
+| `get_map_version_bounds` | a version's tile extent |
+| `list_layers`, `get_layer` | a version's GeoJSON layers, one layer's document |
+| `list_geo_objects`, `get_geo_object` | a version's geo objects (same filters as the REST endpoint), one geo object |
+| `list_geo_object_groups` | a version's geo object groups |
+
+Tools that take a `version` accept a number, an alias or `current` (the default). Each tool is served by the
+matching REST `GET` endpoint, so the same permission checks apply: an agent sees exactly what the token's user (or
+scoped API key) may see. Results over 2 MiB are refused rather than truncated; narrow the query or fetch large
+layers through the REST API.
+
+MCP clients send a fixed header, so `/mcp` accepts long-lived **MCP tokens**. Each user creates their own under
+*Account → MCP tokens* in the UI (or with the API below), optionally with an expiry. An MCP token acts as its owner,
+with their current permissions, but works on `/mcp` only: the REST API rejects it, so a leaked token exposes no more
+than the read-only tools. The server stores only a hash; the token is shown once. `/mcp` accepts MCP tokens in the
+`Authorization` header only, never as `?token=`. It also accepts any regular bearer token.
+
+```sh
+# create one (expiresAt is optional; without it the token is valid until revoked)
+curl -X POST localhost:8085/mcp-tokens -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"name":"claude-laptop","expiresAt":"2027-10-01T00:00:00Z"}'
+# -> {"id":"...","name":"claude-laptop","hint":"tsmcp_…a1B2",...,"token":"tsmcp_..."}
+
+claude mcp add --transport http tileserve http://localhost:8085/mcp --header "Authorization: Bearer tsmcp_..."
+
+# list and revoke your tokens
+curl localhost:8085/mcp-tokens -H "Authorization: Bearer $TOKEN"
+curl -X DELETE localhost:8085/mcp-tokens/<id> -H "Authorization: Bearer $TOKEN"
+```
+
+Token management needs a login (or OIDC) token: API keys and MCP tokens can't create or list MCP tokens. A user holds
+at most 25 active tokens. Admins can list and revoke any user's tokens via `GET`/`DELETE
+/users/{username}/mcp-tokens[/{id}]`. Deleting a user deletes their tokens.
 
 ## OpenID Connect login
 
@@ -443,7 +486,7 @@ supported.
 
 Accounts created before subject-only matching (when the same subject arriving via two issuers got two accounts) are
 merged into the oldest one on startup, and each merge is logged. The surviving account takes over the other's owned
-maps, API keys and sessions, and gets the union of both accounts' permissions: per-map grants, group memberships, and
+maps, API keys, MCP tokens and sessions, and gets the union of both accounts' permissions: per-map grants, group memberships, and
 global flags (including admin). Attribution fields such as `createdBy` and audit log actors keep the old username.
 
 ## Upgrading from a release with LDAP login

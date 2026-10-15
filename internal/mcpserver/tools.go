@@ -236,6 +236,8 @@ const (
 	toolGetGeoObject           = "get_geo_object"
 	toolUpdateGeoObject        = "update_geo_object"
 	toolDeleteGeoObject        = "delete_geo_object"
+	toolCreateGeoObjects       = "create_geo_objects"
+	toolUpdateGeoObjects       = "update_geo_objects"
 	toolListGeoObjectGroups    = "list_geo_object_groups"
 	toolPutGeoObjectGroup      = "put_geo_object_group"
 	toolSetGeoObjectGroupColor = "set_geo_object_group_color"
@@ -251,6 +253,7 @@ func addTools(server *mcp.Server, api *apiClient) {
 	addMapAliasTools(server, api)
 	addLayerTools(server, api)
 	addGeoObjectTools(server, api)
+	addBulkGeoObjectTools(server, api)
 	addGeoObjectGroupTools(server, api)
 }
 

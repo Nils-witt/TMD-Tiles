@@ -5,15 +5,20 @@ import (
 )
 
 const (
-	argVersion  = "version"
-	argObjectID = "objectId"
-	argAlias    = "alias"
-	argColor    = "color"
+	argVersion   = "version"
+	argObjectID  = "objectId"
+	argAlias     = "alias"
+	argColor     = "color"
+	argCity      = "city"
+	argGroups    = "groups"
+	argLatitude  = "latitude"
+	argLongitude = "longitude"
 
 	// Names of the alias, layer and group the calls address.
 	testAlias = "stable"
 	testLayer = "roads"
 	testGroup = "public"
+	testCity  = "Bonn"
 )
 
 // toolCalls is a call of every tool, at least once, with the request
@@ -172,13 +177,13 @@ var toolCalls = []struct {
 	{
 		name: "geo object filters and bounding box",
 		tool: toolListGeoObjects,
-		args: map[string]any{argMapID: "m1", "city": "Bonn", "minLat": 50.5, "maxLat": 51, "minLon": 7, "maxLon": 7.25},
+		args: map[string]any{argMapID: "m1", argCity: testCity, "minLat": 50.5, "maxLat": 51, "minLon": 7, "maxLon": 7.25},
 		want: "GET /maps/{id}/version/{version}/geo-objects|/maps/m1/version/current/geo-objects|city=Bonn&maxLat=51&maxLon=7.25&minLat=50.5&minLon=7||alice||",
 	},
 	{
 		name: "create geo object",
 		tool: toolCreateGeoObject,
-		args: map[string]any{argMapID: "m1", argName: "Town hall", "latitude": 50.7, "longitude": 7.1, "city": "Bonn", "groups": []any{testGroup}},
+		args: map[string]any{argMapID: "m1", argName: "Town hall", argLatitude: 50.7, argLongitude: 7.1, argCity: testCity, argGroups: []any{testGroup}},
 		want: `POST /maps/{id}/version/{version}/geo-objects|/maps/m1/version/current/geo-objects|||alice|application/json|` +
 			`{"name":"Town hall","externalId":"","latitude":50.7,"longitude":7.1,"street":"","housenumber":"","postcode":"","city":"Bonn","cityDistrict":"","groups":["public"]}`,
 	},
@@ -192,8 +197,8 @@ var toolCalls = []struct {
 		name: "update geo object",
 		tool: toolUpdateGeoObject,
 		args: map[string]any{
-			argMapID: "m1", argVersion: "2", argObjectID: "o1", argName: "Town hall", "latitude": 50.7, "longitude": 7.1, "externalId": "x1",
-			"street": "Markt", "housenumber": "2", "postcode": "53111", "city": "Bonn", "cityDistrict": "Zentrum", "groups": []any{},
+			argMapID: "m1", argVersion: "2", argObjectID: "o1", argName: "Town hall", argLatitude: 50.7, argLongitude: 7.1, "externalId": "x1",
+			"street": "Markt", "housenumber": "2", "postcode": "53111", argCity: testCity, "cityDistrict": "Zentrum", argGroups: []any{},
 		},
 		want: `PUT /maps/{id}/version/{version}/geo-objects/{objectId}|/maps/m1/version/2/geo-objects/o1|||alice|application/json|` +
 			`{"name":"Town hall","externalId":"x1","latitude":50.7,"longitude":7.1,"street":"Markt","housenumber":"2","postcode":"53111","city":"Bonn","cityDistrict":"Zentrum","groups":[]}`,
@@ -203,6 +208,33 @@ var toolCalls = []struct {
 		tool: toolDeleteGeoObject,
 		args: map[string]any{argMapID: "m1", argObjectID: "o1"},
 		want: "DELETE /maps/{id}/version/{version}/geo-objects/{objectId}|/maps/m1/version/current/geo-objects/o1|||alice||",
+	},
+	{
+		name: "create geo objects",
+		tool: toolCreateGeoObjects,
+		args: map[string]any{argMapID: "m1", "objects": []any{
+			map[string]any{argName: "A", argLatitude: 50.7, argLongitude: 7.1},
+			map[string]any{argName: "B", argLatitude: 50.8, argLongitude: 7.2, argGroups: []any{testGroup}},
+		}},
+		want: `[{"index":0,"result":"POST /maps/{id}/version/{version}/geo-objects|/maps/m1/version/current/geo-objects|||alice|application/json|` +
+			`{\"name\":\"A\",\"externalId\":\"\",\"latitude\":50.7,\"longitude\":7.1,\"street\":\"\",\"housenumber\":\"\",` +
+			`\"postcode\":\"\",\"city\":\"\",\"cityDistrict\":\"\",\"groups\":null}"},` +
+			`{"index":1,"result":"POST /maps/{id}/version/{version}/geo-objects|/maps/m1/version/current/geo-objects|||alice|application/json|` +
+			`{\"name\":\"B\",\"externalId\":\"\",\"latitude\":50.8,\"longitude\":7.2,\"street\":\"\",\"housenumber\":\"\",` +
+			`\"postcode\":\"\",\"city\":\"\",\"cityDistrict\":\"\",\"groups\":[\"public\"]}"}]`,
+	},
+	{
+		name: "update geo objects",
+		tool: toolUpdateGeoObjects,
+		args: map[string]any{argMapID: "m1", argVersion: "2", "objects": []any{
+			map[string]any{
+				argObjectID: "o1", argName: "A", argLatitude: 50.7, argLongitude: 7.1, "externalId": "x1",
+				"street": "Markt", "housenumber": "2", "postcode": "53111", argCity: testCity, "cityDistrict": "Zentrum", argGroups: []any{},
+			},
+		}},
+		want: `[{"index":0,"result":"PUT /maps/{id}/version/{version}/geo-objects/{objectId}|/maps/m1/version/2/geo-objects/o1|||alice|application/json|` +
+			`{\"name\":\"A\",\"externalId\":\"x1\",\"latitude\":50.7,\"longitude\":7.1,\"street\":\"Markt\",\"housenumber\":\"2\",` +
+			`\"postcode\":\"53111\",\"city\":\"Bonn\",\"cityDistrict\":\"Zentrum\",\"groups\":[]}"}]`,
 	},
 	{
 		name: "list geo object groups",

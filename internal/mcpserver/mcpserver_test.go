@@ -150,8 +150,8 @@ func TestNewHandlerListsAllTools(t *testing.T) {
 		t.Fatalf("list tools: %v", err)
 	}
 
-	if len(res.Tools) != 29 {
-		t.Errorf("got %d tools, want 29", len(res.Tools))
+	if len(res.Tools) != 31 {
+		t.Errorf("got %d tools, want 31", len(res.Tools))
 	}
 
 	for _, tool := range res.Tools {

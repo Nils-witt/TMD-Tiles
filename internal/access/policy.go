@@ -189,9 +189,12 @@ func (pol Policy) ownerOrGranted(ctx context.Context, mapID uuid.UUID, username 
 // CanAdminMap reports whether p may administer mapID: manage who else may
 // access it and transfer its ownership. Global admins may, and so may the
 // map's owner, since that is part of an owner being able to do everything
-// with their map. An MCP token must list mapID, even an admin's; an API
-// key's scope isn't consulted.
+// with their map. Whatever that outcome, p's credential must also reach
+// mapID (see ScopeAllowsMap), even an admin's: administering a map is the
+// most a credential can do with it, so a scope that keeps a credential away
+// from a map must keep it from handing out access to that map too.
 func (pol Policy) CanAdminMap(ctx context.Context, p Principal, mapID uuid.UUID) (bool, error) {
+	// ScopeAllowsMap checks this too, but here it also spares the lookups.
 	if !p.tokenAllowsMap(mapID) {
 		return false, nil
 	}
@@ -201,11 +204,14 @@ func (pol Policy) CanAdminMap(ctx context.Context, p Principal, mapID uuid.UUID)
 		return false, err
 	}
 
-	if perms.IsAdmin {
-		return true, nil
+	if !perms.IsAdmin {
+		owner, err := pol.isMapOwner(ctx, mapID, p.Username)
+		if err != nil || !owner {
+			return false, err
+		}
 	}
 
-	return pol.isMapOwner(ctx, mapID, p.Username)
+	return pol.ScopeAllowsMap(ctx, p, mapID)
 }
 
 // isMapOwner reports whether username owns mapID. A map's owner starts out

@@ -246,7 +246,10 @@ func TestPolicy_CanAdminMap(t *testing.T) {
 		{caseUnknownUser, user(userGhost), false, mapPrivate, false, true},
 		{caseLookupFails, user(userAlice), true, mapPrivate, false, true},
 		{"mcp token without the map refuses before any lookup", withToken(userAdmin, store.MCPTokenGrants{}), true, mapPrivate, false, false},
-		{"api key scope isn't consulted", withKey(userAdmin, keyNoMaps), false, mapPrivate, true, false},
+		{"admin's api key with the map in scope", withKey(userAdmin, keyScoped), false, mapPrivate, true, false},
+		{"admin's api key without the map in scope", withKey(userAdmin, keyNoMaps), false, mapPrivate, false, false},
+		{"owner's api key without the map in scope", withKey(userAlice, keyNoMaps), false, mapPrivate, false, false},
+		{"a scope doesn't grant administration", withKey(userNobody, keyScoped), false, mapPrivate, false, false},
 	}
 
 	for _, tt := range tests {

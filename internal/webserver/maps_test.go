@@ -309,8 +309,9 @@ func TestRequireMapAdmin(t *testing.T) {
 		{"unknown user fails", login(userGhost), nil, mapPrivate, http.StatusInternalServerError},
 		{caseStoreError, login(userAdmin), errStore, mapPrivate, http.StatusInternalServerError},
 		{"mcp token without the map is refused before any lookup", viaMCP(userAdmin, store.MCPTokenGrants{}), errStore, mapPrivate, http.StatusForbidden},
-		// Unlike requireMapPermission, an API key's scope isn't consulted.
-		{"admin's api key without the map in scope", viaAPIKey(userAdmin, keyNoMaps), nil, mapPrivate, allowed},
+		{"owner's api key with the map in scope", viaAPIKey(userOwner, keyScoped), nil, mapPrivate, allowed},
+		{"owner's api key without the map in scope", viaAPIKey(userOwner, keyNoMaps), nil, mapPrivate, http.StatusForbidden},
+		{"admin's api key without the map in scope", viaAPIKey(userAdmin, keyNoMaps), nil, mapPrivate, http.StatusForbidden},
 	}
 
 	for _, tt := range tests {

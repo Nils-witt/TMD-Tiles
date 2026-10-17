@@ -73,7 +73,7 @@ func (f AuditLogFilter) Scope() func(*gorm.DB) *gorm.DB {
 }
 
 // RecordAuditLog appends one entry to the audit log. Callers treat this as
-// best-effort observability (see internal/webserver/auditlog.RecordAudit): a failure
+// best-effort observability (see internal/webserver/auditlog.Record): a failure
 // here is logged but never fails the mutating request it's describing.
 func (s *Store) RecordAuditLog(ctx context.Context, actor, action, entityType, entityID, detail string) error {
 	e := AuditLogEntry{Actor: actor, Action: action, EntityType: entityType, EntityID: entityID, Detail: detail}

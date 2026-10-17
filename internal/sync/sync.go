@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"nilswitt.dev/tileserve-go/internal/events"
+	"nilswitt.dev/tileserve-go/internal/mapdata"
 	"nilswitt.dev/tileserve-go/internal/store"
 	"nilswitt.dev/tileserve-go/internal/tilearchive"
 )
@@ -232,7 +233,13 @@ func removeVanishedMaps(ctx context.Context, st *store.Store, dataRoot string, r
 	for _, id := range vanishedMaps(mirrored, remoteMaps) {
 		logs.logf(remote.ID, "sync remote %s (%s): map %s is gone from the remote, deleting it locally", remote.Name, remote.ID, id)
 
-		if err := st.DeleteMap(ctx, id); err != nil && !errors.Is(err, store.ErrMapNotFound) {
+		err := mapdata.Delete(ctx, st, dataRoot, id)
+
+		switch {
+		case errors.Is(err, mapdata.ErrFilesLeft):
+			// The row is already gone; leftover files are only wasted disk.
+			logs.errf(remote.ID, "sync remote %s (%s): remove files of map %s: %v", remote.Name, remote.ID, id, err)
+		case err != nil && !errors.Is(err, store.ErrMapNotFound):
 			err = fmt.Errorf("delete vanished map %s: %w", id, err)
 			logs.errf(remote.ID, "sync remote %s (%s): %v", remote.Name, remote.ID, err)
 
@@ -240,11 +247,6 @@ func removeVanishedMaps(ctx context.Context, st *store.Store, dataRoot string, r
 		}
 
 		st.PublishEvent(events.Event{Type: events.TypeChange, Entity: events.EntityMap, Action: events.ActionDelete, ID: id.String(), MapID: id.String()})
-
-		if err := tilearchive.RemoveMapFiles(dataRoot, id); err != nil {
-			// The row is already gone; leftover files are only wasted disk.
-			logs.errf(remote.ID, "sync remote %s (%s): remove files of map %s: %v", remote.Name, remote.ID, id, err)
-		}
 	}
 
 	return nil

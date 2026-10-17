@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"nilswitt.dev/tileserve-go/internal/auth"
+	"nilswitt.dev/tileserve-go/internal/events"
 	"nilswitt.dev/tileserve-go/internal/httputil"
 	"nilswitt.dev/tileserve-go/internal/store"
 	"nilswitt.dev/tileserve-go/internal/webserver/auditlog"
@@ -135,7 +136,7 @@ func UserCreateHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "create", "user", u.Username, fmt.Sprintf("isAdmin=%v", u.IsAdmin))
+		auditlog.Record(r, st, auditlog.Admin(events.EntityUser, "create", u.Username, fmt.Sprintf("isAdmin=%v", u.IsAdmin)))
 
 		httputil.WriteJSON(w, http.StatusCreated, u)
 	}
@@ -158,7 +159,7 @@ func UserUpdateHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "update", "user", u.Username, fmt.Sprintf("isAdmin=%v passwordChanged=%v", u.IsAdmin, req.Password != ""))
+		auditlog.Record(r, st, auditlog.Admin(events.EntityUser, "update", u.Username, fmt.Sprintf("isAdmin=%v passwordChanged=%v", u.IsAdmin, req.Password != "")))
 
 		httputil.WriteJSON(w, http.StatusOK, u)
 	}
@@ -186,7 +187,7 @@ func UserDeleteHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "delete", "user", username, "")
+		auditlog.Record(r, st, auditlog.Admin(events.EntityUser, "delete", username, ""))
 
 		w.WriteHeader(http.StatusNoContent)
 	}

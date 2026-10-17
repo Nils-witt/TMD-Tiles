@@ -141,7 +141,7 @@ func MCPTokenCreateHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "create", "mcp_token", rec.ID.String(), fmt.Sprintf("owner=%s name=%q %s", username, req.Name, describeMCPTokenGrants(rec.Grants)))
+		auditlog.Record(r, st, auditlog.MCPToken("create", rec.ID, username, fmt.Sprintf("name=%q %s", req.Name, describeMCPTokenGrants(rec.Grants))))
 
 		httputil.WriteJSON(w, http.StatusCreated, createdMCPToken{MCPTokenRecord: rec, Token: token})
 	}
@@ -259,7 +259,7 @@ func revokeMCPToken(w http.ResponseWriter, r *http.Request, st *store.Store, use
 		return
 	}
 
-	auditlog.RecordAudit(r, st, "revoke", "mcp_token", id.String(), "owner="+username)
+	auditlog.Record(r, st, auditlog.MCPToken("revoke", id, username, ""))
 
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -281,5 +281,5 @@ func addCreatedMapToMCPToken(r *http.Request, st *store.Store, mapID uuid.UUID) 
 		return
 	}
 
-	auditlog.RecordAudit(r, st, "update", "mcp_token", token.ID.String(), fmt.Sprintf("owner=%s addedMap=%s", token.Username, mapID))
+	auditlog.Record(r, st, auditlog.MCPToken("update", token.ID, token.Username, "addedMap="+mapID.String()))
 }

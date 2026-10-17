@@ -11,30 +11,30 @@ import (
 	"nilswitt.dev/tileserve-go/internal/store"
 )
 
-// RecordAudit best-effort records one audit log entry, attributed to the
-// acting user of r, describing a mutating action that has just succeeded.
-// Persisting the entry is secondary to the request it's describing: a
-// failure here is logged (mirroring package sync's LogStore precedent, where
-// observability is additive, not load-bearing) rather than turned into an
-// error response for an action that has already taken effect.
+// Record best-effort records c, a mutation that has just succeeded, as one
+// audit log entry attributed to the acting user of r. Persisting the entry
+// is secondary to the request it's describing: a failure here is logged
+// (mirroring package sync's LogStore precedent, where observability is
+// additive, not load-bearing) rather than turned into an error response for
+// an action that has already taken effect.
 //
 // Because every successful mutation passes through here, it is also where
 // the change is published to WebSocket subscribers (see package events) —
 // whether or not the audit entry itself could be persisted.
-func RecordAudit(r *http.Request, st *store.Store, action, entityType, entityID, detail string) {
+func Record(r *http.Request, st *store.Store, c Change) {
 	actor := auth.UsernameFromContext(r.Context())
 
-	if err := st.RecordAuditLog(r.Context(), actor, action, entityType, entityID, detail); err != nil {
+	if err := st.RecordAuditLog(r.Context(), actor, c.action, c.entity, c.entityID, c.detail); err != nil {
 		// actor/entityID may carry attacker-influenced content (a username,
 		// or a composite id built from one); %q (rather than %s) escapes any
 		// embedded newline so it can't forge what looks like a second,
 		// unrelated log line.
-		log.Printf("record audit log (actor=%q action=%s entityType=%s entityId=%q): %v", actor, action, entityType, entityID, err)
+		log.Printf("record audit log (actor=%q action=%s entityType=%s entityId=%q): %v", actor, c.action, c.entity, c.entityID, err)
 	} else {
 		st.PublishEvent(events.Event{Type: events.TypeChange, Entity: events.EntityAuditLog, Action: events.ActionCreate})
 	}
 
-	st.PublishEvent(eventFromAudit(action, entityType, entityID, detail))
+	st.PublishEvent(c.event())
 }
 
 // AuditLogsCollectionHandler serves GET /audit-logs: an admin-only listing

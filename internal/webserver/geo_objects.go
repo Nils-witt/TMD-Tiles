@@ -183,7 +183,7 @@ func GeoObjectCreateHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "create", "geo_object", g.UUID.String(), fmt.Sprintf("map=%s version=%s name=%q", mapID, version, g.Name))
+		auditlog.Record(r, st, auditlog.GeoObject("create", mapID, version, g.UUID, fmt.Sprintf("name=%q", g.Name)))
 
 		httputil.WriteJSON(w, http.StatusCreated, g)
 	}
@@ -288,7 +288,7 @@ func GeoObjectUpdateHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "update", "geo_object", g.UUID.String(), fmt.Sprintf("map=%s version=%s name=%q", mapID, version, g.Name))
+		auditlog.Record(r, st, auditlog.GeoObject("update", mapID, version, g.UUID, fmt.Sprintf("name=%q", g.Name)))
 
 		httputil.WriteJSON(w, http.StatusOK, g)
 	}
@@ -329,7 +329,7 @@ func GeoObjectDeleteHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "delete", "geo_object", id.String(), fmt.Sprintf("map=%s version=%s", mapID, version))
+		auditlog.Record(r, st, auditlog.GeoObject("delete", mapID, version, id, ""))
 
 		w.WriteHeader(http.StatusNoContent)
 	}

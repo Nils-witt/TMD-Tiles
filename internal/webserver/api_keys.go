@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tileserve-go/internal/auth"
+	"nilswitt.dev/tileserve-go/internal/events"
 	"nilswitt.dev/tileserve-go/internal/httputil"
 	"nilswitt.dev/tileserve-go/internal/webserver/auditlog"
 
@@ -111,7 +112,7 @@ func APIKeyCreateHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "create", "api_key", rec.ID.String(), fmt.Sprintf("owner=%s name=%q", username, req.Name))
+		auditlog.Record(r, st, auditlog.Admin(events.EntityAPIKey, "create", rec.ID.String(), fmt.Sprintf("owner=%s name=%q", username, req.Name)))
 
 		httputil.WriteJSON(w, http.StatusCreated, rec)
 	}
@@ -133,7 +134,7 @@ func APIKeyDeleteHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "revoke", "api_key", id.String(), "owner="+username)
+		auditlog.Record(r, st, auditlog.Admin(events.EntityAPIKey, "revoke", id.String(), "owner="+username))
 
 		w.WriteHeader(http.StatusNoContent)
 	}
@@ -181,7 +182,7 @@ func APIKeyScopesClearHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "revoke", "api_key_scope", id.String(), "owner="+username+" cleared all scopes")
+		auditlog.Record(r, st, auditlog.Admin(events.EntityAPIKeyScope, "revoke", id.String(), "owner="+username+" cleared all scopes"))
 
 		w.WriteHeader(http.StatusNoContent)
 	}
@@ -221,7 +222,7 @@ func APIKeyScopeSetHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "grant", "api_key_scope", id.String()+":"+mapID.String(), fmt.Sprintf("owner=%s versions=%v", username, req.Versions))
+		auditlog.Record(r, st, auditlog.Admin(events.EntityAPIKeyScope, "grant", id.String()+":"+mapID.String(), fmt.Sprintf("owner=%s versions=%v", username, req.Versions)))
 
 		httputil.WriteJSON(w, http.StatusOK, scope)
 	}
@@ -249,7 +250,7 @@ func APIKeyScopeDeleteHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "revoke", "api_key_scope", id.String()+":"+mapID.String(), "owner="+username)
+		auditlog.Record(r, st, auditlog.Admin(events.EntityAPIKeyScope, "revoke", id.String()+":"+mapID.String(), "owner="+username))
 
 		w.WriteHeader(http.StatusNoContent)
 	}

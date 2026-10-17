@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"nilswitt.dev/tileserve-go/internal/auth"
+	"nilswitt.dev/tileserve-go/internal/events"
 	"nilswitt.dev/tileserve-go/internal/httputil"
 	"nilswitt.dev/tileserve-go/internal/webserver/auditlog"
 
@@ -99,7 +100,7 @@ func SyncRemoteCreateHandler(st *store.Store, mgr syncManager) http.HandlerFunc 
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "create", "sync_remote", sr.ID.String(), fmt.Sprintf("name=%q baseUrl=%q", sr.Name, sr.BaseURL))
+		auditlog.Record(r, st, auditlog.Admin(events.EntitySyncRemote, "create", sr.ID.String(), fmt.Sprintf("name=%q baseUrl=%q", sr.Name, sr.BaseURL)))
 
 		mgr.Reconcile(r.Context())
 
@@ -207,7 +208,7 @@ func SyncRemoteUpdateHandler(st *store.Store) http.HandlerFunc {
 			}
 		}
 
-		auditlog.RecordAudit(r, st, "update", "sync_remote", sr.ID.String(), fmt.Sprintf("name=%q baseUrl=%q enabled=%v", sr.Name, sr.BaseURL, sr.Enabled))
+		auditlog.Record(r, st, auditlog.Admin(events.EntitySyncRemote, "update", sr.ID.String(), fmt.Sprintf("name=%q baseUrl=%q enabled=%v", sr.Name, sr.BaseURL, sr.Enabled)))
 
 		httputil.WriteJSON(w, http.StatusOK, sr)
 	}
@@ -229,7 +230,7 @@ func SyncRemoteDeleteHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "delete", "sync_remote", id.String(), "")
+		auditlog.Record(r, st, auditlog.Admin(events.EntitySyncRemote, "delete", id.String(), ""))
 
 		w.WriteHeader(http.StatusNoContent)
 	}
@@ -250,7 +251,7 @@ func SyncRemoteTriggerHandler(st *store.Store, mgr syncManager) http.HandlerFunc
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "trigger", "sync_remote", id.String(), "")
+		auditlog.Record(r, st, auditlog.Admin(events.EntitySyncRemote, "trigger", id.String(), ""))
 
 		w.WriteHeader(http.StatusAccepted)
 	}

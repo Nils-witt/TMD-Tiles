@@ -204,7 +204,7 @@ func MapLayerPutHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "update", "map_version_layer", p.mapID.String()+":"+p.version+":"+p.name, "")
+		auditlog.Record(r, st, auditlog.MapLayer("update", p.mapID, p.version, p.name, ""))
 
 		httputil.WriteJSON(w, http.StatusOK, info)
 	}
@@ -235,7 +235,7 @@ func MapLayerColorPutHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "update", "map_version_layer", p.mapID.String()+":"+p.version+":"+p.name, "color")
+		auditlog.Record(r, st, auditlog.MapLayer("update", p.mapID, p.version, p.name, "color"))
 
 		httputil.WriteJSON(w, http.StatusOK, info)
 	}
@@ -287,7 +287,7 @@ func MapLayerDeleteHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "delete", "map_version_layer", p.mapID.String()+":"+p.version+":"+p.name, "")
+		auditlog.Record(r, st, auditlog.MapLayer("delete", p.mapID, p.version, p.name, ""))
 
 		w.WriteHeader(http.StatusNoContent)
 	}

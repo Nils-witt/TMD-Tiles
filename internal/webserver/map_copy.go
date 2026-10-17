@@ -173,7 +173,7 @@ func MapCopyHandler(st *store.Store, dataRoot string) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "copy", "map", m.UUID.String(), fmt.Sprintf("source=%s name=%q versions=%d permissions=%v", id, m.Name, len(plan.versions), plan.permissions))
+		auditlog.Record(r, st, auditlog.Map("copy", m.UUID, fmt.Sprintf("source=%s name=%q versions=%d permissions=%v", id, m.Name, len(plan.versions), plan.permissions)))
 		addCreatedMapToMCPToken(r, st, m.UUID)
 
 		httputil.WriteJSON(w, http.StatusCreated, m)

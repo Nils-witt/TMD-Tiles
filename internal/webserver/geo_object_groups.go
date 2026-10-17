@@ -135,7 +135,7 @@ func GeoObjectGroupPutHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "update", "geo_object_group", p.mapID.String()+":"+p.version+":"+p.name, "")
+		auditlog.Record(r, st, auditlog.GeoObjectGroup("update", p.mapID, p.version, p.name, ""))
 
 		httputil.WriteJSON(w, http.StatusOK, info)
 	}
@@ -167,7 +167,7 @@ func GeoObjectGroupColorPutHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "update", "geo_object_group", p.mapID.String()+":"+p.version+":"+p.name, "color")
+		auditlog.Record(r, st, auditlog.GeoObjectGroup("update", p.mapID, p.version, p.name, "color"))
 
 		httputil.WriteJSON(w, http.StatusOK, info)
 	}
@@ -213,7 +213,7 @@ func GeoObjectGroupDeleteHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "delete", "geo_object_group", p.mapID.String()+":"+p.version+":"+p.name, "")
+		auditlog.Record(r, st, auditlog.GeoObjectGroup("delete", p.mapID, p.version, p.name, ""))
 
 		w.WriteHeader(http.StatusNoContent)
 	}

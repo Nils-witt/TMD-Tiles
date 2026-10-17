@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -18,6 +17,7 @@ import (
 	"nilswitt.dev/tileserve-go/internal/httputil"
 	"nilswitt.dev/tileserve-go/internal/webserver/auditlog"
 
+	"nilswitt.dev/tileserve-go/internal/mapdata"
 	"nilswitt.dev/tileserve-go/internal/store"
 	"nilswitt.dev/tileserve-go/internal/tilearchive"
 )
@@ -430,7 +430,7 @@ func MapCreateHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "create", "map", m.UUID.String(), fmt.Sprintf("name=%q visibleToAll=%v anonymousAllowed=%v", m.Name, m.VisibleToAll, m.AnonymousAllowed))
+		auditlog.Record(r, st, auditlog.Map("create", m.UUID, fmt.Sprintf("name=%q visibleToAll=%v anonymousAllowed=%v", m.Name, m.VisibleToAll, m.AnonymousAllowed)))
 		addCreatedMapToMCPToken(r, st, m.UUID)
 
 		httputil.WriteJSON(w, http.StatusCreated, m)
@@ -510,7 +510,7 @@ func updateMapItem(w http.ResponseWriter, r *http.Request, st *store.Store, id u
 		return
 	}
 
-	auditlog.RecordAudit(r, st, "update", "map", m.UUID.String(), fmt.Sprintf("name=%q visibleToAll=%v anonymousAllowed=%v", m.Name, m.VisibleToAll, m.AnonymousAllowed))
+	auditlog.Record(r, st, auditlog.Map("update", m.UUID, fmt.Sprintf("name=%q visibleToAll=%v anonymousAllowed=%v", m.Name, m.VisibleToAll, m.AnonymousAllowed)))
 
 	httputil.WriteJSON(w, http.StatusOK, m)
 }
@@ -525,16 +525,20 @@ func deleteMapItem(w http.ResponseWriter, r *http.Request, st *store.Store, data
 		return
 	}
 
-	if err := st.DeleteMap(r.Context(), id); err != nil {
-		writeStoreError(w, err, store.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to delete map")
+	err := mapdata.Delete(r.Context(), st, dataRoot, id)
+
+	switch {
+	case errors.Is(err, store.ErrMapNotFound):
+		http.Error(w, "map not found", http.StatusNotFound)
+		return
+	case errors.Is(err, mapdata.ErrFilesLeft):
+		slog.Error("failed to remove map data files", "map_id", id, "error", err)
+	case err != nil:
+		http.Error(w, "failed to delete map", http.StatusInternalServerError)
 		return
 	}
 
-	if err := tilearchive.RemoveMapFiles(dataRoot, id); err != nil {
-		slog.Error("failed to remove map data files", "map_id", id, "error", err)
-	}
-
-	auditlog.RecordAudit(r, st, "delete", "map", id.String(), "")
+	auditlog.Record(r, st, auditlog.Map("delete", id, ""))
 
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -604,9 +608,11 @@ func MapVersionDeleteHandler(st *store.Store, dataRoot string) http.HandlerFunc 
 			return
 		}
 
-		err = st.DeleteMapVersion(r.Context(), id, version)
+		err = mapdata.DeleteVersion(r.Context(), st, dataRoot, id, version)
 
 		switch {
+		case errors.Is(err, mapdata.ErrFilesLeft):
+			slog.Error("failed to remove map version files", "map_id", id, "version", version, "error", err)
 		case errors.Is(err, store.ErrMapNotFound):
 			http.Error(w, "map not found", http.StatusNotFound)
 			return
@@ -624,15 +630,7 @@ func MapVersionDeleteHandler(st *store.Store, dataRoot string) http.HandlerFunc 
 			return
 		}
 
-		if err := os.RemoveAll(tilearchive.MapVersionDir(dataRoot, id, version)); err != nil {
-			slog.Error("failed to remove map version directory", "map_id", id, "version", version, "error", err)
-		}
-
-		if err := os.Remove(tilearchive.MapVersionArchivePath(dataRoot, id, version)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			slog.Error("failed to remove map version archive", "map_id", id, "version", version, "error", err)
-		}
-
-		auditlog.RecordAudit(r, st, "delete", "map_version", id.String()+":"+version, "")
+		auditlog.Record(r, st, auditlog.MapVersion("delete", id, version))
 
 		w.WriteHeader(http.StatusNoContent)
 	}
@@ -710,7 +708,7 @@ func MapPermissionSetHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "grant", "map_permission", id.String()+":"+username, describeGrant(req.grant()))
+		auditlog.Record(r, st, auditlog.MapPermission("grant", id, username, describeGrant(req.grant())))
 
 		httputil.WriteJSON(w, http.StatusOK, p)
 	}
@@ -737,7 +735,7 @@ func MapPermissionDeleteHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "revoke", "map_permission", id.String()+":"+username, "")
+		auditlog.Record(r, st, auditlog.MapPermission("revoke", id, username, ""))
 
 		w.WriteHeader(http.StatusNoContent)
 	}
@@ -802,7 +800,7 @@ func GroupMapPermissionSetHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "grant", "group_map_permission", id.String()+":"+groupID.String(), describeGrant(req.grant()))
+		auditlog.Record(r, st, auditlog.GroupMapPermission("grant", id, groupID, describeGrant(req.grant())))
 
 		httputil.WriteJSON(w, http.StatusOK, p)
 	}
@@ -832,7 +830,7 @@ func GroupMapPermissionDeleteHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "revoke", "group_map_permission", id.String()+":"+groupID.String(), "")
+		auditlog.Record(r, st, auditlog.GroupMapPermission("revoke", id, groupID, ""))
 
 		w.WriteHeader(http.StatusNoContent)
 	}
@@ -897,7 +895,7 @@ func MapOwnerSetHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "update", "map_owner", id.String(), "owner="+req.Owner)
+		auditlog.Record(r, st, auditlog.MapOwner("update", id, req.Owner))
 
 		httputil.WriteJSON(w, http.StatusOK, mapOwnerRequest{Owner: m.Owner})
 	}

@@ -3,109 +3,137 @@ package auditlog
 import (
 	"testing"
 
+	"github.com/google/uuid"
+
 	"nilswitt.dev/tileserve-go/internal/events"
 )
 
-func TestEventFromAudit(t *testing.T) {
-	t.Parallel()
+const (
+	actionUpdate = "update"
+	actionDelete = "delete"
+	actionGrant  = "grant"
+	actionCreate = "create"
+	actionRevoke = "revoke"
 
-	const (
-		actionUpdate = "update"
-		actionDelete = "delete"
-		actionGrant  = "grant"
-		actionCreate = "create"
+	testUser = "bob"
 
-		entityGeoObject = "geo_object"
+	testMapID   = "11111111-1111-1111-1111-111111111111"
+	testGroupID = "22222222-2222-2222-2222-222222222222"
+	testObjID   = "33333333-3333-3333-3333-333333333333"
+)
 
-		mapID   = "11111111-1111-1111-1111-111111111111"
-		groupID = "22222222-2222-2222-2222-222222222222"
-		objID   = "33333333-3333-3333-3333-333333333333"
-	)
+// changeCase is one constructor call and the audit log entry and event it
+// must produce.
+type changeCase struct {
+	name     string
+	change   Change
+	entityID string
+	detail   string
+	event    events.Event // Type is filled in by the tests
+}
 
-	tests := []struct {
-		name                                 string
-		action, entityType, entityID, detail string
-		want                                 events.Event
-	}{
+// changeCases covers every constructor, and every way the handlers call
+// them.
+func changeCases() []changeCase {
+	mapID, groupID, objID := uuid.MustParse(testMapID), uuid.MustParse(testGroupID), uuid.MustParse(testObjID)
+
+	return []changeCase{
 		{
-			name: "map", action: actionUpdate, entityType: "map", entityID: mapID, detail: `name="a b" visibleToAll=true`,
-			want: events.Event{Entity: "map", Action: actionUpdate, ID: mapID, MapID: mapID},
+			"map", Map(actionUpdate, mapID, `name="a b" visibleToAll=true`), testMapID, `name="a b" visibleToAll=true`,
+			events.Event{Entity: "map", Action: actionUpdate, ID: testMapID, MapID: testMapID},
 		},
 		{
-			name: "map owner", action: actionUpdate, entityType: "map_owner", entityID: mapID, detail: "owner=bob",
-			want: events.Event{Entity: "map_owner", Action: actionUpdate, ID: mapID, MapID: mapID},
+			"map owner", MapOwner(actionUpdate, mapID, testUser), testMapID, "owner=" + testUser,
+			events.Event{Entity: "map_owner", Action: actionUpdate, ID: testMapID, MapID: testMapID},
 		},
 		{
-			name: "map version upload", action: "upload", entityType: "map_version", entityID: mapID + ":7",
-			want: events.Event{Entity: "map_version", Action: "upload", ID: "7", MapID: mapID, Version: "7"},
+			"map version upload", MapVersion("upload", mapID, "7"), testMapID + ":7", "",
+			events.Event{Entity: "map_version", Action: "upload", ID: "7", MapID: testMapID, Version: "7"},
 		},
 		{
-			name: "map version layer", action: actionDelete, entityType: "map_version_layer", entityID: mapID + ":7:roads",
-			want: events.Event{Entity: "map_version_layer", Action: actionDelete, ID: "roads", MapID: mapID, Version: "7"},
+			"map version layer", MapLayer(actionDelete, mapID, "7", "roads", ""), testMapID + ":7:roads", "",
+			events.Event{Entity: "map_version_layer", Action: actionDelete, ID: "roads", MapID: testMapID, Version: "7"},
 		},
 		{
-			name: "geo object group", action: actionDelete, entityType: "geo_object_group", entityID: mapID + ":7:residential",
-			want: events.Event{Entity: "geo_object_group", Action: actionDelete, ID: "residential", MapID: mapID, Version: "7"},
+			"map version layer color", MapLayer(actionUpdate, mapID, "7", "roads", "color"), testMapID + ":7:roads", "color",
+			events.Event{Entity: "map_version_layer", Action: actionUpdate, ID: "roads", MapID: testMapID, Version: "7"},
 		},
 		{
-			name: "map alias", action: actionUpdate, entityType: "map_alias", entityID: mapID + ":stable", detail: "version=7",
-			want: events.Event{Entity: "map_alias", Action: actionUpdate, ID: "stable", MapID: mapID},
+			"geo object group", GeoObjectGroup(actionDelete, mapID, "7", "residential", ""), testMapID + ":7:residential", "",
+			events.Event{Entity: "geo_object_group", Action: actionDelete, ID: "residential", MapID: testMapID, Version: "7"},
 		},
 		{
-			name: "map permission targets the user", action: actionGrant, entityType: "map_permission", entityID: mapID + ":alice",
-			want: events.Event{Entity: "map_permission", Action: actionGrant, ID: "alice", MapID: mapID, Username: "alice"},
+			"map alias", MapAlias(actionUpdate, mapID, "stable", "version=7"), testMapID + ":stable", "version=7",
+			events.Event{Entity: "map_alias", Action: actionUpdate, ID: "stable", MapID: testMapID},
 		},
 		{
-			name: "group map permission targets the group", action: "revoke", entityType: "group_map_permission", entityID: mapID + ":" + groupID,
-			want: events.Event{Entity: "group_map_permission", Action: "revoke", ID: groupID, MapID: mapID, GroupID: groupID},
+			"map permission targets the user", MapPermission(actionGrant, mapID, "alice", "canView=true"), testMapID + ":alice", "canView=true",
+			events.Event{Entity: "map_permission", Action: actionGrant, ID: "alice", MapID: testMapID, Username: "alice"},
 		},
 		{
-			name: "geo object create", action: actionCreate, entityType: entityGeoObject, entityID: objID, detail: `map=` + mapID + ` version=7 name="x"`,
-			want: events.Event{Entity: entityGeoObject, Action: actionCreate, ID: objID, MapID: mapID, Version: "7"},
+			"group map permission targets the group", GroupMapPermission(actionRevoke, mapID, groupID, ""), testMapID + ":" + testGroupID, "",
+			events.Event{Entity: "group_map_permission", Action: actionRevoke, ID: testGroupID, MapID: testMapID, GroupID: testGroupID},
 		},
 		{
-			name: "geo object delete", action: actionDelete, entityType: entityGeoObject, entityID: objID, detail: "map=" + mapID + " version=7",
-			want: events.Event{Entity: entityGeoObject, Action: actionDelete, ID: objID, MapID: mapID, Version: "7"},
+			"geo object create", GeoObject(actionCreate, mapID, "7", objID, `name="x"`), testObjID, `map=` + testMapID + ` version=7 name="x"`,
+			events.Event{Entity: "geo_object", Action: actionCreate, ID: testObjID, MapID: testMapID, Version: "7"},
 		},
 		{
-			name: "geo object name can't spoof the map", action: actionUpdate, entityType: entityGeoObject, entityID: objID,
-			detail: `map=` + mapID + ` version=7 name="x map=evil version=9"`,
-			want:   events.Event{Entity: entityGeoObject, Action: actionUpdate, ID: objID, MapID: mapID, Version: "7"},
+			"geo object delete", GeoObject(actionDelete, mapID, "7", objID, ""), testObjID, "map=" + testMapID + " version=7",
+			events.Event{Entity: "geo_object", Action: actionDelete, ID: testObjID, MapID: testMapID, Version: "7"},
 		},
 		{
-			name: "geo object with unparsable detail has no map", action: actionUpdate, entityType: entityGeoObject, entityID: objID, detail: "garbage",
-			want: events.Event{Entity: entityGeoObject, Action: actionUpdate, ID: objID},
+			"geo object name can't spoof the map", GeoObject(actionUpdate, mapID, "7", objID, `name="x map=evil version=9"`),
+			testObjID, `map=` + testMapID + ` version=7 name="x map=evil version=9"`,
+			events.Event{Entity: "geo_object", Action: actionUpdate, ID: testObjID, MapID: testMapID, Version: "7"},
 		},
 		{
-			name: "user", action: actionDelete, entityType: "user", entityID: "bob",
-			want: events.Event{Entity: "user", Action: actionDelete, ID: "bob"},
+			"mcp token targets its owner", MCPToken(actionCreate, objID, testUser, `name="owner=evil"`), testObjID, "owner=" + testUser + ` name="owner=evil"`,
+			events.Event{Entity: "mcp_token", Action: actionCreate, ID: testObjID, Username: testUser},
 		},
 		{
-			name: "group", action: actionCreate, entityType: "group", entityID: groupID,
-			want: events.Event{Entity: "group", Action: actionCreate, ID: groupID},
+			"mcp token revoke", MCPToken(actionRevoke, objID, testUser, ""), testObjID, "owner=" + testUser,
+			events.Event{Entity: "mcp_token", Action: actionRevoke, ID: testObjID, Username: testUser},
 		},
 		{
-			name: "api key scope stays admin-scoped", action: actionGrant, entityType: "api_key_scope", entityID: groupID + ":" + mapID,
-			want: events.Event{Entity: "api_key_scope", Action: actionGrant, ID: groupID + ":" + mapID},
+			"user", Admin(events.EntityUser, actionDelete, testUser, ""), testUser, "",
+			events.Event{Entity: "user", Action: actionDelete, ID: testUser},
 		},
 		{
-			name: "mcp token targets its owner", action: actionCreate, entityType: "mcp_token", entityID: objID, detail: `owner=bob name="owner=evil"`,
-			want: events.Event{Entity: "mcp_token", Action: actionCreate, ID: objID, Username: "bob"},
+			"group", Admin(events.EntityGroup, actionCreate, testGroupID, "name=g isAdmin=false"), testGroupID, "name=g isAdmin=false",
+			events.Event{Entity: "group", Action: actionCreate, ID: testGroupID},
 		},
 		{
-			name: "sync remote", action: "trigger", entityType: "sync_remote", entityID: groupID,
-			want: events.Event{Entity: "sync_remote", Action: "trigger", ID: groupID},
+			"api key scope stays admin-scoped", Admin(events.EntityAPIKeyScope, actionGrant, testGroupID+":"+testMapID, "owner="+testUser+" versions=[]"),
+			testGroupID + ":" + testMapID, "owner=" + testUser + " versions=[]",
+			events.Event{Entity: "api_key_scope", Action: actionGrant, ID: testGroupID + ":" + testMapID},
+		},
+		{
+			"sync remote", Admin(events.EntitySyncRemote, "trigger", testGroupID, ""), testGroupID, "",
+			events.Event{Entity: "sync_remote", Action: "trigger", ID: testGroupID},
 		},
 	}
+}
 
-	for _, tt := range tests {
+func TestChange(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range changeCases() {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			tt.want.Type = events.TypeChange
+			c := tt.change
 
-			if got := eventFromAudit(tt.action, tt.entityType, tt.entityID, tt.detail); got != tt.want {
-				t.Errorf("eventFromAudit() = %+v, want %+v", got, tt.want)
+			if c.entity != tt.event.Entity || c.action != tt.event.Action || c.entityID != tt.entityID || c.detail != tt.detail {
+				t.Errorf("audit entry = (%s, %s, %q, %q), want (%s, %s, %q, %q)",
+					c.entity, c.action, c.entityID, c.detail, tt.event.Entity, tt.event.Action, tt.entityID, tt.detail)
+			}
+
+			want := tt.event
+			want.Type = events.TypeChange
+
+			if got := c.event(); got != want {
+				t.Errorf("event() = %+v, want %+v", got, want)
 			}
 		})
 	}

@@ -129,7 +129,7 @@ func MapAliasSetHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "update", "map_alias", id.String()+":"+alias, "version="+req.Version)
+		auditlog.Record(r, st, auditlog.MapAlias("update", id, alias, "version="+req.Version))
 
 		httputil.WriteJSON(w, http.StatusOK, a)
 	}
@@ -159,7 +159,7 @@ func MapAliasDeleteHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "delete", "map_alias", id.String()+":"+alias, "")
+		auditlog.Record(r, st, auditlog.MapAlias("delete", id, alias, ""))
 
 		w.WriteHeader(http.StatusNoContent)
 	}

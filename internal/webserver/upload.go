@@ -95,7 +95,7 @@ func UploadMapVersionHandler(st *store.Store, dataRoot string) http.HandlerFunc 
 			slog.Error("failed to store version archive", "map_id", id, "version", m.CurrentVersion, "error", err)
 		}
 
-		auditlog.RecordAudit(r, st, "upload", "map_version", id.String()+":"+m.CurrentVersion, "")
+		auditlog.Record(r, st, auditlog.MapVersion("upload", id, m.CurrentVersion))
 
 		httputil.WriteJSON(w, http.StatusCreated, m)
 	}

@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"nilswitt.dev/tileserve-go/internal/auth"
+	"nilswitt.dev/tileserve-go/internal/events"
 	"nilswitt.dev/tileserve-go/internal/httputil"
 	"nilswitt.dev/tileserve-go/internal/store"
 	"nilswitt.dev/tileserve-go/internal/webserver/auditlog"
@@ -96,7 +97,7 @@ func GroupCreateHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "create", "group", g.ID.String(), fmt.Sprintf("name=%s isAdmin=%v", g.Name, g.IsAdmin))
+		auditlog.Record(r, st, auditlog.Admin(events.EntityGroup, "create", g.ID.String(), fmt.Sprintf("name=%s isAdmin=%v", g.Name, g.IsAdmin)))
 
 		httputil.WriteJSON(w, http.StatusCreated, g)
 	}
@@ -133,7 +134,7 @@ func GroupUpdateHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "update", "group", g.ID.String(), fmt.Sprintf("name=%s isAdmin=%v", g.Name, g.IsAdmin))
+		auditlog.Record(r, st, auditlog.Admin(events.EntityGroup, "update", g.ID.String(), fmt.Sprintf("name=%s isAdmin=%v", g.Name, g.IsAdmin)))
 
 		httputil.WriteJSON(w, http.StatusOK, g)
 	}
@@ -156,7 +157,7 @@ func GroupDeleteHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.RecordAudit(r, st, "delete", "group", id.String(), "")
+		auditlog.Record(r, st, auditlog.Admin(events.EntityGroup, "delete", id.String(), ""))
 
 		w.WriteHeader(http.StatusNoContent)
 	}

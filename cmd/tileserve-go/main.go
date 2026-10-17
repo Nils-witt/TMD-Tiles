@@ -304,7 +304,7 @@ func run(config *ApplicationConfig) error {
 	defer st.Close()
 
 	// hub fans entity-change notices out to WebSocket clients. The store (for
-	// handler mutations, via auditlog.RecordAudit) and the sync manager both
+	// handler mutations, via auditlog.Record) and the sync manager both
 	// publish through st; it must be set before anything else uses st.
 	hub := events.NewHub()
 	st.SetPublisher(hub)

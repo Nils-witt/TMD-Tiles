@@ -10,10 +10,10 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"slices"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"nilswitt.dev/tileserve-go/internal/access"
 	"nilswitt.dev/tileserve-go/internal/auth"
 	"nilswitt.dev/tileserve-go/internal/httputil"
 	"nilswitt.dev/tileserve-go/internal/webserver/auditlog"
@@ -98,99 +98,19 @@ func readColorBody(w http.ResponseWriter, r *http.Request, maxSize int64, normal
 	return &c, true
 }
 
-// scopedMapAllowed reports whether the credential authenticating this
-// request may access mapID at all: an API key must have mapID in its scope,
-// an MCP token in its map list (see mcpTokenMapAllowed). A request
-// authenticated by a human login token always passes — scoping only ever
-// restricts a credential's own access, never a user's login session.
-func scopedMapAllowed(ctx context.Context, st *store.Store, mapID uuid.UUID) (bool, error) {
-	if !mcpTokenMapAllowed(ctx, mapID) {
-		return false, nil
-	}
+// requireMapPermission checks that the acting user may perform act on mapID
+// (see access.Policy.CanActOnMap), writing a 403, or a 500 if that can't be
+// checked, and returning false if not.
+func requireMapPermission(w http.ResponseWriter, r *http.Request, st access.Store, mapID uuid.UUID, act access.Action) bool {
+	allowed, err := access.New(st).CanActOnMap(r.Context(), access.PrincipalFromContext(r.Context()), mapID, act)
 
-	apiKeyID, ok := auth.APIKeyIDFromContext(ctx)
-	if !ok {
-		return true, nil
-	}
-
-	return st.APIKeyCanAccessMap(ctx, apiKeyID, mapID)
+	return requireAllowed(w, allowed, err)
 }
 
-// scopedMapVersionAllowed reports whether the credential authenticating this
-// request may access version of mapID. See scopedMapAllowed; an MCP token's
-// map list covers every version of a listed map.
-func scopedMapVersionAllowed(ctx context.Context, st *store.Store, mapID uuid.UUID, version string) (bool, error) {
-	if !mcpTokenMapAllowed(ctx, mapID) {
-		return false, nil
-	}
-
-	apiKeyID, ok := auth.APIKeyIDFromContext(ctx)
-	if !ok {
-		return true, nil
-	}
-
-	return st.APIKeyCanAccessMapVersion(ctx, apiKeyID, mapID, version)
-}
-
-// mcpTokenMapAllowed reports whether the MCP token (if any) authenticating
-// this request has mapID in its map list (see
-// store.MCPTokenGrants.MapAllowed). A request authenticated any other way
-// passes.
-func mcpTokenMapAllowed(ctx context.Context, mapID uuid.UUID) bool {
-	token, ok := auth.MCPTokenFromContext(ctx)
-	return !ok || token.Grants.MapAllowed(mapID)
-}
-
-// isMapOwner reports whether username is mapID's owner. An owner can do
-// everything with their own map, regardless of global or per-map grants (see
-// requireMapPermission/requireMapAdmin). A map's owner starts out as its
-// creator but can be transferred to someone else later (see
-// updateMapOwnerItem), so this is not always the same as who created it. A
-// nonexistent map reports false rather than an error, matching
-// requireMapPermission's existing behavior of deferring the not-found case
-// to the underlying store operation.
-func isMapOwner(ctx context.Context, st *store.Store, mapID uuid.UUID, username string) (bool, error) {
-	m, err := st.GetMap(ctx, mapID)
-	if errors.Is(err, store.ErrMapNotFound) {
-		return false, nil
-	}
-
-	if err != nil {
-		return false, err
-	}
-
-	return m.Owner == username, nil
-}
-
-// requireMapPermission checks whether the acting user may perform an action
-// on a specific map: it passes if their global permissions allow it (admins
-// always pass), if they own the map (who can do everything with it), or
-// failing that, if they hold a matching per-map grant. A per-map
-// grant only ever adds capability on top of the global flags, never removes
-// it. Regardless of that outcome, a request authenticated by an API key or
-// MCP token additionally requires mapID to be within its scope (see
-// scopedMapAllowed) — scope only ever narrows what the request could
-// otherwise do.
-func requireMapPermission(w http.ResponseWriter, r *http.Request, st *store.Store, mapID uuid.UUID, globalAllowed func(store.Permissions) bool, mapAllowed func(store.MapPermission) bool) bool {
-	perms, ok := GetPermissionsOrFail(w, r, st)
-	if !ok {
-		return false
-	}
-
-	if !perms.IsAdmin && !globalAllowed(perms) {
-		allowed, err := ownerOrMapAllowed(r.Context(), st, mapID, auth.UsernameFromContext(r.Context()), mapAllowed)
-		if err != nil {
-			http.Error(w, "failed to check permissions", http.StatusInternalServerError)
-			return false
-		}
-
-		if !allowed {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return false
-		}
-	}
-
-	allowed, err := scopedMapAllowed(r.Context(), st, mapID)
+// requireAllowed answers a request an access.Policy check refused: a 500 if
+// the check itself failed, a 403 if it said no. It returns true when the
+// caller may continue.
+func requireAllowed(w http.ResponseWriter, allowed bool, err error) bool {
 	if err != nil {
 		http.Error(w, "failed to check permissions", http.StatusInternalServerError)
 		return false
@@ -226,129 +146,29 @@ func requireNotSynced(w http.ResponseWriter, r *http.Request, st *store.Store, m
 	return true
 }
 
-// ownerOrMapAllowed reports whether username may proceed on mapID because
-// they own it (see isMapOwner) or, failing that, because their per-map grant
-// satisfies mapAllowed.
-func ownerOrMapAllowed(ctx context.Context, st *store.Store, mapID uuid.UUID, username string, mapAllowed func(store.MapPermission) bool) (bool, error) {
-	owner, err := isMapOwner(ctx, st, mapID, username)
-	if err != nil {
-		return false, err
-	}
+// requireMapAdmin checks that the acting user may administer mapID (see
+// access.Policy.CanAdminMap), writing a 403, or a 500 if that can't be
+// checked, and returning false if not. Like requireMapPermission, the 403
+// doesn't reveal whether mapID exists.
+func requireMapAdmin(w http.ResponseWriter, r *http.Request, st access.Store, mapID uuid.UUID) bool {
+	allowed, err := access.New(st).CanAdminMap(r.Context(), access.PrincipalFromContext(r.Context()), mapID)
 
-	if owner {
-		return true, nil
-	}
-
-	mp, err := st.GetMapPermission(ctx, mapID, username)
-	if err != nil {
-		return false, err
-	}
-
-	return mapAllowed(mp), nil
+	return requireAllowed(w, allowed, err)
 }
 
-// requireMapAdmin checks whether the acting user may administer a specific
-// map: global admins always pass, and so does the map's owner — managing who
-// else can access their own map (and transferring ownership itself, see
-// updateMapOwnerItem) is part of an owner being able to do everything with
-// it. Anyone else gets a 403, same as requireMapPermission, without
-// revealing whether mapID exists. So does a request whose MCP token doesn't
-// list mapID (see mcpTokenMapAllowed), even an admin's.
-func requireMapAdmin(w http.ResponseWriter, r *http.Request, st *store.Store, mapID uuid.UUID) bool {
-	if !mcpTokenMapAllowed(r.Context(), mapID) {
-		http.Error(w, "forbidden", http.StatusForbidden)
-		return false
-	}
+// requireMapView checks that the acting user may see m (see
+// access.Policy.CanViewMap), writing a 403, or a 500 if that can't be
+// checked, and returning false if not.
+func requireMapView(w http.ResponseWriter, r *http.Request, st access.Store, m store.MapRecord) bool {
+	allowed, err := access.New(st).CanViewMap(r.Context(), access.PrincipalFromContext(r.Context()), m)
 
-	perms, ok := GetPermissionsOrFail(w, r, st)
-	if !ok {
-		return false
-	}
-
-	if perms.IsAdmin {
-		return true
-	}
-
-	owner, err := isMapOwner(r.Context(), st, mapID, auth.UsernameFromContext(r.Context()))
-	if err != nil {
-		http.Error(w, "failed to check permissions", http.StatusInternalServerError)
-		return false
-	}
-
-	if owner {
-		return true
-	}
-
-	http.Error(w, "forbidden", http.StatusForbidden)
-
-	return false
-}
-
-// canViewMap reports whether username may see m. Maps are private by
-// default: a user can see one because it's marked visible to everyone,
-// because they own it, because they're an admin or already hold a
-// global permission letting them modify any map (can_edit/can_delete —
-// hiding a map from someone who can already act on it would be
-// nonsensical), because they hold can_view_all (a standalone permission
-// granting blanket visibility without any modify capability), or because
-// they hold a per-map grant (view, edit, or delete — any of the three
-// implies visibility). Regardless of that outcome, a request authenticated by
-// an API key or MCP token additionally requires m to be within its scope
-// (see scopedMapAllowed).
-func canViewMap(ctx context.Context, st *store.Store, m store.MapRecord, username string) (bool, error) {
-	visible, err := userCanViewMap(ctx, st, m, username)
-	if err != nil || !visible {
-		return false, err
-	}
-
-	return scopedMapAllowed(ctx, st, m.UUID)
-}
-
-// userCanViewMap is canViewMap's check of the acting user's own
-// visibility, without regard to any API-key scope restriction.
-func userCanViewMap(ctx context.Context, st *store.Store, m store.MapRecord, username string) (bool, error) {
-	if m.VisibleToAll || m.Owner == username {
-		return true, nil
-	}
-
-	perms, err := st.GetPermissions(ctx, username)
-	if err != nil {
-		return false, err
-	}
-
-	if perms.GrantsMapVisibility() {
-		return true, nil
-	}
-
-	mp, err := st.GetMapPermission(ctx, m.UUID, username)
-	if err != nil {
-		return false, err
-	}
-
-	return mp.GrantsVisibility(), nil
-}
-
-// requireMapView checks canViewMap and writes a 403 if it fails. It returns
-// true when the caller may continue.
-func requireMapView(w http.ResponseWriter, r *http.Request, st *store.Store, m store.MapRecord) bool {
-	ok, err := canViewMap(r.Context(), st, m, auth.UsernameFromContext(r.Context()))
-	if err != nil {
-		http.Error(w, "failed to check permissions", http.StatusInternalServerError)
-		return false
-	}
-
-	if !ok {
-		http.Error(w, "forbidden", http.StatusForbidden)
-		return false
-	}
-
-	return true
+	return requireAllowed(w, allowed, err)
 }
 
 // getViewableMap fetches id and checks the acting user may view it, writing
 // the appropriate error response (404/403/500) if not. ok is false when the
 // caller should stop.
-func getViewableMap(w http.ResponseWriter, r *http.Request, st *store.Store, id uuid.UUID) (m store.MapRecord, ok bool) {
+func getViewableMap(w http.ResponseWriter, r *http.Request, st access.Store, id uuid.UUID) (m store.MapRecord, ok bool) {
 	m, err := st.GetMap(r.Context(), id)
 	if err != nil {
 		writeStoreError(w, err, store.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to get map")
@@ -471,73 +291,17 @@ func classifyVersionSegment(segment string) versionSegmentKind {
 	}
 }
 
-// canViewAllVersions reports whether username may see every version of mapID
-// rather than just its current one: the map's owner and anyone whose global
-// permissions or per-map grants cover all versions (see
-// store.Permissions.GrantsAllVersions and store.MapPermission.GrantsAllVersions)
-// may, everyone else who can view the map — including anonymous callers, who
-// have no username — only gets the current version.
-func canViewAllVersions(ctx context.Context, st *store.Store, mapID uuid.UUID, username string) (bool, error) {
-	if username == "" {
-		return false, nil
-	}
-
-	owner, err := isMapOwner(ctx, st, mapID, username)
-	if err != nil || owner {
-		return owner, err
-	}
-
-	perms, err := st.GetPermissions(ctx, username)
-	if err != nil {
-		return false, err
-	}
-
-	if perms.GrantsAllVersions() {
-		return true, nil
-	}
-
-	mp, err := st.GetMapPermission(ctx, mapID, username)
-	if err != nil {
-		return false, err
-	}
-
-	return mp.GrantsAllVersions(), nil
-}
-
-// requireVersionView checks that the acting user may see version of mapID:
-// its current version is open to everyone who can view the map, any other
-// version only to those who may view all versions (see canViewAllVersions).
-// It writes the error response (404 unknown map, 403, 500) and returns
-// false if not; a request for the current version costs a single cached
-// lookup, which matters on the tile-serving path.
-func requireVersionView(w http.ResponseWriter, r *http.Request, st *store.Store, mapID uuid.UUID, version string) bool {
-	current, err := st.GetCurrentVersion(r.Context(), mapID)
+// requireVersionView checks that the acting user may see version of mapID
+// (see access.Policy.CanViewVersion), writing a 404 for an unknown map, a
+// 403, or a 500 if that can't be checked, and returning false if not.
+func requireVersionView(w http.ResponseWriter, r *http.Request, st access.Store, mapID uuid.UUID, version string) bool {
+	allowed, err := access.New(st).CanViewVersion(r.Context(), access.PrincipalFromContext(r.Context()), mapID, version)
 	if errors.Is(err, store.ErrMapNotFound) {
 		http.Error(w, "map not found", http.StatusNotFound)
 		return false
 	}
 
-	if err != nil {
-		http.Error(w, "failed to check permissions", http.StatusInternalServerError)
-		return false
-	}
-
-	if version == current {
-		return true
-	}
-
-	allowed, err := canViewAllVersions(r.Context(), st, mapID, auth.UsernameFromContext(r.Context()))
-	if err != nil {
-		http.Error(w, "failed to check permissions", http.StatusInternalServerError)
-		return false
-	}
-
-	if !allowed {
-		http.Error(w, "forbidden", http.StatusForbidden)
-		return false
-	}
-
-	return true
+	return requireAllowed(w, allowed, err)
 }
 
 // resolveVersionSegment resolves a {version} path segment to an actual
@@ -551,7 +315,7 @@ func requireVersionView(w http.ResponseWriter, r *http.Request, st *store.Store,
 // one additionally requires the right to view all versions (see
 // requireVersionView), and a request authenticated by an API key or MCP
 // token requires the resulting version to be within its scope for id (see
-// scopedMapVersionAllowed) — this is the single chokepoint behind every
+// access.Policy.ScopeAllowsVersion) — this is the single chokepoint behind every
 // version-scoped route (tile file serving, bounds, archive, geo-objects,
 // layers), so both restrictions are enforced here once.
 func resolveVersionSegment(w http.ResponseWriter, r *http.Request, st *store.Store, id uuid.UUID, segment string) (version string, ok bool) {
@@ -581,14 +345,8 @@ func resolveVersionSegment(w http.ResponseWriter, r *http.Request, st *store.Sto
 		return "", false
 	}
 
-	allowed, err := scopedMapVersionAllowed(r.Context(), st, id, version)
-	if err != nil {
-		http.Error(w, "failed to check permissions", http.StatusInternalServerError)
-		return "", false
-	}
-
-	if !allowed {
-		http.Error(w, "forbidden", http.StatusForbidden)
+	allowed, err := access.New(st).ScopeAllowsVersion(r.Context(), access.PrincipalFromContext(r.Context()), id, version)
+	if !requireAllowed(w, allowed, err) {
 		return "", false
 	}
 
@@ -632,7 +390,7 @@ func MapsListHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		maps, err = filterMapsByScope(r.Context(), st, maps)
+		maps, err = access.New(st).FilterMapsByScope(r.Context(), access.PrincipalFromContext(r.Context()), maps)
 		if err != nil {
 			http.Error(w, "failed to list maps", http.StatusInternalServerError)
 			return
@@ -640,35 +398,6 @@ func MapsListHandler(st *store.Store) http.HandlerFunc {
 
 		httputil.WriteJSON(w, http.StatusOK, maps)
 	}
-}
-
-// filterMapsByScope narrows maps to those the request's API key or MCP
-// token (if any) may access (see scopedMapAllowed); a request authenticated
-// by a human login token always passes all of them through unfiltered.
-func filterMapsByScope(ctx context.Context, st *store.Store, maps []store.MapRecord) ([]store.MapRecord, error) {
-	if token, ok := auth.MCPTokenFromContext(ctx); ok {
-		maps = slices.DeleteFunc(maps, func(m store.MapRecord) bool { return !token.Grants.MapAllowed(m.UUID) })
-	}
-
-	apiKeyID, ok := auth.APIKeyIDFromContext(ctx)
-	if !ok {
-		return maps, nil
-	}
-
-	filtered := make([]store.MapRecord, 0, len(maps))
-
-	for _, m := range maps {
-		allowed, err := st.APIKeyCanAccessMap(ctx, apiKeyID, m.UUID)
-		if err != nil {
-			return nil, err
-		}
-
-		if allowed {
-			filtered = append(filtered, m)
-		}
-	}
-
-	return filtered, nil
 }
 
 // MapCreateHandler serves POST /maps: creates a new map. A map created
@@ -752,10 +481,7 @@ func DeleteMapHandler(st *store.Store, dataRoot string) http.HandlerFunc {
 }
 
 func updateMapItem(w http.ResponseWriter, r *http.Request, st *store.Store, id uuid.UUID) {
-	if !requireMapPermission(w, r, st, id,
-		func(p store.Permissions) bool { return p.CanEdit },
-		func(mp store.MapPermission) bool { return mp.CanEdit },
-	) {
+	if !requireMapPermission(w, r, st, id, access.ActionEditMap) {
 		return
 	}
 
@@ -790,10 +516,7 @@ func updateMapItem(w http.ResponseWriter, r *http.Request, st *store.Store, id u
 }
 
 func deleteMapItem(w http.ResponseWriter, r *http.Request, st *store.Store, dataRoot string, id uuid.UUID) {
-	if !requireMapPermission(w, r, st, id,
-		func(p store.Permissions) bool { return p.CanDelete },
-		func(mp store.MapPermission) bool { return mp.CanDelete },
-	) {
+	if !requireMapPermission(w, r, st, id, access.ActionDeleteMap) {
 		return
 	}
 
@@ -818,7 +541,7 @@ func deleteMapItem(w http.ResponseWriter, r *http.Request, st *store.Store, data
 
 // MapVersionsHandler serves GET /maps/{id}/versions: the upload history for
 // a map. Unless the acting user may view all versions (see
-// canViewAllVersions), only the map's current version is listed. If the request is authenticated by a scoped API key that carries a
+// access.Policy.CanViewAllVersions), only the map's current version is listed. If the request is authenticated by a scoped API key that carries a
 // version whitelist for id, the result is filtered down to just those
 // versions (see store.APIKeyScopedVersions) — getViewableMap has already
 // rejected the request outright if id itself isn't within the key's scope.
@@ -845,51 +568,16 @@ func MapVersionsHandler(st *store.Store) http.HandlerFunc {
 }
 
 // viewableMapVersions lists m's versions, most recent first, narrowed to the
-// ones the acting user may see: all of them for someone who may view all
-// versions, otherwise just the map's current version (see
-// onlyViewableVersions), and, if the request is authenticated by a scoped
-// API key that carries a version whitelist for m, only those versions (see
-// store.APIKeyScopedVersions). The caller must already have checked that the
-// user may view m itself. It returns store.ErrMapNotFound if m is gone.
+// ones the acting user may see (see access.Policy.ViewableVersions). The
+// caller must already have checked that the user may view m itself. It
+// returns store.ErrMapNotFound if m is gone.
 func viewableMapVersions(ctx context.Context, st *store.Store, m store.MapRecord) ([]store.MapVersionRecord, error) {
 	versions, err := st.ListMapVersions(ctx, m.UUID)
 	if err != nil {
 		return nil, err
 	}
 
-	versions, err = onlyViewableVersions(ctx, st, m, versions)
-	if err != nil {
-		return nil, fmt.Errorf("check version permissions: %w", err)
-	}
-
-	if apiKeyID, ok := auth.APIKeyIDFromContext(ctx); ok {
-		allowed, restricted, err := st.APIKeyScopedVersions(ctx, apiKeyID, m.UUID)
-		if err != nil {
-			return nil, fmt.Errorf("check api key version scope: %w", err)
-		}
-
-		if restricted {
-			versions = slices.DeleteFunc(versions, func(v store.MapVersionRecord) bool {
-				return !slices.Contains(allowed, v.Version)
-			})
-		}
-	}
-
-	return versions, nil
-}
-
-// onlyViewableVersions narrows versions to the ones the acting user may see:
-// all of them for someone who may view all versions, otherwise just the map's
-// current version.
-func onlyViewableVersions(ctx context.Context, st *store.Store, m store.MapRecord, versions []store.MapVersionRecord) ([]store.MapVersionRecord, error) {
-	all, err := canViewAllVersions(ctx, st, m.UUID, auth.UsernameFromContext(ctx))
-	if err != nil || all {
-		return versions, err
-	}
-
-	return slices.DeleteFunc(versions, func(v store.MapVersionRecord) bool {
-		return v.Version != m.CurrentVersion
-	}), nil
+	return access.New(st).ViewableVersions(ctx, access.PrincipalFromContext(ctx), m, versions)
 }
 
 // MapVersionDeleteHandler serves DELETE /maps/{id}/version/{version}: removes
@@ -911,14 +599,8 @@ func MapVersionDeleteHandler(st *store.Store, dataRoot string) http.HandlerFunc 
 			return
 		}
 
-		allowed, err := scopedMapVersionAllowed(r.Context(), st, id, version)
-		if err != nil {
-			http.Error(w, "failed to check permissions", http.StatusInternalServerError)
-			return
-		}
-
-		if !allowed {
-			http.Error(w, "forbidden", http.StatusForbidden)
+		allowed, err := access.New(st).ScopeAllowsVersion(r.Context(), access.PrincipalFromContext(r.Context()), id, version)
+		if !requireAllowed(w, allowed, err) {
 			return
 		}
 

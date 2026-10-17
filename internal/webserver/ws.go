@@ -11,6 +11,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"github.com/google/uuid"
 
+	"nilswitt.dev/tileserve-go/internal/access"
 	"nilswitt.dev/tileserve-go/internal/auth"
 	"nilswitt.dev/tileserve-go/internal/events"
 	"nilswitt.dev/tileserve-go/internal/store"
@@ -45,21 +46,19 @@ func (a storeEventAccess) isAdmin(ctx context.Context, username string) (bool, e
 	return perms.IsAdmin, err
 }
 
-// canViewMap applies exactly the visibility rules the REST endpoints use
-// (owner, visible-to-all, global and per-map grants, API-key scope), so a
-// user is notified about precisely the maps they could fetch.
+// canViewMap applies the same visibility rule as the REST endpoints (see
+// access.Policy.CanViewMap), to username and the credential scope in ctx, so
+// a user is notified about precisely the maps they could fetch.
 func (a storeEventAccess) canViewMap(ctx context.Context, mapID uuid.UUID, username string) (bool, error) {
 	m, err := a.st.GetMap(ctx, mapID)
 	if err != nil {
 		return false, err
 	}
 
-	visible, err := userCanViewMap(ctx, a.st, m, username)
-	if err != nil || !visible {
-		return false, err
-	}
+	p := access.PrincipalFromContext(ctx)
+	p.Username = username
 
-	return scopedMapAllowed(ctx, a.st, mapID)
+	return access.New(a.st).CanViewMap(ctx, p, m)
 }
 
 func (a storeEventAccess) isGroupMember(ctx context.Context, groupID uuid.UUID, username string) (bool, error) {

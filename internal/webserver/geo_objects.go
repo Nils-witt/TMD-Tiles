@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/google/uuid"
+	"nilswitt.dev/tileserve-go/internal/access"
 	"nilswitt.dev/tileserve-go/internal/auth"
 	"nilswitt.dev/tileserve-go/internal/httputil"
 	"nilswitt.dev/tileserve-go/internal/webserver/auditlog"
@@ -152,10 +153,7 @@ func GeoObjectCreateHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		if !requireMapPermission(w, r, st, mapID,
-			func(p store.Permissions) bool { return p.CanEditGeoObjects },
-			func(mp store.MapPermission) bool { return mp.CanEditGeoObjects },
-		) {
+		if !requireMapPermission(w, r, st, mapID, access.ActionEditGeoObjects) {
 			return
 		}
 
@@ -255,10 +253,7 @@ func GeoObjectUpdateHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		if !requireMapPermission(w, r, st, mapID,
-			func(p store.Permissions) bool { return p.CanEditGeoObjects },
-			func(mp store.MapPermission) bool { return mp.CanEditGeoObjects },
-		) {
+		if !requireMapPermission(w, r, st, mapID, access.ActionEditGeoObjects) {
 			return
 		}
 
@@ -311,10 +306,7 @@ func GeoObjectDeleteHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		if !requireMapPermission(w, r, st, mapID,
-			func(p store.Permissions) bool { return p.CanDeleteGeoObjects },
-			func(mp store.MapPermission) bool { return mp.CanDeleteGeoObjects },
-		) {
+		if !requireMapPermission(w, r, st, mapID, access.ActionDeleteGeoObjects) {
 			return
 		}
 

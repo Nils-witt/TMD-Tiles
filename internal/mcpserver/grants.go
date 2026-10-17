@@ -39,7 +39,7 @@ var (
 // checkGrants returns an error naming the first of needs that the MCP token
 // in ctx lacks, or errNotAuthenticated if ctx carries none. Which maps the
 // token reaches is checked by the REST handlers themselves (see
-// webserver.scopedMapAllowed), since only they know which map a request
+// access.Policy.ScopeAllowsMap), since only they know which map a request
 // addresses once it is resolved.
 func checkGrants(ctx context.Context, needs []requirement) error {
 	token, ok := auth.MCPTokenFromContext(ctx)

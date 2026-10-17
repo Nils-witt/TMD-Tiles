@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/google/uuid"
+	"nilswitt.dev/tileserve-go/internal/access"
 	"nilswitt.dev/tileserve-go/internal/auth"
 	"nilswitt.dev/tileserve-go/internal/httputil"
 	"nilswitt.dev/tileserve-go/internal/webserver/auditlog"
@@ -26,8 +27,6 @@ type geoObjectGroupPath struct {
 // values of a geo object group request, writing the error response and
 // returning ok=false if any of them is invalid. It does not check any
 // permission.
-//
-//nolint:dupl // structurally the same as resolveLayerPath/requireLayerWrite/MapLayersListHandler; each per-version sub-resource follows this same idiom, and a shared generic helper isn't worth the indirection here
 func resolveGeoObjectGroupPath(w http.ResponseWriter, r *http.Request, st *store.Store) (p geoObjectGroupPath, ok bool) {
 	mapID, ok := httputil.PathUUID(w, r, "id", "map id")
 	if !ok {
@@ -61,10 +60,7 @@ func requireGeoObjectGroupWrite(w http.ResponseWriter, r *http.Request, st *stor
 		return geoObjectGroupPath{}, false
 	}
 
-	if !requireMapPermission(w, r, st, mapID,
-		func(p store.Permissions) bool { return p.CanEditGeoObjects },
-		func(mp store.MapPermission) bool { return mp.CanEditGeoObjects },
-	) {
+	if !requireMapPermission(w, r, st, mapID, access.ActionEditGeoObjects) {
 		return geoObjectGroupPath{}, false
 	}
 
@@ -78,6 +74,8 @@ func requireGeoObjectGroupWrite(w http.ResponseWriter, r *http.Request, st *stor
 // GeoObjectGroupsListHandler serves GET
 // /maps/{id}/version/{version}/geo-object-groups: lists the geo object
 // groups of a map version (requires view access to the map).
+//
+//nolint:dupl // structurally the same as resolveLayerPath/requireLayerWrite/MapLayersListHandler; each per-version sub-resource follows this same idiom, and a shared generic helper isn't worth the indirection here
 func GeoObjectGroupsListHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		mapID, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -197,10 +195,7 @@ func GeoObjectGroupDeleteHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		if !requireMapPermission(w, r, st, mapID,
-			func(p store.Permissions) bool { return p.CanDeleteGeoObjects },
-			func(mp store.MapPermission) bool { return mp.CanDeleteGeoObjects },
-		) {
+		if !requireMapPermission(w, r, st, mapID, access.ActionDeleteGeoObjects) {
 			return
 		}
 

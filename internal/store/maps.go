@@ -60,7 +60,7 @@ type MapRecord struct {
 	// mapOwnerJoin; it is empty for a map that isn't synced.
 	SyncRemoteName string `json:"syncRemoteName,omitempty" gorm:"->;-:migration;column:sync_remote_name"`
 	// Owner is the username of the user who can do everything with this
-	// map (see isMapOwner in internal/webserver), regardless of global or
+	// map (see access.Policy.CanActOnMap), regardless of global or
 	// per-map grants. It starts out equal to CreatedBy but, unlike it, can
 	// be transferred to another user later (see UpdateMapOwner).
 	// Persisted as maps.owner_id, a foreign key to the owning user's

@@ -11,6 +11,7 @@ import (
 	"os"
 
 	"github.com/google/uuid"
+	"nilswitt.dev/tileserve-go/internal/access"
 	"nilswitt.dev/tileserve-go/internal/auth"
 	"nilswitt.dev/tileserve-go/internal/httputil"
 	"nilswitt.dev/tileserve-go/internal/store"
@@ -20,22 +21,6 @@ import (
 
 type mapCopyRequest struct {
 	Name string `json:"name"`
-}
-
-// mayAdminMap reports whether username may administer m: they're a global
-// admin or the map's owner, the same rule as requireMapAdmin — which is also
-// who may list the map's grants.
-func mayAdminMap(ctx context.Context, st *store.Store, m store.MapRecord, username string) (bool, error) {
-	if m.Owner == username {
-		return true, nil
-	}
-
-	perms, err := st.GetPermissions(ctx, username)
-	if err != nil {
-		return false, err
-	}
-
-	return perms.IsAdmin, nil
 }
 
 // copyVersionFiles copies the extracted tiles and the pre-built archive of
@@ -103,7 +88,9 @@ func planMapCopy(w http.ResponseWriter, r *http.Request, st *store.Store, src st
 		return mapCopyPlan{}, false
 	}
 
-	permissions, err := mayAdminMap(r.Context(), st, src, actor)
+	// Whoever may administer the original may list its grants, so they may
+	// carry them over too.
+	permissions, err := access.New(st).CanAdminMap(r.Context(), access.PrincipalFromContext(r.Context()), src.UUID)
 	if err != nil {
 		http.Error(w, "failed to check permissions", http.StatusInternalServerError)
 		return mapCopyPlan{}, false
@@ -125,7 +112,7 @@ func planMapCopy(w http.ResponseWriter, r *http.Request, st *store.Store, src st
 // every version the acting user may see (see viewableMapVersions) — their
 // tiles, geo objects, layers and aliases. The original's per-user and
 // per-group grants come along only if the acting user could list them (an
-// admin or the original's owner, see mayAdminMap); for anyone else they are
+// admin or the original's owner, see access.Policy.CanAdminMap); for anyone else they are
 // left out rather than revealed. A synced map can be copied: the copy is a
 // plain local map that can be edited. A copy made through an MCP token is
 // added to the token's map list (see addCreatedMapToMCPToken).

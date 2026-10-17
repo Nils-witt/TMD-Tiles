@@ -6,12 +6,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
+	"nilswitt.dev/tileserve-go/internal/access"
+	"nilswitt.dev/tileserve-go/internal/access/accesstest"
 	"nilswitt.dev/tileserve-go/internal/auth"
 	"nilswitt.dev/tileserve-go/internal/store"
 )
@@ -95,120 +96,6 @@ func mcpTokenContext(ctx context.Context, grants store.MCPTokenGrants) context.C
 	return auth.ContextWithMCPToken(ctx, store.ResolvedMCPToken{ID: uuid.New(), Username: "alice", Grants: grants})
 }
 
-// The cases below never reach the store: a login token has no scope to look
-// up, and an MCP token's map list travels in the context. So a nil store is
-// enough, and would panic if a case did reach it.
-
-func TestScopedMapAllowed(t *testing.T) {
-	t.Parallel()
-
-	listed, unlisted := uuid.New(), uuid.New()
-
-	tests := []struct {
-		name     string
-		ctx      func(context.Context) context.Context
-		mapID    uuid.UUID
-		expected bool
-	}{
-		{
-			name:     "login token",
-			ctx:      func(ctx context.Context) context.Context { return auth.ContextWithUsername(ctx, "alice") },
-			mapID:    unlisted,
-			expected: true,
-		},
-		{
-			name: "mcp token with the map listed",
-			ctx: func(ctx context.Context) context.Context {
-				return mcpTokenContext(ctx, store.MCPTokenGrants{MapIDs: []uuid.UUID{listed}})
-			},
-			mapID:    listed,
-			expected: true,
-		},
-		{
-			name: "mcp token without the map listed",
-			ctx: func(ctx context.Context) context.Context {
-				return mcpTokenContext(ctx, store.MCPTokenGrants{MapIDs: []uuid.UUID{listed}})
-			},
-			mapID:    unlisted,
-			expected: false,
-		},
-		{
-			name: "mcp token for all maps",
-			ctx: func(ctx context.Context) context.Context {
-				return mcpTokenContext(ctx, store.MCPTokenGrants{AllMaps: true})
-			},
-			mapID:    unlisted,
-			expected: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			ctx := tt.ctx(t.Context())
-
-			got, err := scopedMapAllowed(ctx, nil, tt.mapID)
-			if err != nil || got != tt.expected {
-				t.Errorf("scopedMapAllowed() = %v, %v, want %v", got, err, tt.expected)
-			}
-
-			got, err = scopedMapVersionAllowed(ctx, nil, tt.mapID, "1")
-			if err != nil || got != tt.expected {
-				t.Errorf("scopedMapVersionAllowed() = %v, %v, want %v", got, err, tt.expected)
-			}
-		})
-	}
-}
-
-func TestFilterMapsByScope(t *testing.T) {
-	t.Parallel()
-
-	a, b := store.MapRecord{UUID: uuid.New()}, store.MapRecord{UUID: uuid.New()}
-
-	tests := []struct {
-		name     string
-		ctx      func(context.Context) context.Context
-		expected []store.MapRecord
-	}{
-		{
-			name:     "login token sees everything",
-			ctx:      func(ctx context.Context) context.Context { return auth.ContextWithUsername(ctx, "alice") },
-			expected: []store.MapRecord{a, b},
-		},
-		{
-			name: "mcp token sees its listed maps",
-			ctx: func(ctx context.Context) context.Context {
-				return mcpTokenContext(ctx, store.MCPTokenGrants{MapIDs: []uuid.UUID{b.UUID}})
-			},
-			expected: []store.MapRecord{b},
-		},
-		{
-			name:     "mcp token without maps sees none",
-			ctx:      func(ctx context.Context) context.Context { return mcpTokenContext(ctx, store.MCPTokenGrants{}) },
-			expected: []store.MapRecord{},
-		},
-		{
-			name: "mcp token for all maps sees everything",
-			ctx: func(ctx context.Context) context.Context {
-				return mcpTokenContext(ctx, store.MCPTokenGrants{AllMaps: true})
-			},
-			expected: []store.MapRecord{a, b},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got, err := filterMapsByScope(tt.ctx(t.Context()), nil, []store.MapRecord{a, b})
-			if err != nil || !slices.Equal(got, tt.expected) {
-				t.Errorf("filterMapsByScope() = %v, %v, want %v", got, err, tt.expected)
-			}
-		})
-	}
-}
-
 func TestRequireMapAdminRefusesUnlistedMapForMCPToken(t *testing.T) {
 	t.Parallel()
 
@@ -218,5 +105,314 @@ func TestRequireMapAdminRefusesUnlistedMapForMCPToken(t *testing.T) {
 
 	if requireMapAdmin(rec, req, nil, uuid.New()) || rec.Code != http.StatusForbidden {
 		t.Errorf("got status %d, want the request refused with %d", rec.Code, http.StatusForbidden)
+	}
+}
+
+// The tests below pin down who may do what with a map through the
+// authorization helpers, against an in-memory store holding this cast.
+const (
+	userAdmin   = "admin"       // global is_admin
+	userEditor  = "editor"      // global can_edit
+	userCreator = "creator"     // global can_create
+	userViewAll = "viewall"     // global can_view_all
+	userAllVers = "allversions" // global can_view_all_versions
+	userOwner   = "owner"       // owns both maps, holds no global flag
+	userGranted = "granted"     // per-map can_edit on mapPrivate
+	userViewer  = "viewer"      // per-map can_view on mapPrivate
+	userGeo     = "geo"         // per-map can_edit_geo_objects on mapPrivate
+	userNobody  = "nobody"      // exists, holds nothing
+	userGhost   = "ghost"       // doesn't exist, so its permission lookup fails
+)
+
+const caseStoreError = "store error fails"
+
+var (
+	mapPrivate = uuid.MustParse("00000000-0000-0000-0000-00000000a001") // current version 2
+	mapPublic  = uuid.MustParse("00000000-0000-0000-0000-00000000a002") // visible to all, current version 1
+	mapMissing = uuid.MustParse("00000000-0000-0000-0000-00000000a003") // doesn't exist
+	keyScoped  = uuid.MustParse("00000000-0000-0000-0000-00000000b001") // mapPublic (all versions), mapPrivate (version 1)
+	keyNoMaps  = uuid.MustParse("00000000-0000-0000-0000-00000000b002") // scoped to no map at all
+
+	// errStore fails every lookup; caseStoreError names the cases using it.
+	errStore = &accesstest.Store{Err: errors.New("database down")}
+)
+
+// authzStore returns the store holding the cast above.
+func authzStore() *accesstest.Store {
+	return &accesstest.Store{
+		Maps: map[uuid.UUID]store.MapRecord{
+			mapPrivate: {UUID: mapPrivate, Owner: userOwner, CurrentVersion: "2"},
+			mapPublic:  {UUID: mapPublic, Owner: userOwner, CurrentVersion: "1", VisibleToAll: true},
+		},
+		Permissions: map[string]store.Permissions{
+			userAdmin:   {IsAdmin: true},
+			userEditor:  {CanEdit: true},
+			userCreator: {CanCreate: true},
+			userViewAll: {CanViewAll: true},
+			userAllVers: {CanViewAllVersions: true},
+			userOwner:   {},
+			userGranted: {},
+			userViewer:  {},
+			userGeo:     {},
+			userNobody:  {},
+		},
+		MapPermissions: map[accesstest.MapUser]store.MapPermission{
+			{MapID: mapPrivate, Username: userGranted}: {CanEdit: true},
+			{MapID: mapPrivate, Username: userViewer}:  {CanView: true},
+			{MapID: mapPrivate, Username: userGeo}:     {CanEditGeoObjects: true},
+		},
+		APIKeyScopes: map[uuid.UUID]map[uuid.UUID][]string{
+			keyScoped: {mapPublic: nil, mapPrivate: {"1"}},
+			keyNoMaps: {},
+		},
+	}
+}
+
+// principal authenticates a request context as someone.
+type principal func(context.Context) context.Context
+
+func login(username string) principal {
+	return func(ctx context.Context) context.Context { return auth.ContextWithUsername(ctx, username) }
+}
+
+func viaAPIKey(username string, key uuid.UUID) principal {
+	return func(ctx context.Context) context.Context {
+		return auth.ContextWithAPIKeyID(auth.ContextWithUsername(ctx, username), key)
+	}
+}
+
+func viaMCP(username string, grants store.MCPTokenGrants) principal {
+	return func(ctx context.Context) context.Context {
+		return auth.ContextWithMCPToken(ctx, store.ResolvedMCPToken{ID: uuid.New(), Username: username, Grants: grants})
+	}
+}
+
+// allowed is what checkStatus reports for a check that let the request
+// through.
+const allowed = http.StatusOK
+
+// checkStatus runs check on a request authenticated as who and returns the
+// status it answered with, or allowed if it let the request through.
+func checkStatus(t *testing.T, who principal, check func(http.ResponseWriter, *http.Request) bool) int {
+	t.Helper()
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(who(t.Context()), http.MethodGet, "/", http.NoBody)
+	ok := check(rec, req)
+
+	switch {
+	case ok && rec.Body.Len() > 0:
+		t.Errorf("check let the request through but answered %d %q", rec.Code, rec.Body)
+	case !ok && rec.Body.Len() == 0:
+		t.Error("check stopped the request without answering it")
+	}
+
+	return rec.Code
+}
+
+// orFixture returns st, or the cast's store if st is nil.
+func orFixture(st *accesstest.Store) *accesstest.Store {
+	if st == nil {
+		return authzStore()
+	}
+
+	return st
+}
+
+// mapAction is a requireMapPermission call for one access.Action.
+type mapAction func(w http.ResponseWriter, r *http.Request, st access.Store, mapID uuid.UUID) bool
+
+var (
+	editMap = func(w http.ResponseWriter, r *http.Request, st access.Store, id uuid.UUID) bool {
+		return requireMapPermission(w, r, st, id, access.ActionEditMap)
+	}
+	deleteMap = func(w http.ResponseWriter, r *http.Request, st access.Store, id uuid.UUID) bool {
+		return requireMapPermission(w, r, st, id, access.ActionDeleteMap)
+	}
+	uploadVersion = func(w http.ResponseWriter, r *http.Request, st access.Store, id uuid.UUID) bool {
+		return requireMapPermission(w, r, st, id, access.ActionUploadVersion)
+	}
+	editGeoObjects = func(w http.ResponseWriter, r *http.Request, st access.Store, id uuid.UUID) bool {
+		return requireMapPermission(w, r, st, id, access.ActionEditGeoObjects)
+	}
+	deleteGeoObjects = func(w http.ResponseWriter, r *http.Request, st access.Store, id uuid.UUID) bool {
+		return requireMapPermission(w, r, st, id, access.ActionDeleteGeoObjects)
+	}
+)
+
+func TestRequireMapPermission(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		who   principal
+		st    *accesstest.Store // nil: authzStore()
+		act   mapAction
+		mapID uuid.UUID
+		want  int
+	}{
+		{"admin edits", login(userAdmin), nil, editMap, mapPrivate, allowed},
+		{"global can_edit edits", login(userEditor), nil, editMap, mapPrivate, allowed},
+		{"owner edits", login(userOwner), nil, editMap, mapPrivate, allowed},
+		{"per-map can_edit edits", login(userGranted), nil, editMap, mapPrivate, allowed},
+		{"per-map can_view can't edit", login(userViewer), nil, editMap, mapPrivate, http.StatusForbidden},
+		{"nobody can't edit", login(userNobody), nil, editMap, mapPrivate, http.StatusForbidden},
+		{"a missing map is forbidden rather than not found", login(userNobody), nil, editMap, mapMissing, http.StatusForbidden},
+		{"admin may act on a missing map", login(userAdmin), nil, editMap, mapMissing, allowed},
+		{"unknown user fails", login(userGhost), nil, editMap, mapPrivate, http.StatusInternalServerError},
+		{caseStoreError, login(userAdmin), errStore, editMap, mapPrivate, http.StatusInternalServerError},
+		{"admin's api key with the map in scope", viaAPIKey(userAdmin, keyScoped), nil, editMap, mapPrivate, allowed},
+		{"admin's api key without the map in scope", viaAPIKey(userAdmin, keyNoMaps), nil, editMap, mapPrivate, http.StatusForbidden},
+		{"admin's mcp token without the map", viaMCP(userAdmin, store.MCPTokenGrants{}), nil, editMap, mapPrivate, http.StatusForbidden},
+		{"admin's mcp token for all maps", viaMCP(userAdmin, store.MCPTokenGrants{AllMaps: true}), nil, editMap, mapPrivate, allowed},
+		{"owner deletes", login(userOwner), nil, deleteMap, mapPrivate, allowed},
+		{"global can_edit can't delete", login(userEditor), nil, deleteMap, mapPrivate, http.StatusForbidden},
+		{"global can_create uploads", login(userCreator), nil, uploadVersion, mapPrivate, allowed},
+		{"per-map can_edit uploads", login(userGranted), nil, uploadVersion, mapPrivate, allowed},
+		{"global can_edit can't upload", login(userEditor), nil, uploadVersion, mapPrivate, http.StatusForbidden},
+		{"per-map geo grant edits geo objects", login(userGeo), nil, editGeoObjects, mapPrivate, allowed},
+		{"per-map can_edit can't edit geo objects", login(userGranted), nil, editGeoObjects, mapPrivate, http.StatusForbidden},
+		{"per-map geo edit grant can't delete geo objects", login(userGeo), nil, deleteGeoObjects, mapPrivate, http.StatusForbidden},
+		{"owner deletes geo objects", login(userOwner), nil, deleteGeoObjects, mapPrivate, allowed},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			st := orFixture(tt.st)
+
+			got := checkStatus(t, tt.who, func(w http.ResponseWriter, r *http.Request) bool { return tt.act(w, r, st, tt.mapID) })
+			if got != tt.want {
+				t.Errorf("status = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRequireMapAdmin(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		who   principal
+		st    *accesstest.Store // nil: authzStore()
+		mapID uuid.UUID
+		want  int
+	}{
+		{"admin", login(userAdmin), nil, mapPrivate, allowed},
+		{"owner", login(userOwner), nil, mapPrivate, allowed},
+		{"per-map can_edit isn't enough", login(userGranted), nil, mapPrivate, http.StatusForbidden},
+		{"global can_edit isn't enough", login(userEditor), nil, mapPrivate, http.StatusForbidden},
+		{"nobody", login(userNobody), nil, mapPrivate, http.StatusForbidden},
+		{"a missing map is forbidden rather than not found", login(userNobody), nil, mapMissing, http.StatusForbidden},
+		{"unknown user fails", login(userGhost), nil, mapPrivate, http.StatusInternalServerError},
+		{caseStoreError, login(userAdmin), errStore, mapPrivate, http.StatusInternalServerError},
+		{"mcp token without the map is refused before any lookup", viaMCP(userAdmin, store.MCPTokenGrants{}), errStore, mapPrivate, http.StatusForbidden},
+		// Unlike requireMapPermission, an API key's scope isn't consulted.
+		{"admin's api key without the map in scope", viaAPIKey(userAdmin, keyNoMaps), nil, mapPrivate, allowed},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			st := orFixture(tt.st)
+
+			got := checkStatus(t, tt.who, func(w http.ResponseWriter, r *http.Request) bool { return requireMapAdmin(w, r, st, tt.mapID) })
+			if got != tt.want {
+				t.Errorf("status = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestGetViewableMap(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		who   principal
+		st    *accesstest.Store // nil: authzStore()
+		mapID uuid.UUID
+		want  int
+	}{
+		{"anyone sees a public map", login(userNobody), nil, mapPublic, allowed},
+		{"even an unknown user sees a public map", login(userGhost), nil, mapPublic, allowed},
+		{"owner", login(userOwner), nil, mapPrivate, allowed},
+		{"global can_view_all", login(userViewAll), nil, mapPrivate, allowed},
+		{"global can_view_all_versions", login(userAllVers), nil, mapPrivate, allowed},
+		{"global can_edit", login(userEditor), nil, mapPrivate, allowed},
+		{"global can_create alone doesn't see it", login(userCreator), nil, mapPrivate, http.StatusForbidden},
+		{"per-map can_view", login(userViewer), nil, mapPrivate, allowed},
+		{"per-map geo grant", login(userGeo), nil, mapPrivate, allowed},
+		{"nobody", login(userNobody), nil, mapPrivate, http.StatusForbidden},
+		{"unknown user on a private map fails", login(userGhost), nil, mapPrivate, http.StatusInternalServerError},
+		{"missing map", login(userAdmin), nil, mapMissing, http.StatusNotFound},
+		{caseStoreError, login(userAdmin), errStore, mapPrivate, http.StatusInternalServerError},
+		{"api key with the map in scope", viaAPIKey(userOwner, keyScoped), nil, mapPrivate, allowed},
+		{"api key without the map in scope, public map", viaAPIKey(userAdmin, keyNoMaps), nil, mapPublic, http.StatusForbidden},
+		{"mcp token without the map, public map", viaMCP(userAdmin, store.MCPTokenGrants{}), nil, mapPublic, http.StatusForbidden},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			st := orFixture(tt.st)
+
+			got := checkStatus(t, tt.who, func(w http.ResponseWriter, r *http.Request) bool {
+				_, ok := getViewableMap(w, r, st, tt.mapID)
+				return ok
+			})
+			if got != tt.want {
+				t.Errorf("status = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRequireVersionView(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		who     principal
+		st      *accesstest.Store // nil: authzStore()
+		mapID   uuid.UUID
+		version string
+		want    int
+	}{
+		{"current version needs no grant", login(userNobody), nil, mapPrivate, "2", allowed},
+		{"current version needs no permission lookup", login(userGhost), nil, mapPrivate, "2", allowed},
+		{"nobody can't see an older version", login(userNobody), nil, mapPrivate, "1", http.StatusForbidden},
+		{"anonymous can't see an older version", login(""), nil, mapPublic, "0", http.StatusForbidden},
+		{"owner sees an older version", login(userOwner), nil, mapPrivate, "1", allowed},
+		{"global can_view_all_versions", login(userAllVers), nil, mapPrivate, "1", allowed},
+		{"global can_edit", login(userEditor), nil, mapPrivate, "1", allowed},
+		{"global can_view_all covers only the current version", login(userViewAll), nil, mapPrivate, "1", http.StatusForbidden},
+		{"per-map can_view covers only the current version", login(userViewer), nil, mapPrivate, "1", http.StatusForbidden},
+		{"per-map can_edit", login(userGranted), nil, mapPrivate, "1", allowed},
+		{"per-map geo grant", login(userGeo), nil, mapPrivate, "1", allowed},
+		{"unknown user on an older version fails", login(userGhost), nil, mapPrivate, "1", http.StatusInternalServerError},
+		{"missing map", login(userAdmin), nil, mapMissing, "1", http.StatusNotFound},
+		{caseStoreError, login(userAdmin), errStore, mapPrivate, "1", http.StatusInternalServerError},
+		// The credential's version scope is resolveVersionSegment's job.
+		{"api key scope isn't consulted", viaAPIKey(userAdmin, keyNoMaps), nil, mapPrivate, "1", allowed},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			st := orFixture(tt.st)
+
+			got := checkStatus(t, tt.who, func(w http.ResponseWriter, r *http.Request) bool {
+				return requireVersionView(w, r, st, tt.mapID, tt.version)
+			})
+			if got != tt.want {
+				t.Errorf("status = %d, want %d", got, tt.want)
+			}
+		})
 	}
 }

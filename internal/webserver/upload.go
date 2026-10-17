@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/google/uuid"
+	"nilswitt.dev/tileserve-go/internal/access"
 	"nilswitt.dev/tileserve-go/internal/auth"
 	"nilswitt.dev/tileserve-go/internal/httputil"
 	"nilswitt.dev/tileserve-go/internal/webserver/auditlog"
@@ -28,10 +29,7 @@ func UploadMapVersionHandler(st *store.Store, dataRoot string) http.HandlerFunc 
 			return
 		}
 
-		if !requireMapPermission(w, r, st, id,
-			func(p store.Permissions) bool { return p.CanCreate },
-			func(mp store.MapPermission) bool { return mp.CanEdit },
-		) {
+		if !requireMapPermission(w, r, st, id, access.ActionUploadVersion) {
 			return
 		}
 

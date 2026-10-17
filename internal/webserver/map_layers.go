@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/google/uuid"
+	"nilswitt.dev/tileserve-go/internal/access"
 	"nilswitt.dev/tileserve-go/internal/auth"
 	"nilswitt.dev/tileserve-go/internal/httputil"
 	"nilswitt.dev/tileserve-go/internal/webserver/auditlog"
@@ -62,8 +63,6 @@ type layerPath struct {
 // resolveLayerPath parses the {id}, {version} and {name} path values of a
 // layer request, writing the error response and returning ok=false if any of
 // them is invalid. It does not check any permission.
-//
-//nolint:dupl // structurally the same as resolveGeoObjectGroupPath/requireGeoObjectGroupWrite/GeoObjectGroupsListHandler; each per-version sub-resource follows this same idiom, and a shared generic helper isn't worth the indirection here
 func resolveLayerPath(w http.ResponseWriter, r *http.Request, st *store.Store) (p layerPath, ok bool) {
 	mapID, ok := httputil.PathUUID(w, r, "id", "map id")
 	if !ok {
@@ -94,10 +93,7 @@ func requireLayerWrite(w http.ResponseWriter, r *http.Request, st *store.Store) 
 		return layerPath{}, false
 	}
 
-	if !requireMapPermission(w, r, st, mapID,
-		func(p store.Permissions) bool { return p.CanCreate },
-		func(mp store.MapPermission) bool { return mp.CanEdit },
-	) {
+	if !requireMapPermission(w, r, st, mapID, access.ActionUploadVersion) {
 		return layerPath{}, false
 	}
 
@@ -111,6 +107,8 @@ func requireLayerWrite(w http.ResponseWriter, r *http.Request, st *store.Store) 
 // MapLayersListHandler serves GET /maps/{id}/version/{version}/layers: lists
 // the GeoJSON layers of a map version, without their data (requires view
 // access to the map).
+//
+//nolint:dupl // structurally the same as resolveGeoObjectGroupPath/requireGeoObjectGroupWrite/GeoObjectGroupsListHandler; each per-version sub-resource follows this same idiom, and a shared generic helper isn't worth the indirection here
 func MapLayersListHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		mapID, ok := httputil.PathUUID(w, r, "id", "map id")

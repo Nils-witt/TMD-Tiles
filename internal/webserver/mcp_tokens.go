@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"nilswitt.dev/tileserve-go/internal/access"
 	"nilswitt.dev/tileserve-go/internal/auth"
 	"nilswitt.dev/tileserve-go/internal/httputil"
 	"nilswitt.dev/tileserve-go/internal/store"
@@ -180,7 +181,7 @@ func mapVisibleTo(ctx context.Context, st *store.Store, id uuid.UUID, username s
 		return false, err
 	}
 
-	return userCanViewMap(ctx, st, m, username)
+	return access.New(st).UserCanViewMap(ctx, username, m)
 }
 
 // describeMCPTokenGrants renders g for an audit log entry, e.g.

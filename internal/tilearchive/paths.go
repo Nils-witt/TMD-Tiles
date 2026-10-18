@@ -8,6 +8,7 @@ package tilearchive
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -41,6 +42,40 @@ const archivesDirName = "archives"
 // first archive into it creates it.
 func ArchivesDir(dataRoot string) string {
 	return filepath.Join(dataRoot, archivesDirName)
+}
+
+// ArchivePerms are the permissions of the version archives in ArchivesDir:
+// File for each archive and Dir for ArchivesDir itself. Only the server
+// itself has to read the archives, since it serves them through the
+// archive and download endpoints. Looser permissions only matter for
+// another local user, such as a backup job or a web server that serves the
+// zips directly, so that has to be configured explicitly. Only the
+// permission bits (fs.ModePerm) are meant to be set.
+type ArchivePerms struct {
+	File fs.FileMode
+	Dir  fs.FileMode
+}
+
+// DefaultArchivePerms keeps the archives private to the server's own user,
+// matching the extracted tiles next to them.
+var DefaultArchivePerms = ArchivePerms{File: 0o600, Dir: 0o750}
+
+// EnsureArchivesDir creates ArchivesDir if it doesn't exist yet and gives it
+// mode (see ArchivePerms.Dir). The explicit chmod is needed because
+// os.MkdirAll's mode is masked by the umask and an existing directory is
+// left as it is.
+func EnsureArchivesDir(dataRoot string, mode fs.FileMode) error {
+	dir := ArchivesDir(dataRoot)
+
+	if err := os.MkdirAll(dir, mode); err != nil {
+		return fmt.Errorf("create archives dir: %w", err)
+	}
+
+	if err := os.Chmod(dir, mode); err != nil {
+		return fmt.Errorf("set archives dir mode: %w", err)
+	}
+
+	return nil
 }
 
 // MapVersionArchivePath returns where a version's pre-built zip (see

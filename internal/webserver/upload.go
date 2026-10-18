@@ -22,7 +22,7 @@ const maxUploadSize = 1 << 30 // 1 GiB
 
 // UploadMapVersionHandler serves POST /maps/{id}/upload. Synced maps are
 // refused with 409 (see requireNotSynced).
-func UploadMapVersionHandler(st *store.Store, dataRoot string) http.HandlerFunc {
+func UploadMapVersionHandler(st *store.Store, dataRoot string, perms tilearchive.ArchivePerms) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
 		if !ok {
@@ -70,7 +70,7 @@ func UploadMapVersionHandler(st *store.Store, dataRoot string) http.HandlerFunc 
 		// the archives directory below; both live under the data root, so
 		// that rename is atomic.
 		stagingArchive := stagingDir + ".zip"
-		if err := tilearchive.WriteVersionArchive(stagingDir, stagingArchive); err != nil {
+		if err := tilearchive.WriteVersionArchive(stagingDir, stagingArchive, perms.File); err != nil {
 			http.Error(w, "failed to build version archive", http.StatusInternalServerError)
 			return
 		}
@@ -91,7 +91,7 @@ func UploadMapVersionHandler(st *store.Store, dataRoot string) http.HandlerFunc 
 		// The archive handlers fall back to zipping on the fly if this is
 		// missing (and the next startup rebuilds it), so the upload still
 		// succeeds.
-		if err := storeStagedArchive(stagingArchive, dataRoot, id, m.CurrentVersion); err != nil {
+		if err := storeStagedArchive(stagingArchive, dataRoot, perms, id, m.CurrentVersion); err != nil {
 			slog.Error("failed to store version archive", "map_id", id, "version", m.CurrentVersion, "error", err)
 		}
 
@@ -162,9 +162,10 @@ func extractUploadedArchive(w http.ResponseWriter, tmpPath, dir string) (string,
 
 // storeStagedArchive moves an upload's staged version archive to its final
 // path (tilearchive.MapVersionArchivePath), creating the archives directory
-// if this is the first archive stored.
-func storeStagedArchive(stagingArchive, dataRoot string, id uuid.UUID, version string) error {
-	if err := os.MkdirAll(tilearchive.ArchivesDir(dataRoot), 0o750); err != nil {
+// if this is the first archive stored. The archive already has perms.File
+// (see tilearchive.WriteVersionArchive).
+func storeStagedArchive(stagingArchive, dataRoot string, perms tilearchive.ArchivePerms, id uuid.UUID, version string) error {
+	if err := tilearchive.EnsureArchivesDir(dataRoot, perms.Dir); err != nil {
 		return err
 	}
 

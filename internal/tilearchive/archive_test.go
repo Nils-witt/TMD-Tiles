@@ -2,7 +2,9 @@ package tilearchive
 
 import (
 	"archive/zip"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -52,7 +54,7 @@ func TestWriteVersionArchive(t *testing.T) {
 
 	archivePath := filepath.Join(mapDir, "1.zip")
 
-	if err := WriteVersionArchive(versionDir, archivePath); err != nil {
+	if err := WriteVersionArchive(versionDir, archivePath, 0o600); err != nil {
 		t.Fatalf("WriteVersionArchive: %v", err)
 	}
 
@@ -84,13 +86,82 @@ func TestWriteVersionArchive(t *testing.T) {
 	}
 }
 
+// assertMode fails t unless path's permission bits are want.
+func assertMode(t *testing.T, path string, want fs.FileMode) {
+	t.Helper()
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat %s: %v", path, err)
+	}
+
+	if got := info.Mode().Perm(); got != want {
+		t.Errorf("%s mode = %#o; want %#o", path, got, want)
+	}
+}
+
+func TestWriteVersionArchiveMode(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		mode fs.FileMode
+	}{
+		{name: "private", mode: 0o600},
+		{name: "readable by others", mode: 0o644},
+		{name: "group readable", mode: 0o640},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mapDir := t.TempDir()
+			versionDir := filepath.Join(mapDir, "1")
+			writeFile(t, filepath.Join(versionDir, "0", "0", "0.png"), "tile")
+
+			archivePath := filepath.Join(mapDir, "1.zip")
+
+			if err := WriteVersionArchive(versionDir, archivePath, tt.mode); err != nil {
+				t.Fatalf("WriteVersionArchive: %v", err)
+			}
+
+			assertMode(t, archivePath, tt.mode)
+		})
+	}
+}
+
+func TestCopyArchive(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src.zip")
+	dst := filepath.Join(dir, "dst.zip")
+
+	writeFile(t, src, "zip")
+
+	if err := CopyArchive(src, dst, 0o644); err != nil {
+		t.Fatalf("CopyArchive: %v", err)
+	}
+
+	if data, _ := os.ReadFile(dst); string(data) != "zip" {
+		t.Errorf("copy = %q; want %q", data, "zip")
+	}
+
+	assertMode(t, dst, 0o644)
+
+	if err := CopyArchive(filepath.Join(dir, "missing.zip"), filepath.Join(dir, "other.zip"), 0o644); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("CopyArchive of a missing archive = %v; want os.ErrNotExist", err)
+	}
+}
+
 func TestWriteVersionArchiveMissingDir(t *testing.T) {
 	t.Parallel()
 
 	mapDir := t.TempDir()
 	archivePath := filepath.Join(mapDir, "1.zip")
 
-	if err := WriteVersionArchive(filepath.Join(mapDir, "1"), archivePath); err == nil {
+	if err := WriteVersionArchive(filepath.Join(mapDir, "1"), archivePath, 0o600); err == nil {
 		t.Fatal("WriteVersionArchive succeeded for a missing version dir")
 	}
 
@@ -115,7 +186,7 @@ func TestEnsureTileIndexesBackfillsArchive(t *testing.T) {
 	// Version 2 already has an archive, which must be left alone.
 	writeFile(t, filepath.Join(ArchivesDir(dataRoot), "overlay_2.zip"), "existing")
 
-	if err := EnsureTileIndexes(dataRoot); err != nil {
+	if err := EnsureTileIndexes(dataRoot, DefaultArchivePerms); err != nil {
 		t.Fatalf("EnsureTileIndexes: %v", err)
 	}
 
@@ -126,6 +197,49 @@ func TestEnsureTileIndexesBackfillsArchive(t *testing.T) {
 
 	if data, _ := os.ReadFile(filepath.Join(ArchivesDir(dataRoot), "overlay_2.zip")); string(data) != "existing" {
 		t.Errorf("existing archive was rewritten: %q", data)
+	}
+}
+
+func TestEnsureTileIndexesAppliesArchivePerms(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		perms ArchivePerms
+	}{
+		{name: "loosened", perms: ArchivePerms{File: 0o644, Dir: 0o755}},
+		{name: "default", perms: DefaultArchivePerms},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dataRoot := t.TempDir()
+			writeFile(t, filepath.Join(dataRoot, "overlay", "1", "0", "0", "0.png"), "tile")
+			writeFile(t, filepath.Join(dataRoot, "overlay", "2", "0", "0", "0.png"), "tile")
+
+			// Version 2's archive predates the setting: it keeps its
+			// content but gets the configured mode.
+			existing := filepath.Join(ArchivesDir(dataRoot), "overlay_2.zip")
+			writeFile(t, existing, "existing")
+
+			if err := os.Chmod(existing, 0o400); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := EnsureTileIndexes(dataRoot, tt.perms); err != nil {
+				t.Fatalf("EnsureTileIndexes: %v", err)
+			}
+
+			assertMode(t, ArchivesDir(dataRoot), tt.perms.Dir)
+			assertMode(t, filepath.Join(ArchivesDir(dataRoot), "overlay_1.zip"), tt.perms.File)
+			assertMode(t, existing, tt.perms.File)
+
+			if data, _ := os.ReadFile(existing); string(data) != "existing" {
+				t.Errorf("existing archive was rewritten: %q", data)
+			}
+		})
 	}
 }
 

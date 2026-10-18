@@ -258,7 +258,7 @@ func removeVanishedMaps(ctx context.Context, st *store.Store, dataRoot string, r
 // present locally, and every mirrored map the remote no longer lists is
 // deleted (see removeVanishedMaps). Maps are synced concurrently, bounded by
 // maxConcurrentMapSyncs.
-func syncRemoteOnce(ctx context.Context, st *store.Store, dataRoot string, client *Client, remote store.SyncRemote, logs *LogStore) error {
+func syncRemoteOnce(ctx context.Context, st *store.Store, dataRoot string, perms tilearchive.ArchivePerms, client *Client, remote store.SyncRemote, logs *LogStore) error {
 	maps, remoteMaps, err := mapsForRemote(ctx, st, client, remote, logs)
 	if err != nil {
 		return err
@@ -281,7 +281,7 @@ func syncRemoteOnce(ctx context.Context, st *store.Store, dataRoot string, clien
 
 	for _, rm := range maps {
 		g.Go(func() error {
-			if err := syncMap(gctx, st, dataRoot, client, remote, rm, actor, logs); err != nil {
+			if err := syncMap(gctx, st, dataRoot, perms, client, remote, rm, actor, logs); err != nil {
 				err = fmt.Errorf("sync map %s: %w", rm.UUID, err)
 				// errgroup.Wait only ever returns the first error from a
 				// batch of concurrent map syncs — log every one here, at
@@ -306,7 +306,7 @@ func syncRemoteOnce(ctx context.Context, st *store.Store, dataRoot string, clien
 // has been pulled, since aliases FK-reference map_versions — if the
 // remote's current_version or an alias races ahead of what's been pulled,
 // that's picked up on a later tick rather than treated as an error now.
-func syncMap(ctx context.Context, st *store.Store, dataRoot string, client *Client, remote store.SyncRemote, rm store.MapRecord, actor string, logs *LogStore) error {
+func syncMap(ctx context.Context, st *store.Store, dataRoot string, perms tilearchive.ArchivePerms, client *Client, remote store.SyncRemote, rm store.MapRecord, actor string, logs *LogStore) error {
 	change := beginMapChange(ctx, st, rm.UUID)
 
 	// Deferred so a pass that fails part-way still announces what it did
@@ -336,7 +336,7 @@ func syncMap(ctx context.Context, st *store.Store, dataRoot string, client *Clie
 	}
 
 	for _, v := range toPull {
-		if err := pullVersion(ctx, st, dataRoot, client, rm.UUID, v, remote.ID, logs); err != nil {
+		if err := pullVersion(ctx, st, dataRoot, perms, client, rm.UUID, v, remote.ID, logs); err != nil {
 			err = fmt.Errorf("pull version %s: %w", v.Version, err)
 			logs.errf(remote.ID, "sync map %s (%s): %v", rm.Name, rm.UUID, err)
 
@@ -556,7 +556,7 @@ func syncGeoObjectsForVersion(ctx context.Context, st *store.Store, client *Clie
 // A crash between steps 6 and 7 just means the next sync tick redoes the
 // download and extraction (safe, because of step 5's cleanup) — wasteful,
 // never incorrect.
-func pullVersion(ctx context.Context, st *store.Store, dataRoot string, client *Client, mapID uuid.UUID, v store.MapVersionRecord, remoteID uuid.UUID, logs *LogStore) error {
+func pullVersion(ctx context.Context, st *store.Store, dataRoot string, perms tilearchive.ArchivePerms, client *Client, mapID uuid.UUID, v store.MapVersionRecord, remoteID uuid.UUID, logs *LogStore) error {
 	has, err := st.HasMapVersion(ctx, mapID, v.Version)
 	if err != nil {
 		logs.errf(remoteID, "sync map %s: check existing version %s: %v", mapID, v.Version, err)
@@ -611,7 +611,12 @@ func pullVersion(ctx context.Context, st *store.Store, dataRoot string, client *
 	// Built from the local tiles rather than kept from the download, for
 	// the same reason the index is rebuilt in step 4. Before step 7, so a
 	// failure here is retried on the next tick like any other.
-	if err := tilearchive.WriteVersionArchive(destDir, tilearchive.MapVersionArchivePath(dataRoot, mapID, v.Version)); err != nil {
+	if err := tilearchive.EnsureArchivesDir(dataRoot, perms.Dir); err != nil {
+		logs.errf(remoteID, "sync map %s: prepare archive for version %s: %v", mapID, v.Version, err)
+		return fmt.Errorf("prepare version archive: %w", err)
+	}
+
+	if err := tilearchive.WriteVersionArchive(destDir, tilearchive.MapVersionArchivePath(dataRoot, mapID, v.Version), perms.File); err != nil {
 		logs.errf(remoteID, "sync map %s: build archive for version %s: %v", mapID, v.Version, err)
 		return fmt.Errorf("build version archive: %w", err)
 	}

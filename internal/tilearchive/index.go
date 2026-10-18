@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -141,8 +142,9 @@ func scanZoomTiles(destDir, zName string, z int) ([]tileCoord, error) {
 // the archive existed (or a version where a prior write failed) get
 // backfilled without requiring a re-upload. Overlays are processed concurrently (bounded by
 // tileIndexBackfillConcurrency), since each overlay's backfill is
-// independent I/O.
-func EnsureTileIndexes(dataRoot string) error {
+// independent I/O. ArchivesDir and every existing archive are also given
+// perms, so a changed setting reaches what was stored before it.
+func EnsureTileIndexes(dataRoot string, perms ArchivePerms) error {
 	overlays, err := os.ReadDir(dataRoot)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -150,6 +152,10 @@ func EnsureTileIndexes(dataRoot string) error {
 
 	if err != nil {
 		return fmt.Errorf("read data root: %w", err)
+	}
+
+	if err := EnsureArchivesDir(dataRoot, perms.Dir); err != nil {
+		return err
 	}
 
 	g := new(errgroup.Group)
@@ -163,7 +169,7 @@ func EnsureTileIndexes(dataRoot string) error {
 		overlayName := overlay.Name()
 
 		g.Go(func() error {
-			return ensureOverlayTileIndexes(dataRoot, overlayName)
+			return ensureOverlayTileIndexes(dataRoot, overlayName, perms.File)
 		})
 	}
 
@@ -172,8 +178,8 @@ func EnsureTileIndexes(dataRoot string) error {
 
 // ensureOverlayTileIndexes backfills index.json and the version archive for
 // every numeric version subdirectory of a single overlay ("map") directory.
-// See EnsureTileIndexes.
-func ensureOverlayTileIndexes(dataRoot, overlayName string) error {
+// Existing archives are given archiveMode. See EnsureTileIndexes.
+func ensureOverlayTileIndexes(dataRoot, overlayName string, archiveMode fs.FileMode) error {
 	overlayDir := filepath.Join(dataRoot, overlayName)
 
 	versions, err := os.ReadDir(overlayDir)
@@ -198,7 +204,7 @@ func ensureOverlayTileIndexes(dataRoot, overlayName string) error {
 		}
 
 		// After the index, since the archive includes it.
-		if err := ensureVersionArchive(versionDir, versionArchivePath(dataRoot, overlayName, version.Name())); err != nil {
+		if err := ensureVersionArchive(versionDir, versionArchivePath(dataRoot, overlayName, version.Name()), archiveMode); err != nil {
 			return fmt.Errorf("version archive for %s/%s: %w", overlayName, version.Name(), err)
 		}
 	}

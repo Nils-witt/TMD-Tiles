@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tileserve-go/internal/store"
+	"nilswitt.dev/tileserve-go/internal/tilearchive"
 )
 
 // reconcileInterval is how often Manager re-reads sync_remotes and
@@ -43,6 +44,7 @@ type runningWorker struct {
 type Manager struct {
 	st         *store.Store
 	dataRoot   string
+	perms      tilearchive.ArchivePerms
 	privateKey *rsa.PrivateKey
 	serverUUID uuid.UUID
 	logs       *LogStore
@@ -59,16 +61,18 @@ type Manager struct {
 	reconcileMu sync.Mutex
 }
 
-// NewManager returns a Manager for dataRoot, backed by st, signing every
+// NewManager returns a Manager for dataRoot, storing pulled version archives
+// with perms, backed by st, signing every
 // outbound sync request with privateKey (see
 // internal/serverkey.LoadPrivateKey) and naming serverUUID (see
 // internal/serverid.EnsureServerUUID) as its JWT `kid` — the same identity
 // for every remote, since it's this server's own persistent identity, not a
 // per-remote one.
-func NewManager(st *store.Store, dataRoot string, privateKey *rsa.PrivateKey, serverUUID uuid.UUID) *Manager {
+func NewManager(st *store.Store, dataRoot string, perms tilearchive.ArchivePerms, privateKey *rsa.PrivateKey, serverUUID uuid.UUID) *Manager {
 	return &Manager{
 		st:         st,
 		dataRoot:   dataRoot,
+		perms:      perms,
 		privateKey: privateKey,
 		serverUUID: serverUUID,
 		logs:       newLogStore(),
@@ -237,7 +241,7 @@ func (m *Manager) startWorkerLocked(remote store.SyncRemote) {
 	go func() {
 		defer close(done)
 
-		runRemote(workerCtx, m.st, m.dataRoot, remote, m.privateKey, m.serverUUID, trigger, m.logs)
+		runRemote(workerCtx, m.st, m.dataRoot, m.perms, remote, m.privateKey, m.serverUUID, trigger, m.logs)
 	}()
 }
 

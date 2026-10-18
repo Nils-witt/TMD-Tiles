@@ -7,11 +7,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -37,6 +39,10 @@ import (
 type ApplicationConfig struct {
 	DataRoot string
 	KeysDir  string
+
+	// ArchivePerms are the permissions of the pre-built version archives
+	// under DataRoot (see tilearchive.ArchivePerms).
+	ArchivePerms tilearchive.ArchivePerms
 
 	JWTSecret string
 
@@ -110,6 +116,42 @@ func splitList(raw string) []string {
 	return values
 }
 
+// parseFileMode parses raw, an octal permission mode such as 0644, 644 or
+// 0o644, as used by -archive-file-mode and -archive-dir-mode. Only
+// permission bits are accepted: setuid, setgid and the sticky bit have no
+// business on archive files.
+func parseFileMode(raw string) (fs.FileMode, error) {
+	digits := strings.TrimPrefix(strings.TrimSpace(raw), "0o")
+
+	mode, err := strconv.ParseUint(digits, 8, 32)
+	if err != nil {
+		return 0, fmt.Errorf("invalid octal mode %q", raw)
+	}
+
+	if mode&^uint64(fs.ModePerm) != 0 {
+		return 0, fmt.Errorf("mode %q has bits outside %#o", raw, fs.ModePerm)
+	}
+
+	return fs.FileMode(mode), nil
+}
+
+// parseArchivePerms parses the -archive-file-mode and -archive-dir-mode
+// values (see parseFileMode). Split out of main to keep that function's
+// length in check.
+func parseArchivePerms(fileRaw, dirRaw string) (tilearchive.ArchivePerms, error) {
+	file, err := parseFileMode(fileRaw)
+	if err != nil {
+		return tilearchive.ArchivePerms{}, fmt.Errorf("archive-file-mode: %w", err)
+	}
+
+	dir, err := parseFileMode(dirRaw)
+	if err != nil {
+		return tilearchive.ArchivePerms{}, fmt.Errorf("archive-dir-mode: %w", err)
+	}
+
+	return tilearchive.ArchivePerms{File: file, Dir: dir}, nil
+}
+
 // parseSubnets parses a comma-separated list of CIDR subnets (e.g.
 // "10.0.0.0/8,192.168.1.0/24") into their parsed form, skipping blank
 // entries. An empty or all-blank raw value returns a nil slice. A bare IP
@@ -156,6 +198,8 @@ func main() {
 	}
 
 	dataRoot := flag.String("data-root", envOrDefault("DATA_ROOT", "./data/overlays"), "directory to serve files from (env DATA_ROOT)")
+	archiveFileMode := flag.String("archive-file-mode", envOrDefault("ARCHIVE_FILE_MODE", fmt.Sprintf("%#o", tilearchive.DefaultArchivePerms.File)), "octal permissions of the pre-built version archives in <data-root>/archives, e.g. 0644 to let another local user read them; applied to existing archives at startup (env ARCHIVE_FILE_MODE)")
+	archiveDirMode := flag.String("archive-dir-mode", envOrDefault("ARCHIVE_DIR_MODE", fmt.Sprintf("%#o", tilearchive.DefaultArchivePerms.Dir)), "octal permissions of the <data-root>/archives directory, e.g. 0755 together with -archive-file-mode 0644; applied at startup (env ARCHIVE_DIR_MODE)")
 	keysDir := flag.String("keys-dir", envOrDefault("KEYS_DIR", "./data/keys"), "directory for storing key pairs (env KEYS_DIR)")
 	jwtSecret := flag.String("jwt-secret", envOrDefault("JWT_SECRET", ""), "secret used to sign and verify JWTs (env JWT_SECRET)")
 	dbDSN := flag.String("db-dsn", envOrDefault("DATABASE_URL", "postgres://user:pass@localhost:5432/db"), "postgres connection string, e.g. postgres://user:pass@host:5432/db (env DATABASE_URL)")
@@ -187,8 +231,14 @@ func main() {
 		log.Fatalf("trusted-proxies: %v", err)
 	}
 
+	archivePerms, err := parseArchivePerms(*archiveFileMode, *archiveDirMode)
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	config := ApplicationConfig{
 		DataRoot:                *dataRoot,
+		ArchivePerms:            archivePerms,
 		KeysDir:                 *keysDir,
 		DBDSN:                   *dbDSN,
 		SeedUsername:            *seedUsername,
@@ -310,7 +360,7 @@ func run(config *ApplicationConfig) error {
 	st.SetPublisher(hub)
 
 	go func() {
-		if err := tilearchive.EnsureTileIndexes(config.DataRoot); err != nil {
+		if err := tilearchive.EnsureTileIndexes(config.DataRoot, config.ArchivePerms); err != nil {
 			log.Printf("backfill tile indexes: %v", err)
 		}
 	}()
@@ -321,7 +371,7 @@ func run(config *ApplicationConfig) error {
 		}
 	}()
 
-	syncManager := sync.NewManager(st, config.DataRoot, serverPrivateKey, serverUUID)
+	syncManager := sync.NewManager(st, config.DataRoot, config.ArchivePerms, serverPrivateKey, serverUUID)
 	go syncManager.Start(ctx)
 
 	oidcAuth, err := auth.NewOIDCAuthenticator(ctx, config.OIDC)
@@ -407,7 +457,7 @@ func registerGeoObjectGroupRoutes(mux *http.ServeMux, st *store.Store, guardAuth
 func registerServiceRoutes(mux *http.ServeMux, st *store.Store, hub *events.Hub, config *ApplicationConfig, guardAuth, guardAdmin func(http.Handler) http.Handler) {
 	mux.Handle("GET /openapi.yaml", webserver.OpenAPIHandler())
 	mux.Handle("GET /ws", guardAuth(webserver.WebSocketHandler(st, hub, config.CORSAllowedOrigins)))
-	registerMCPRoutes(mux, st, config.DataRoot, guardAuth, guardAdmin)
+	registerMCPRoutes(mux, st, config, guardAuth, guardAdmin)
 }
 
 // registerMCPRoutes wires up the MCP server and the management of the MCP
@@ -422,8 +472,8 @@ func registerServiceRoutes(mux *http.ServeMux, st *store.Store, hub *events.Hub,
 // The token routes take only regular tokens (guardAuth/guardAdmin), so an
 // MCP token can't be used to mint or list more of them. Split out of
 // registerServiceRoutes to keep that function's length in check.
-func registerMCPRoutes(mux *http.ServeMux, st *store.Store, dataRoot string, guardAuth, guardAdmin func(http.Handler) http.Handler) {
-	mux.Handle("/mcp", auth.MCPTokenMiddleware(st, mcpserver.NewHandler(mcpHandlers(st, dataRoot))))
+func registerMCPRoutes(mux *http.ServeMux, st *store.Store, config *ApplicationConfig, guardAuth, guardAdmin func(http.Handler) http.Handler) {
+	mux.Handle("/mcp", auth.MCPTokenMiddleware(st, mcpserver.NewHandler(mcpHandlers(st, config.DataRoot, config.ArchivePerms))))
 
 	mux.Handle("GET /mcp-tokens", guardAuth(webserver.MCPTokensListHandler(st)))
 	mux.Handle("POST /mcp-tokens", guardAuth(webserver.MCPTokenCreateHandler(st)))
@@ -435,14 +485,14 @@ func registerMCPRoutes(mux *http.ServeMux, st *store.Store, dataRoot string, gua
 // mcpHandlers are the REST handlers behind the MCP tools: the same ones
 // registered on the matching public routes, with the same admin-only gate
 // on deleting a version, but without the auth middleware.
-func mcpHandlers(st *store.Store, dataRoot string) mcpserver.Handlers {
+func mcpHandlers(st *store.Store, dataRoot string, archivePerms tilearchive.ArchivePerms) mcpserver.Handlers {
 	return mcpserver.Handlers{
 		ListMaps:    webserver.MapsListHandler(st),
 		CreateMap:   webserver.MapCreateHandler(st),
 		GetMap:      webserver.GetMapHandler(st),
 		UpdateMap:   webserver.UpdateMapHandler(st),
 		DeleteMap:   webserver.DeleteMapHandler(st, dataRoot),
-		CopyMap:     webserver.MapCopyHandler(st, dataRoot),
+		CopyMap:     webserver.MapCopyHandler(st, dataRoot, archivePerms),
 		GetMapOwner: webserver.MapOwnerGetHandler(st),
 		SetMapOwner: webserver.MapOwnerSetHandler(st),
 
@@ -551,8 +601,8 @@ func registerRoutes(st *store.Store, config *ApplicationConfig, secret []byte, o
 	mux.Handle("PUT /maps/{id}", guardAuth(webserver.UpdateMapHandler(st)))
 	mux.Handle("DELETE /maps/{id}", guardAuth(webserver.DeleteMapHandler(st, config.DataRoot)))
 
-	mux.Handle("POST /maps/{id}/upload", guardAuth(webserver.UploadMapVersionHandler(st, config.DataRoot)))
-	mux.Handle("POST /maps/{id}/copy", guardAuth(webserver.MapCopyHandler(st, config.DataRoot)))
+	mux.Handle("POST /maps/{id}/upload", guardAuth(webserver.UploadMapVersionHandler(st, config.DataRoot, config.ArchivePerms)))
+	mux.Handle("POST /maps/{id}/copy", guardAuth(webserver.MapCopyHandler(st, config.DataRoot, config.ArchivePerms)))
 	mux.Handle("GET /maps/{id}/versions", guardAuth(webserver.MapVersionsHandler(st)))
 
 	mux.Handle("GET /maps/{id}/permissions", guardAuth(webserver.MapPermissionsListHandler(st)))

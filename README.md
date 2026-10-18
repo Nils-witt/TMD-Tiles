@@ -538,6 +538,13 @@ from a browser on another site, e.g. `https://app.example.com`, or `*` for any; 
 WebSocket, which otherwise only accepts same-origin connections), plus the `-oidc-*` settings above).
 `jwt-secret` and `db-dsn` are required.
 
+The pre-built version archives (`<data-root>/archives/<uuid>_<version>.zip`) are private to the server's user by
+default. To let another local user read them, for example a backup job or a web server that serves the zips directly,
+set `-archive-file-mode`/`ARCHIVE_FILE_MODE` (octal, default `0600`) and `-archive-dir-mode`/`ARCHIVE_DIR_MODE` (octal,
+default `0750`) for the `archives` directory, e.g. `0644` and `0755`. Only permission bits are accepted. New archives
+from uploads, map copies and sync get the configured mode. At startup, the directory and every existing archive are
+switched to it too, so a change also covers archives stored before it.
+
 ## Docker
 
 ```sh

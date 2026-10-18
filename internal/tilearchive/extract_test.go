@@ -469,7 +469,7 @@ func TestEnsureTileIndexes(t *testing.T) {
 	v3Dir := filepath.Join(dataRoot, "b", "1")
 	mustMkdirAll(t, v3Dir)
 
-	if err := EnsureTileIndexes(dataRoot); err != nil {
+	if err := EnsureTileIndexes(dataRoot, DefaultArchivePerms); err != nil {
 		t.Fatalf("EnsureTileIndexes: %v", err)
 	}
 

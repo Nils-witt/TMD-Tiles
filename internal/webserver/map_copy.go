@@ -26,14 +26,15 @@ type mapCopyRequest struct {
 // copyVersionFiles copies the extracted tiles and the pre-built archive of
 // each of versions from srcID's directory to dstID's, which it creates. A
 // version without a directory (nothing was ever extracted for it) is skipped, matching how
-// the row alone is enough for the rest of the server to list it.
-func copyVersionFiles(ctx context.Context, dataRoot string, srcID, dstID uuid.UUID, versions []string) error {
+// the row alone is enough for the rest of the server to list it. The copied
+// archives get perms.
+func copyVersionFiles(ctx context.Context, dataRoot string, perms tilearchive.ArchivePerms, srcID, dstID uuid.UUID, versions []string) error {
 	if err := os.MkdirAll(tilearchive.MapDir(dataRoot, dstID), 0o750); err != nil {
 		return fmt.Errorf("create map directory: %w", err)
 	}
 
-	if err := os.MkdirAll(tilearchive.ArchivesDir(dataRoot), 0o750); err != nil {
-		return fmt.Errorf("create archives directory: %w", err)
+	if err := tilearchive.EnsureArchivesDir(dataRoot, perms.Dir); err != nil {
+		return err
 	}
 
 	for _, v := range versions {
@@ -49,7 +50,7 @@ func copyVersionFiles(ctx context.Context, dataRoot string, srcID, dstID uuid.UU
 
 		// A version stored before archives existed has none until the
 		// startup backfill builds it; the copy then gets one the same way.
-		err := tilearchive.CopyFile(tilearchive.MapVersionArchivePath(dataRoot, srcID, v), tilearchive.MapVersionArchivePath(dataRoot, dstID, v))
+		err := tilearchive.CopyArchive(tilearchive.MapVersionArchivePath(dataRoot, srcID, v), tilearchive.MapVersionArchivePath(dataRoot, dstID, v), perms.File)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("copy version %s archive: %w", v, err)
 		}
@@ -116,7 +117,7 @@ func planMapCopy(w http.ResponseWriter, r *http.Request, st *store.Store, src st
 // left out rather than revealed. A synced map can be copied: the copy is a
 // plain local map that can be edited. A copy made through an MCP token is
 // added to the token's map list (see addCreatedMapToMCPToken).
-func MapCopyHandler(st *store.Store, dataRoot string) http.HandlerFunc {
+func MapCopyHandler(st *store.Store, dataRoot string, perms tilearchive.ArchivePerms) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
 		if !ok {
@@ -141,7 +142,7 @@ func MapCopyHandler(st *store.Store, dataRoot string) http.HandlerFunc {
 		// failure of either step removes what the other put in place.
 		newID := uuid.Must(uuid.NewV7())
 
-		if err := copyVersionFiles(r.Context(), dataRoot, id, newID, plan.versions); err != nil {
+		if err := copyVersionFiles(r.Context(), dataRoot, perms, id, newID, plan.versions); err != nil {
 			removeCopyDir(dataRoot, newID)
 			slog.Error("failed to copy map files", "map_id", id, "copy_id", newID, "error", err)
 			http.Error(w, "failed to copy map files", http.StatusInternalServerError)

@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tileserve-go/internal/store"
+	"nilswitt.dev/tileserve-go/internal/tilearchive"
 )
 
 // defaultPollInterval is used if a remote's configured poll interval is
@@ -26,7 +27,7 @@ const defaultPollInterval = 5 * time.Minute
 // persisted via st.SetSyncRemoteStatus for observability, and its log lines
 // are recorded in logs for the admin UI's log view (see Manager.Logs).
 // Meant to be launched in its own goroutine by Manager.
-func runRemote(ctx context.Context, st *store.Store, dataRoot string, remote store.SyncRemote, privateKey *rsa.PrivateKey, serverUUID uuid.UUID, trigger chan struct{}, logs *LogStore) {
+func runRemote(ctx context.Context, st *store.Store, dataRoot string, perms tilearchive.ArchivePerms, remote store.SyncRemote, privateKey *rsa.PrivateKey, serverUUID uuid.UUID, trigger chan struct{}, logs *LogStore) {
 	interval := time.Duration(remote.PollIntervalSec) * time.Second
 	if interval <= 0 {
 		interval = defaultPollInterval
@@ -43,7 +44,7 @@ func runRemote(ctx context.Context, st *store.Store, dataRoot string, remote sto
 	})
 	defer wg.Wait()
 
-	runOnce(ctx, st, dataRoot, remote, privateKey, serverUUID, logs)
+	runOnce(ctx, st, dataRoot, perms, remote, privateKey, serverUUID, logs)
 
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -54,10 +55,10 @@ func runRemote(ctx context.Context, st *store.Store, dataRoot string, remote sto
 			logs.logf(remote.ID, "sync remote %s (%s): worker stopped", remote.Name, remote.ID)
 			return
 		case <-ticker.C:
-			runOnce(ctx, st, dataRoot, remote, privateKey, serverUUID, logs)
+			runOnce(ctx, st, dataRoot, perms, remote, privateKey, serverUUID, logs)
 		case <-trigger:
 			logs.logf(remote.ID, "sync remote %s (%s): running triggered sync", remote.Name, remote.ID)
-			runOnce(ctx, st, dataRoot, remote, privateKey, serverUUID, logs)
+			runOnce(ctx, st, dataRoot, perms, remote, privateKey, serverUUID, logs)
 		}
 	}
 }
@@ -65,14 +66,14 @@ func runRemote(ctx context.Context, st *store.Store, dataRoot string, remote sto
 // runOnce performs a single sync pass for remote and records its outcome.
 // Errors are logged, not propagated — a failed sync tick is retried on the
 // next tick/trigger, not treated as fatal to the worker loop.
-func runOnce(ctx context.Context, st *store.Store, dataRoot string, remote store.SyncRemote, privateKey *rsa.PrivateKey, serverUUID uuid.UUID, logs *LogStore) {
+func runOnce(ctx context.Context, st *store.Store, dataRoot string, perms tilearchive.ArchivePerms, remote store.SyncRemote, privateKey *rsa.PrivateKey, serverUUID uuid.UUID, logs *LogStore) {
 	start := time.Now()
 	status, errMsg := "ok", ""
 
 	logs.logf(remote.ID, "sync remote %s (%s): starting sync pass", remote.Name, remote.ID)
 
 	client := NewClient(remote.BaseURL, serverUUID, privateKey)
-	if err := syncRemoteOnce(ctx, st, dataRoot, client, remote, logs); err != nil {
+	if err := syncRemoteOnce(ctx, st, dataRoot, perms, client, remote, logs); err != nil {
 		status, errMsg = "error", err.Error()
 		logs.errf(remote.ID, "sync remote %s (%s): sync pass failed: %v", remote.Name, remote.ID, err)
 	}

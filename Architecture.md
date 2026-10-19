@@ -1,0 +1,218 @@
+# Architecture
+
+tileserve-go is a single Go binary. It serves an HTTP API, a WebSocket feed, an MCP endpoint and an embedded React
+UI. Metadata lives in Postgres and tile files live on local disk under the data root. This document describes how
+those pieces fit together. For setup and configuration, see [`README.md`](README.md). For the REST contract, see
+[`internal/webserver/openapi.yaml`](internal/webserver/openapi.yaml).
+
+```mermaid
+flowchart LR
+    UI["React SPA<br/>(frontend/, embedded)"] -->|REST + /ws| MUX
+    Agent["AI agent"] -->|/mcp| MUX
+    Remote["other tileserve-go"] -->|REST + /ws| MUX
+
+    subgraph Binary["tileserve-go"]
+        MUX["http.ServeMux<br/>(cmd/tileserve-go)"] --> AUTH["auth.Middleware<br/>MCPTokenMiddleware"]
+        AUTH --> WEB["webserver handlers"]
+        AUTH --> MCP["mcpserver"]
+        MCP -->|in-process request| WEB
+        WEB --> ACCESS["access.Policy"]
+        WEB --> MAPDATA["mapdata"]
+        WEB --> TA["tilearchive"]
+        WEB --> AUDIT["auditlog.Record"]
+        AUDIT --> HUB["events.Hub"]
+        HUB -->|filtered| WS["/ws subscribers"]
+        SYNC["sync.Manager<br/>(worker per remote)"] --> MAPDATA
+        SYNC --> TA
+        SYNC --> HUB
+        MAPDATA --> STORE
+        WEB --> STORE["store<br/>(GORM + ttlCache)"]
+        ACCESS --> STORE
+    end
+
+    STORE --> PG[(Postgres)]
+    TA --> DISK[("data root<br/>tiles + archives")]
+    SYNC -->|pull| Remote
+```
+
+## Startup
+
+`main()` in [`cmd/tileserve-go/main.go`](cmd/tileserve-go/main.go) reads flags and their env-var fallbacks into
+`ApplicationConfig`. `run` then starts the server in this order:
+
+1. Loads or creates this server's RSA key pair (`serverkey`) and UUID (`serverid`) under `-keys-dir`. Both identify
+   this server to the remotes it syncs from.
+2. Opens the store and runs `Migrate`. It also seeds the initial account and, if configured, the OIDC admin group.
+3. Creates the `events.Hub` and attaches it to the store as its publisher. This has to happen before anything else
+   uses the store.
+4. Starts two backfills in the background. `tilearchive.EnsureTileIndexes` writes any missing `index.json` and
+   version archives, and `webserver.BackfillMapVersionBounds` computes any missing version bounds.
+5. Starts `sync.Manager`.
+6. Builds the OIDC authenticator, the SPA handler and the access-token authenticator.
+7. Registers the routes in `registerRoutes`, wraps the mux in CORS handling and starts listening.
+
+On SIGINT or SIGTERM, the server stops the sync workers and closes the hub, which closes hijacked WebSocket
+connections that `http.Server.Shutdown` would not wait for. Then it shuts down the HTTP server.
+
+## Routing and auth
+
+All routes are registered on a stdlib `http.ServeMux` with Go 1.22+ method and wildcard patterns. Each route is
+wrapped with one of these guards:
+
+| Wrapper | Meaning |
+| --- | --- |
+| `guardAuth` | `auth.Middleware` with a token required |
+| `checkAuth` | `auth.Middleware` with the token optional. Used only for tile files, which may be served anonymously |
+| `guardAdmin` | `guardAuth` plus `webserver.AdminOnly` (the global `is_admin` flag) |
+| `auth.MCPTokenMiddleware` | Used only on `/mcp`. It accepts MCP tokens and nothing else |
+
+`/` goes to the SPA handler without a method in the pattern. That makes it the least specific pattern, so it never
+shadows an API route. [`mux_precedence_test.go`](cmd/tileserve-go/mux_precedence_test.go) locks in the precedence
+between the literal `/maps/{id}/version/{version}/<sub-resource>` routes and the wildcard tile-file route.
+
+`auth.Middleware` resolves a bearer token to a username (plus an API-key ID if there is one) and puts it in the
+request context. It accepts three kinds of token:
+
+1. **Login JWTs.** HS256 with the shared secret, issued by `/login`, `/refresh` and the OIDC callback, and backed by
+   a login session row.
+2. **API-key JWTs.** RS256, signed by the client, with the API key's UUID as `kid`. The token is verified against the
+   registered public key. The identity comes from the key's database row, not from `sub`, and the lifetime is capped.
+3. **OIDC access tokens** (optional). These are tried first, picked by issuer, and verified against that issuer's
+   JWKS and an accepted audience.
+
+MCP tokens are opaque, long-lived secrets. Only `MCPTokenMiddleware` accepts them, so a leaked MCP token reaches
+only the MCP tools its grants allow.
+
+## Authorization
+
+[`internal/access`](internal/access) owns the permission model. `Policy` answers questions like "may this caller
+see, change or administer this map or version" as `(bool, error)` and knows nothing about HTTP. The effective
+permissions combine:
+
+- the user's global flags and the flags of their groups
+- map ownership
+- per-user and per-group map grants
+- version visibility (older versions can be hidden from viewers)
+- the narrower scope of an API key (maps and versions) or an MCP token (maps)
+
+The `require*` helpers in `webserver` (`authz.go`, `maps.go`) only turn `Policy`'s answers into 403, 404 or 500
+responses. The REST handlers, the WebSocket event filter and the map copy all go through the same `Policy`, so they
+apply the same rules. `accesstest.Store` is an in-memory fake that lets the rules be tested without Postgres.
+
+## Persistence
+
+[`internal/store`](internal/store) is the only package that talks to Postgres. It uses GORM.
+
+- **Schema.** `Migrate` runs on every startup and must stay idempotent. There is no migration history: GORM
+  `AutoMigrate` creates tables and columns, then raw SQL adds what struct tags can't express. That covers
+  explicit foreign keys (including composite ones onto `map_versions`), partial unique indexes (`''` is the
+  "not linked" value), column defaults, and dropped columns and indexes. Data fix-ups such as
+  `mergeDuplicateOIDCSubjects` also run here.
+- **Caching.** Hot-path reads go through a generic `ttlCache`: maps, current versions, aliases, permissions, map
+  grants, API keys and their scopes, login sessions and MCP tokens. Tile serving relies on it most. Every mutation
+  must invalidate the entries it affects, using a single key, `invalidateWhere` or `clear`.
+- **Version numbers.** `IncrementMapVersion` assigns the next integer version. A version counts as complete only
+  once its `map_versions` row exists.
+
+## Tile storage
+
+[`internal/tilearchive`](internal/tilearchive) owns the on-disk layout:
+
+```
+<data-root>/
+  <map uuid>/<version>/z/x/y.png   extracted tiles
+  <map uuid>/<version>/index.json  list of every tile in the version
+  archives/<map uuid>_<version>.zip  pre-built download archive
+```
+
+An upload (`POST /maps/{id}/upload`, [`upload.go`](internal/webserver/upload.go)) follows these steps:
+
+1. Buffers the upload (up to 1 GiB) to a temp file.
+2. Extracts it into a staging directory, with zip-slip protection.
+3. Writes `index.json`, computes the bounds and builds the zip archive.
+4. Records the version with `IncrementMapVersion`.
+5. Renames the staging directory into place and moves the archive into `archives/`.
+
+If the archive fails to move, the upload still succeeds. The archive handlers fall back to zipping on the fly, and
+the next startup backfill rebuilds the archive.
+
+[`internal/mapdata`](internal/mapdata) deletes maps and versions for both the REST handlers and the sync worker.
+It deletes the rows first, so the map or version is gone as soon as that succeeds, then the files. Files that
+can't be removed come back as `ErrFilesLeft`, which callers log instead of failing on. Authorization, auditing and
+events are left to the caller.
+
+## Change propagation: audit log and realtime events
+
+After a mutation succeeds, a handler calls `auditlog.Record` with a `Change` built by that entity's constructor
+(`auditlog.Map`, `MapVersion`, `GeoObject`, ...). That one value produces both:
+
+- the audit log row (best-effort: a failure is logged, never returned to the client), and
+- an `events.Event` published to the `events.Hub`.
+
+A mutation that skips `Record` sends no realtime notification.
+
+`events` has no dependencies on `store` or `webserver`, so both can publish to it without an import cycle. Events
+carry only identifiers, never entity data, so clients refetch through the permission-checked REST API. Publishing
+never blocks. A subscriber that falls behind gets a `resync` message instead.
+
+`GET /ws` ([`ws.go`](internal/webserver/ws.go)) authenticates once, when the connection is upgraded. It filters
+each event per subscriber with `mayReceive`, which checks admin status, map visibility and whether the user or
+their group is the target of a permission change. The connection is send-only. In the frontend,
+`RealtimeConnection.ts` and `realtimeInvalidation.ts` turn these events into TanStack Query invalidations.
+
+## Sync between instances
+
+[`internal/sync`](internal/sync) mirrors maps from other tileserve-go servers.
+
+- `Manager` reconciles `sync_remotes` rows into one worker goroutine per remote. It starts, stops and restarts
+  workers when their config changes. `Reconcile` and `Trigger` let the admin API act on a remote immediately.
+- Each worker polls on an interval. A listener on the remote's `/ws` also triggers an extra run when something
+  changes. That listener only speeds things up: the poll loop is what eventually makes the mirror consistent.
+- `Client` authenticates as an API key on the remote. Every request carries a new short-lived RS256 JWT, signed
+  with this server's key pair, with this server's UUID as `kid`. The public key has to be registered on the remote
+  as an API key under that UUID.
+- One run pulls the selected maps, their missing versions, aliases, GeoJSON layers and geo objects. It also deletes
+  mirrored maps that disappeared on the remote. The diffing logic (`versionsToPull`, `reconcileAliases`,
+  `reconcileGeoObjects`, ...) is pure and unit-tested apart from the database.
+- `pullVersion` extracts into a staging directory and rebuilds the index and bounds locally instead of trusting the
+  remote's. It records the version last, so a crash only causes the work to be redone.
+- Mirrored maps are read-only locally, except for their permissions and owner. Handlers refuse other writes with
+  `requireNotSynced` (409).
+
+## MCP server
+
+[`internal/mcpserver`](internal/mcpserver) serves `/mcp`. Each tool is a thin adapter: it turns the call into an
+in-process request against the existing REST handler, using the already-authenticated context. All map, version and
+grant authorization therefore stays in `webserver` and `access`. What `mcpserver` adds is a check of the token's own
+grants before a tool runs: read, write or delete access per area (maps, layers, geo objects), and whether the token
+may create maps. A token holds none of these unless its owner granted them.
+
+## Frontend
+
+`frontend/` is a Vite + React + MUI app. `frontend/embed.go` embeds its `dist/` folder, and
+[`internal/webserver/spa`](internal/webserver/spa) serves it. Real files are served directly, and any other path
+falls back to `index.html` so the client-side router can handle `/ui/...` deep links and `/login`. API access goes
+through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`. The page and folder conventions are in
+[`frontend/README.md`](frontend/README.md).
+
+## Package map
+
+| Package | Responsibility |
+| --- | --- |
+| `cmd/tileserve-go` | Config, startup and shutdown, the route table, and the `status` subcommand |
+| `internal/store` | Postgres persistence, schema migration, read caches |
+| `internal/access` | Permission rules (`Policy`) and the test fake `accesstest` |
+| `internal/auth` | Login and refresh, bearer-token middleware, MCP-token middleware, login rate limit |
+| `internal/auth/jwt` | Issuing and verifying login and API-key JWTs |
+| `internal/auth/oidc` | OIDC login, account provisioning, group sync, back-channel logout, access tokens |
+| `internal/webserver` | REST handlers (one file per resource), `/ws`, the OpenAPI spec |
+| `internal/webserver/auditlog` | `Record`: the audit entry plus the change event for each mutation |
+| `internal/webserver/spa` | Serving the embedded SPA |
+| `internal/events` | Non-blocking fan-out of change events to subscribers |
+| `internal/mapdata` | Deleting maps and versions across rows and files |
+| `internal/tilearchive` | Disk layout, extraction, tile index, bounds, archives, copies |
+| `internal/sync` | Mirroring from remote instances |
+| `internal/mcpserver` | MCP tools on top of the REST handlers |
+| `internal/serverkey`, `internal/serverid` | This server's persistent key pair and UUID |
+| `internal/httputil` | JSON I/O, path parameters, CORS, client-IP resolution |
+| `internal/version` | Build metadata set through `-ldflags` |

@@ -60,6 +60,33 @@ func RequireAdmin(w http.ResponseWriter, r *http.Request, st *store.Store) bool 
 	return RequirePermission(w, r, st, func(p store.Permissions) bool { return p.IsAdmin })
 }
 
+// requireMapSharer answers 403 unless the caller is an admin or owns a map:
+// only they choose whom to grant a map to, so only they need the names of all
+// users and groups.
+func requireMapSharer(w http.ResponseWriter, r *http.Request, st *store.Store) bool {
+	perms, ok := GetPermissionsOrFail(w, r, st)
+	if !ok {
+		return false
+	}
+
+	if perms.IsAdmin {
+		return true
+	}
+
+	owns, err := st.OwnsAnyMap(r.Context(), auth.UsernameFromContext(r.Context()))
+	if err != nil {
+		http.Error(w, "failed to check permissions", http.StatusInternalServerError)
+		return false
+	}
+
+	if !owns {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return false
+	}
+
+	return true
+}
+
 // AdminOnly lets only admins reach h. It doesn't authenticate, so it must sit
 // behind something that did: auth middleware or the MCP server.
 func AdminOnly(st *store.Store, h http.Handler) http.Handler {

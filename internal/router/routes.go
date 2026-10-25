@@ -120,14 +120,16 @@ func (r *routes) registerTileFileRoutes() {
 func (r *routes) registerAdminRoutes() {
 	mux, st := r.mux, r.Store
 
-	mux.Handle("GET /users", r.guardAuth(webserver.UsersListHandler(st)))
+	mux.Handle("GET /users", r.guardAdmin(webserver.UsersListHandler(st)))
+	mux.Handle("GET /users/directory", r.guardAuth(webserver.UserDirectoryHandler(st)))
 	mux.Handle("GET /users/local", r.guardAdmin(webserver.LocalUsersListHandler(st)))
 	mux.Handle("PUT /users/{username}", r.guardAdmin(webserver.UserUpdateHandler(st)))
 	mux.Handle("DELETE /users/{username}", r.guardAdmin(webserver.UserDeleteHandler(st)))
 
-	mux.Handle("GET /groups", r.guardAuth(webserver.GroupsListHandler(st)))
+	mux.Handle("GET /groups", r.guardAdmin(webserver.GroupsListHandler(st)))
+	mux.Handle("GET /groups/directory", r.guardAuth(webserver.GroupDirectoryHandler(st)))
 	mux.Handle("POST /groups", r.guardAdmin(webserver.GroupCreateHandler(st)))
-	mux.Handle("GET /groups/{id}", r.guardAuth(webserver.GroupGetHandler(st)))
+	mux.Handle("GET /groups/{id}", r.guardAdmin(webserver.GroupGetHandler(st)))
 	mux.Handle("PUT /groups/{id}", r.guardAdmin(webserver.GroupUpdateHandler(st)))
 	mux.Handle("DELETE /groups/{id}", r.guardAdmin(webserver.GroupDeleteHandler(st)))
 

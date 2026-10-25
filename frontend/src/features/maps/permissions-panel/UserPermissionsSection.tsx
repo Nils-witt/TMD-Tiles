@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../../hooks/useApi';
 import type { MapSummary } from '../../../api/types';
-import { useUsers } from '../../../hooks/useUsers';
+import { useUserDirectory } from '../../../hooks/useUserDirectory';
 import { useMapPermissions } from '../../../hooks/useMapPermissions';
 import GrantList from './GrantList';
 import { pickGrant, type GrantFormState } from './grantForm';
@@ -11,7 +11,7 @@ import { pickGrant, type GrantFormState } from './grantForm';
 export default function UserPermissionsSection({ map }: { map: MapSummary }) {
   const { t } = useTranslation();
   const api = useApi();
-  const { users } = useUsers();
+  const users = useUserDirectory();
   const { grants, error: loadError, reloadPermissions } = useMapPermissions(map.uuid);
   const [error, setError] = useState<string | null>(null);
 

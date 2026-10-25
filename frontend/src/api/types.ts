@@ -95,6 +95,18 @@ export interface Group {
   createdAt: string;
 }
 
+/** An entry of GET /users/directory: a username without permissions, for
+ * picking whom to share a map with. */
+export interface DirectoryUser {
+  username: string;
+}
+
+/** An entry of GET /groups/directory: a group without what it grants. */
+export interface DirectoryGroup {
+  id: string;
+  name: string;
+}
+
 export interface MapPermission {
   username: string;
   canView: boolean;

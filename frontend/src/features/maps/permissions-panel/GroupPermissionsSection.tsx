@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../../hooks/useApi';
 import type { MapSummary } from '../../../api/types';
-import { useGroups } from '../../../hooks/useGroups';
+import { useGroupDirectory } from '../../../hooks/useGroupDirectory';
 import { useMapGroupPermissions } from '../../../hooks/useMapGroupPermissions';
 import GrantList from './GrantList';
 import { pickGrant, type GrantFormState } from './grantForm';
@@ -11,7 +11,7 @@ import { pickGrant, type GrantFormState } from './grantForm';
 export default function GroupPermissionsSection({ map }: { map: MapSummary }) {
   const { t } = useTranslation();
   const api = useApi();
-  const { groups, groupName } = useGroups();
+  const { groups, groupName } = useGroupDirectory();
   const {
     groupGrants,
     error: loadError,

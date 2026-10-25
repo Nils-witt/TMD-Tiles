@@ -1221,9 +1221,9 @@ paths:
       tags: [users]
       summary: List users
       description: >-
-        Open to any authenticated user (e.g. so a map owner can pick a
-        username to grant a per-map permission to, or to transfer ownership
-        to). Accounts are created by their first OpenID Connect login.
+        Admin-only: every account with its permission flags. Map owners pick
+        whom to share a map with from `GET /users/directory` instead.
+        Accounts are created by their first OpenID Connect login.
       parameters:
         - name: search
           in: query
@@ -1257,6 +1257,33 @@ paths:
                   $ref: "#/components/schemas/User"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /users/directory:
+    get:
+      tags: [users]
+      summary: List usernames for sharing a map
+      description: >-
+        Every username, sorted, without permissions, so a map owner can pick
+        whom to grant a per-map permission to. Only for admins and users who
+        own at least one map.
+      responses:
+        "200":
+          description: Array of usernames
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [username]
+                  properties:
+                    username:
+                      type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /users/local:
     get:
       tags: [users]
@@ -1458,8 +1485,8 @@ paths:
       tags: [groups]
       summary: List groups
       description: >-
-        Open to any authenticated user (e.g. so a map owner can pick a
-        group to grant a per-map permission to).
+        Admin-only: every group with what it grants. Map owners pick groups
+        to share a map with from `GET /groups/directory` instead.
       parameters:
         - name: search
           in: query
@@ -1477,6 +1504,8 @@ paths:
                   $ref: "#/components/schemas/Group"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
     post:
       tags: [groups]
       summary: Create a group
@@ -1511,6 +1540,35 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
 
+  /groups/directory:
+    get:
+      tags: [groups]
+      summary: List group names for sharing a map
+      description: >-
+        Every group's id and name, sorted by name, without what it grants,
+        so a map owner can pick a group to grant a per-map permission to.
+        Only for admins and users who own at least one map.
+      responses:
+        "200":
+          description: Array of groups
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, name]
+                  properties:
+                    id:
+                      type: string
+                      format: uuid
+                    name:
+                      type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /groups/{id}:
     parameters:
       - name: id
@@ -1523,7 +1581,7 @@ paths:
       tags: [groups]
       summary: Get a single group
       description: >-
-        Open to any authenticated user, same rationale as `GET /groups`.
+        Admin-only, like `GET /groups`.
       responses:
         "200":
           description: The group
@@ -1533,6 +1591,8 @@ paths:
                 $ref: "#/components/schemas/Group"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           description: Group not found
           content:

@@ -2771,7 +2771,9 @@ paths:
         map has `anonymousAllowed` set, this one endpoint may be called with
         no bearer token at all; otherwise it requires view access to the map
         (see `GET /maps`), same as every other read endpoint — no `can_*`
-        action permission is required either way.
+        action permission is required either way. Only files are served:
+        a directory answers 404 rather than a listing (`index.json` lists
+        the version's tiles). Only GET and HEAD are allowed.
       responses:
         "200":
           description: File contents
@@ -2785,7 +2787,9 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
-          description: Version or file not found
+          description: Version or file not found, or a directory
+        "405":
+          description: Method other than GET or HEAD
 
 components:
   securitySchemes:

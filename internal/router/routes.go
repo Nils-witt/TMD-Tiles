@@ -108,9 +108,10 @@ func (r *routes) registerGeoObjectGroupRoutes() {
 }
 
 // registerTileFileRoutes uses checkAuth, as tiles may be served anonymously.
-// The method is left to http.FileServer. The exact pattern keeps a request
-// without a file a 404 instead of the redirect a lone "..." wildcard would
-// trigger.
+// The patterns leave the method unpinned so they don't clash with
+// "DELETE /maps/{id}/version/{version}"; the handler itself answers only GET
+// and HEAD. The exact pattern keeps a request without a file a 404 instead of
+// the redirect a lone "..." wildcard would trigger.
 func (r *routes) registerTileFileRoutes() {
 	serveTile := r.checkAuth(webserver.ServeMapVersionFileHandler(r.Store, r.DataRoot, r.AnonymousTileAccess))
 	r.mux.Handle("/maps/{id}/version/{version}", serveTile)

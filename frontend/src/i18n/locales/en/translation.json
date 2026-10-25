@@ -565,20 +565,11 @@
     "cantDeleteSelf": "You can't delete your own account",
     "you": "you",
     "apiKeys": "API keys",
-    "apiKeysOfAria": "API keys of {{name}}",
-    "local": "local",
-    "localHint": "Left over from password login: can no longer sign in and will be removed in a future version"
+    "apiKeysOfAria": "API keys of {{name}}"
   },
   "usersListCard": {
     "selectAll": "Select all users",
     "empty": "No users found"
-  },
-  "localUsersNotice": {
-    "title_one": "{{count}} local account remains",
-    "title_other": "{{count}} local accounts remain",
-    "message_one": "Password sign-in is no longer supported, so {{names}} can no longer sign in. Local accounts will be removed entirely in a future version: move its maps, map and group permissions, API keys and MCP tokens to an OIDC account, then delete it.",
-    "message_other": "Password sign-in is no longer supported, so {{names}} can no longer sign in. Local accounts will be removed entirely in a future version: move their maps, map and group permissions, API keys and MCP tokens to OIDC accounts, then delete them.",
-    "manageUsers": "Manage users"
   },
   "apiKeysModal": {
     "title": "API keys — {{username}}",

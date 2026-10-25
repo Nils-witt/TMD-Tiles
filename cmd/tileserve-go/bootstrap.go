@@ -1,13 +1,11 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
 	"path/filepath"
 
 	"nilswitt.dev/tileserve-go/internal/secrets"
-	"nilswitt.dev/tileserve-go/internal/store"
 )
 
 // loadJWTSecret returns the configured login JWT secret, refusing a short
@@ -32,19 +30,4 @@ func loadJWTSecret(configured, keysDir string) ([]byte, error) {
 	}
 
 	return secret, nil
-}
-
-// warnLocalUsers reminds the operator of accounts left over from password
-// login, which can no longer sign in and will be removed in a future version.
-func warnLocalUsers(ctx context.Context, st *store.Store) {
-	usernames, err := st.ListLocalUsernames(ctx)
-	if err != nil {
-		slog.Error("failed to list local accounts", "error", err)
-		return
-	}
-
-	if len(usernames) > 0 {
-		slog.Warn("local accounts can no longer sign in and will be removed in a future version; move their maps, permissions and keys to OpenID Connect accounts",
-			"count", len(usernames), "usernames", usernames)
-	}
 }

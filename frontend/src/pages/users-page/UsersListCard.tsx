@@ -8,10 +8,8 @@ import {
   TableRow,
   TableSortLabel,
 } from '@mui/material';
-import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { User } from '../../api/types';
-import { useLocalUsernames } from '../../hooks/useLocalUsernames';
 import type { SortDirection } from '../../lib/sort';
 import UserRow from './UserRow';
 import type { UserSortKey } from './userSort';
@@ -43,8 +41,6 @@ export default function UsersListCard({
   onDelete: (u: User) => void;
 }) {
   const { t } = useTranslation();
-  const localUsernames = useLocalUsernames();
-  const localSet = useMemo(() => new Set(localUsernames), [localUsernames]);
   // Users other than yourself, since your own account can't be selected for bulk delete.
   const selectableUsers = users.filter((u) => u.username !== currentUsername);
   const allSelected =
@@ -89,7 +85,6 @@ export default function UsersListCard({
               key={u.username}
               u={u}
               self={u.username === currentUsername}
-              local={localSet.has(u.username)}
               selected={selected.has(u.username)}
               onToggleSelect={(checked) => onToggleOne(u.username, checked)}
               onEdit={() => onEdit(u)}

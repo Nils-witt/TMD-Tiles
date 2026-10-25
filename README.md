@@ -100,9 +100,14 @@ Run `tileserve-go -h` to see the details of each option.
 ## Upgrading from password login
 
 Password login, the seeded `admin` account and `-seed-username`/`-seed-password` are gone; remove those options, since
-unknown flags stop the server from starting. On the first start after upgrading, the server signs out every local
-account (one without an OpenID Connect identity) and drops the stored password hashes. The accounts themselves stay,
-with their maps, permissions, API keys and MCP tokens, so nothing is lost, but they can no longer sign in. Local
-accounts will be removed entirely in a future version: the server logs them at startup, and the UI shows admins a
-warning listing them. Move their maps (transfer ownership), map and group permissions, API keys and MCP tokens to
-OpenID Connect accounts, then delete them. A leftover `<keys-dir>/initial-admin-password` file can be deleted.
+unknown flags stop the server from starting. On the first start after upgrading, the server deletes every local
+account (one without an OpenID Connect identity), together with its login sessions, API keys, MCP tokens, map
+permissions and group memberships. Maps owned by local accounts are handed to the oldest OpenID Connect admin first;
+if there is none, the server refuses to start, so sign in once as an admin via OpenID Connect (see
+`-oidc-admin-group`) before upgrading. Before upgrading, also:
+
+- register the API keys of scripts and of other tileserve-go servers that sync from this one under an OpenID Connect
+  account, since those under local accounts are deleted
+- grant OpenID Connect accounts or groups the map permissions local accounts had
+
+A leftover `<keys-dir>/initial-admin-password` file can be deleted.

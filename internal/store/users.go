@@ -158,23 +158,6 @@ func (s *Store) EnsureSyncUser(ctx context.Context) error {
 	return nil
 }
 
-// ListLocalUsernames returns the accounts left over from password login, which
-// have no OIDC subject and so can no longer sign in, sorted by username. The
-// sync account isn't one of them.
-func (s *Store) ListLocalUsernames(ctx context.Context) ([]string, error) {
-	usernames := []string{}
-
-	err := s.db.WithContext(ctx).Model(&UserRecord{}).
-		Where("oidc_subject = '' AND username <> ?", SyncUsername).
-		Order("username").
-		Pluck("username", &usernames).Error
-	if err != nil {
-		return nil, fmt.Errorf("list local users: %w", err)
-	}
-
-	return usernames, nil
-}
-
 // DeleteUser returns ErrUserNotFound or ErrUserOwnsMaps.
 func (s *Store) DeleteUser(ctx context.Context, username string) error {
 	res := s.db.WithContext(ctx).Where("username = ?", username).Delete(&UserRecord{})

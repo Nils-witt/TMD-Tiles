@@ -45,12 +45,15 @@ func uniqueName(prefix string) string {
 	return prefix + "-" + uuid.NewString()[:8]
 }
 
-// mustCreateUser inserts a local account, one without an OIDC subject.
+// mustCreateUser inserts an account linked to a made-up OIDC subject, like
+// every account but the sync account.
 func mustCreateUser(t *testing.T, s *Store, perms Permissions) string {
 	t.Helper()
 
 	u := UserRecord{
 		Username:            uniqueName("user"),
+		OIDCIssuer:          "https://idp.example.com",
+		OIDCSubject:         uniqueName("subject"),
 		CanCreate:           perms.CanCreate,
 		CanEdit:             perms.CanEdit,
 		CanDelete:           perms.CanDelete,

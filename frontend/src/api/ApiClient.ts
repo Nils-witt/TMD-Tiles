@@ -518,13 +518,6 @@ export class ApiClient {
     return this.getJson('/users');
   }
 
-  /** GET /users/local (admin-only): accounts left over from password login,
-   * which can no longer sign in and will be removed in a future version. */
-  async listLocalUsernames(): Promise<string[]> {
-    const res = await this.getJson<{ usernames: string[] }>('/users/local');
-    return res.usernames;
-  }
-
   async updateUser(username: string, input: AccountPermissions): Promise<void> {
     await this.sendJson(`/users/${enc(username)}`, 'PUT', input);
   }

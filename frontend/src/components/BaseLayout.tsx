@@ -14,7 +14,6 @@ import {
 import { useTranslation } from 'react-i18next';
 import Footer from './Footer.tsx';
 import LanguageSwitcher from './LanguageSwitcher.tsx';
-import LocalUsersNotice from './LocalUsersNotice.tsx';
 import { useAuth } from '../hooks/useAuth.ts';
 import { useInstanceName } from '../hooks/useInstanceName.ts';
 import { useCurrentPermissions } from '../hooks/useCurrentPermissions.ts';
@@ -165,7 +164,6 @@ export default function BaseLayout() {
       </AppBar>
 
       <Container maxWidth={false} className="base-layout__content">
-        <LocalUsersNotice />
         <Outlet />
       </Container>
       <Footer />

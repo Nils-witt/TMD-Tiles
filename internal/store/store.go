@@ -175,7 +175,7 @@ func fixUpData(db *gorm.DB) error {
 		return err
 	}
 
-	return retirePasswordLogins(db)
+	return deleteLocalUsers(db)
 }
 
 // autoMigrate first revokes the MCP tokens that predate grants, which has to
@@ -332,7 +332,7 @@ var droppedColumns = []string{
 	// retireLDAPLinks has already cleared what depended on these.
 	`ALTER TABLE users DROP COLUMN IF EXISTS ldap_dn`,
 	`ALTER TABLE groups DROP COLUMN IF EXISTS ldap_group_dn`,
-	// retirePasswordLogins has already signed out what depended on it.
+	// Password login is gone; deleteLocalUsers removes the accounts it left.
 	`ALTER TABLE users DROP COLUMN IF EXISTS password_hash`,
 }
 
@@ -369,33 +369,6 @@ func retireLDAPLinks(db *gorm.DB) error {
 	})
 	if err != nil {
 		return fmt.Errorf("retire ldap links: %w", err)
-	}
-
-	return nil
-}
-
-// retirePasswordLogins signs out every account without an OIDC subject before
-// droppedColumns removes password_hash: it revokes their login sessions, which
-// ends their login JWTs, and deletes their refresh tokens. The accounts and
-// what they own stay, for an admin to move to OIDC accounts.
-//
-// It does nothing once the column is gone.
-func retirePasswordLogins(db *gorm.DB) error {
-	if !db.Migrator().HasColumn("users", "password_hash") {
-		return nil
-	}
-
-	const localUsers = `SELECT username FROM users WHERE oidc_subject = ''`
-
-	err := db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec(`UPDATE login_sessions SET revoked_at = now() WHERE revoked_at IS NULL AND username IN (` + localUsers + `)`).Error; err != nil {
-			return err
-		}
-
-		return tx.Exec(`DELETE FROM refresh_tokens WHERE username IN (` + localUsers + `)`).Error
-	})
-	if err != nil {
-		return fmt.Errorf("retire password logins: %w", err)
 	}
 
 	return nil

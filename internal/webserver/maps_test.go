@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -404,6 +405,69 @@ func TestRequireVersionView(t *testing.T) {
 			})
 			if got != tt.want {
 				t.Errorf("status = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAnonymousTileAccessSharedCacheable(t *testing.T) {
+	t.Parallel()
+
+	_, internal, err := net.ParseCIDR("10.0.0.0/8")
+	if err != nil {
+		t.Fatalf("parse cidr: %v", err)
+	}
+
+	tests := []struct {
+		name     string
+		access   AnonymousTileAccess
+		username string
+		want     bool
+	}{
+		{name: "anonymous request without subnet restriction", want: true},
+		{name: "authenticated request", username: "alice", want: false},
+		{name: "anonymous request limited to subnets", access: AnonymousTileAccess{AllowedSubnets: []*net.IPNet{internal}}, want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/maps/x/version/1/0/0/0.png", nil)
+			if tt.username != "" {
+				r = r.WithContext(auth.ContextWithUsername(r.Context(), tt.username))
+			}
+
+			if got := tt.access.sharedCacheable(r); got != tt.want {
+				t.Errorf("sharedCacheable() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestTileCacheControl(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		versionSegment  string
+		sharedCacheable bool
+		want            string
+	}{
+		{name: "public numbered version", versionSegment: "3", sharedCacheable: true, want: "public, max-age=31536000, immutable"},
+		{name: "public current version", versionSegment: currentVersionKeyword, sharedCacheable: true, want: "public, max-age=60"},
+		{name: "public alias", versionSegment: "beta", sharedCacheable: true, want: "public, max-age=60"},
+		{name: "private numbered version", versionSegment: "3", want: "private, max-age=3600"},
+		{name: "private current version", versionSegment: currentVersionKeyword, want: "private, max-age=60"},
+		{name: "private alias", versionSegment: "release", want: "private, max-age=60"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := tileCacheControl(tt.versionSegment, tt.sharedCacheable); got != tt.want {
+				t.Errorf("tileCacheControl(%q, %v) = %q, want %q", tt.versionSegment, tt.sharedCacheable, got, tt.want)
 			}
 		})
 	}

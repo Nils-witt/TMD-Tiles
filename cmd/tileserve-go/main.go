@@ -166,10 +166,10 @@ func main() {
 	archiveFileMode := flag.String("archive-file-mode", envOrDefault("ARCHIVE_FILE_MODE", fmt.Sprintf("%#o", tilearchive.DefaultArchivePerms.File)), "octal permissions of the pre-built version archives in <data-root>/archives, e.g. 0644 to let another local user read them; applied to existing archives at startup (env ARCHIVE_FILE_MODE)")
 	archiveDirMode := flag.String("archive-dir-mode", envOrDefault("ARCHIVE_DIR_MODE", fmt.Sprintf("%#o", tilearchive.DefaultArchivePerms.Dir)), "octal permissions of the <data-root>/archives directory, e.g. 0755 together with -archive-file-mode 0644; applied at startup (env ARCHIVE_DIR_MODE)")
 	keysDir := flag.String("keys-dir", envOrDefault("KEYS_DIR", "./data/keys"), "directory for storing key pairs (env KEYS_DIR)")
-	jwtSecret := flag.String("jwt-secret", envOrDefault("JWT_SECRET", ""), "secret used to sign and verify JWTs (env JWT_SECRET)")
+	jwtSecret := flag.String("jwt-secret", envOrDefault("JWT_SECRET", ""), "secret used to sign and verify login JWTs, at least 32 bytes; if empty, one is generated and kept in -keys-dir, so instances sharing a database must share this flag or the keys directory (env JWT_SECRET)")
 	dbDSN := flag.String("db-dsn", envOrDefault("DATABASE_URL", "postgres://user:pass@localhost:5432/db"), "postgres connection string, e.g. postgres://user:pass@host:5432/db (env DATABASE_URL)")
 	seedUsername := flag.String("seed-username", envOrDefault("SEED_USERNAME", "admin"), "username to create on startup if it doesn't already exist (env SEED_USERNAME)")
-	seedPassword := flag.String("seed-password", envOrDefault("SEED_PASSWORD", "admin"), "password for -seed-username (env SEED_PASSWORD)")
+	seedPassword := flag.String("seed-password", envOrDefault("SEED_PASSWORD", ""), "password for -seed-username when it is created; if empty, a random one is generated and written to <keys-dir>/initial-admin-password (env SEED_PASSWORD)")
 	port := flag.String("port", envOrDefault("PORT", "80"), "port to listen on (env PORT)")
 	instanceName := flag.String("instance-name", envOrDefault("INSTANCE_NAME", ""), "human-readable name of this instance, shown in the UI and /version (env INSTANCE_NAME)")
 	anonymousDisabled := flag.Bool("anonymous-disabled", envBool("ANONYMOUS_DISABLED"), "disable anonymous tile access server-wide, overriding any map's anonymousAllowed setting (env ANONYMOUS_DISABLED)")
@@ -300,7 +300,10 @@ func run(config *ApplicationConfig) error {
 		return errors.New("db-dsn is required")
 	}
 
-	secret := []byte(config.JWTSecret)
+	secret, err := loadJWTSecret(config.JWTSecret, config.KeysDir)
+	if err != nil {
+		return err
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -315,7 +318,7 @@ func run(config *ApplicationConfig) error {
 		return err
 	}
 
-	st, err := initStore(ctx, config.DBDSN, config.SeedUsername, config.SeedPassword, config.OIDC.AdminGroup)
+	st, err := initStore(ctx, config)
 	if err != nil {
 		return err
 	}
@@ -409,8 +412,8 @@ func run(config *ApplicationConfig) error {
 	return nil
 }
 
-func initStore(ctx context.Context, dbDSN, seedUsername, seedPassword, oidcAdminGroup string) (*store.Store, error) {
-	st, err := store.NewStore(ctx, dbDSN)
+func initStore(ctx context.Context, config *ApplicationConfig) (*store.Store, error) {
+	st, err := store.NewStore(ctx, config.DBDSN)
 	if err != nil {
 		return nil, fmt.Errorf("connect to postgres: %w", err)
 	}
@@ -421,15 +424,15 @@ func initStore(ctx context.Context, dbDSN, seedUsername, seedPassword, oidcAdmin
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
 
-	if seedUsername != "" && seedPassword != "" {
-		if err := st.SeedUser(ctx, seedUsername, seedPassword); err != nil {
+	if config.SeedUsername != "" {
+		if err := seedAccount(ctx, st, config.SeedUsername, config.SeedPassword, config.KeysDir); err != nil {
 			st.Close()
 
 			return nil, fmt.Errorf("seed user: %w", err)
 		}
 	}
 
-	if err := ensureOIDCAdminGroup(ctx, st, oidcAdminGroup); err != nil {
+	if err := ensureOIDCAdminGroup(ctx, st, config.OIDC.AdminGroup); err != nil {
 		st.Close()
 
 		return nil, err

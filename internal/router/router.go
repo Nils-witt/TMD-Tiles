@@ -54,13 +54,16 @@ type Deps struct {
 	CORSAllowedOrigins []string
 }
 
-// New wraps the route table in CORS and request logging. It panics if a route
-// is ambiguous with another; TestNew catches that before it ships.
+// New wraps the route table in CORS, security headers and request logging. It
+// panics if a route is ambiguous with another; TestNew catches that before it
+// ships.
 func New(d Deps) http.Handler {
 	r := &routes{mux: http.NewServeMux(), Deps: d}
 	r.register()
 
-	return requestlog.Middleware(slog.Default(), d.TrustedProxies, httputil.CORS(d.CORSAllowedOrigins, corsExcludedPaths, r.mux))
+	cors := httputil.CORS(d.CORSAllowedOrigins, corsExcludedPaths, r.mux)
+
+	return requestlog.Middleware(slog.Default(), d.TrustedProxies, httputil.SecurityHeaders(cors))
 }
 
 // routes is split across register* methods only to keep each within funlen.

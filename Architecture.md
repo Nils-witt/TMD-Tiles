@@ -40,9 +40,11 @@ flowchart LR
 `main()` in [`cmd/tileserve-go/main.go`](cmd/tileserve-go/main.go) reads flags and their env-var fallbacks into
 `ApplicationConfig`. `run` then starts the server in this order:
 
-1. Loads or creates this server's RSA key pair (`serverkey`) and UUID (`serverid`) under `-keys-dir`. Both identify
-   this server to the remotes it syncs from.
+1. Takes the login JWT secret from `-jwt-secret`, refusing one under 32 bytes, or else loads or generates one in
+   `-keys-dir` (`secrets`). Then loads or creates this server's RSA key pair (`serverkey`) and UUID (`serverid`) under
+   `-keys-dir`. Both identify this server to the remotes it syncs from.
 2. Opens the store and runs `Migrate`. It also seeds the initial account and, if configured, the OIDC admin group.
+   Without `-seed-password`, the seeded account gets a random password, written to `-keys-dir` for the operator.
 3. Creates the `events.Hub` and attaches it to the store as its publisher. This has to happen before anything else
    uses the store.
 4. Starts two backfills in the background. `tilearchive.EnsureTileIndexes` writes any missing `index.json` and
@@ -50,7 +52,12 @@ flowchart LR
 5. Starts `sync.Manager`.
 6. Builds the OIDC authenticator, the SPA handler and the access-token authenticator.
 7. Builds the route table with `router.New` ([`internal/router`](internal/router)), which also wraps it in CORS
-   handling, and starts listening.
+   handling and security headers, and starts listening.
+
+`httputil.SecurityHeaders` gives every response a deny-all Content-Security-Policy, `nosniff`, `X-Frame-Options: DENY`,
+`Referrer-Policy: no-referrer`, `Cache-Control: no-store` and, over HTTPS, HSTS. Handlers replace what doesn't fit them:
+the SPA sets a policy for the app and caches its fingerprinted assets, and tiles set caching that depends on whether
+the request was anonymous (`tileCacheControl`).
 
 On SIGINT or SIGTERM, the server stops the sync workers and closes the hub, which closes hijacked WebSocket
 connections that `http.Server.Shutdown` would not wait for. Then it shuts down the HTTP server.
@@ -216,5 +223,6 @@ through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`. The page an
 | `internal/sync` | Mirroring from remote instances |
 | `internal/mcpserver` | MCP tools on top of the REST handlers |
 | `internal/serverkey`, `internal/serverid` | This server's persistent key pair and UUID |
-| `internal/httputil` | JSON I/O, path parameters, CORS, client-IP resolution |
+| `internal/secrets` | The generated login JWT secret and initial admin password in the keys directory |
+| `internal/httputil` | JSON I/O, path parameters, CORS, security headers, client-IP resolution |
 | `internal/version` | Build metadata set through `-ldflags` |

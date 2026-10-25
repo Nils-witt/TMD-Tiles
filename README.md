@@ -40,22 +40,30 @@ The UI is embedded with `go:embed`, so build it before building the Go binary:
 ```sh
 npm --prefix frontend ci && npm --prefix frontend run build
 go run ./cmd/tileserve-go \
-  -jwt-secret changeme \
   -db-dsn "postgres://user:pass@localhost:5432/tileserve?sslmode=disable" \
   -data-root ./data -port 8085
 ```
 
-`compose.yaml` provides a matching Postgres. On first start, the server creates the account given by
-`-seed-username`/`-seed-password` (default `admin`/`admin`). Open http://localhost:8085/ui/ to sign in.
+`compose.yaml` provides a matching Postgres. On first start, the server creates the admin account
+`-seed-username` (default `admin`). Unless you set `-seed-password`, it generates a random password and writes it to
+`<keys-dir>/initial-admin-password` (`./data/keys/` by default; the log names the file). Open
+http://localhost:8085/ui/ to sign in, change the password, then delete the file.
+
+The server also generates its secret for signing login tokens and keeps it in `<keys-dir>/jwt.secret`. To set it
+yourself, pass `-jwt-secret` with at least 32 bytes, e.g. from `openssl rand -base64 32`. Several instances sharing one
+database need the same secret.
 
 To run it in Docker:
 
 ```sh
 docker build -t tileserve-go .
-docker run -p 8085:80 -e JWT_SECRET=changeme \
+docker run -p 8085:80 \
   -e DATABASE_URL="postgres://user:pass@db:5432/tileserve?sslmode=disable" \
   -v /path/to/data:/data tileserve-go
 ```
+
+In the container, the keys directory is `/data/keys`, so the initial password ends up in
+`/path/to/data/keys/initial-admin-password` on the host.
 
 `tileserve-go status -port <port>` checks whether a local server is up.
 
@@ -64,17 +72,17 @@ empty `frontend/dist` placeholder when there is no UI build yet, so Go-only work
 
 ## Configuration
 
-You can set every option as a flag or as an environment variable. Only `JWT_SECRET` and `DATABASE_URL` are required.
+You can set every option as a flag or as an environment variable. Only `DATABASE_URL` is required.
 
 | Flag | Env | Purpose |
 | --- | --- | --- |
-| `-jwt-secret` | `JWT_SECRET` | Secret for signing login tokens |
+| `-jwt-secret` | `JWT_SECRET` | Secret for signing login tokens, at least 32 bytes. If unset, one is generated in the keys directory |
 | `-db-dsn` | `DATABASE_URL` | Postgres connection string |
 | `-data-root` | `DATA_ROOT` | Directory for tile files and archives |
-| `-keys-dir` | `KEYS_DIR` | This server's key pair and UUID, used for sync |
+| `-keys-dir` | `KEYS_DIR` | This server's key pair and UUID (used for sync), its generated login token secret and the initial admin password |
 | `-port` | `PORT` | Listen port (default `80`) |
 | `-instance-name` | `INSTANCE_NAME` | Display name shown in the UI |
-| `-seed-username`, `-seed-password` | `SEED_USERNAME`, `SEED_PASSWORD` | Account created at startup if it doesn't exist |
+| `-seed-username`, `-seed-password` | `SEED_USERNAME`, `SEED_PASSWORD` | Admin account created at startup if it doesn't exist (default `admin`). Without a password, a random one is written to `<keys-dir>/initial-admin-password` |
 | `-anonymous-disabled` | `ANONYMOUS_DISABLED` | Turn off anonymous tile access server-wide |
 | `-anonymous-allowed-subnets` | `ANONYMOUS_ALLOWED_SUBNETS` | CIDRs allowed to fetch tiles anonymously |
 | `-trusted-proxies` | `TRUSTED_PROXIES` | Reverse proxies whose `X-Forwarded-For` header is trusted |

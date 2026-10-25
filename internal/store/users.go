@@ -115,6 +115,18 @@ func (s *Store) ListUsers(ctx context.Context, filter UserFilter) ([]UserRecord,
 	return users, nil
 }
 
+// UserExists reports whether username has an account.
+func (s *Store) UserExists(ctx context.Context, username string) (bool, error) {
+	var count int64
+
+	err := s.db.WithContext(ctx).Model(&UserRecord{}).Where("username = ?", username).Count(&count).Error
+	if err != nil {
+		return false, fmt.Errorf("check user %q exists: %w", username, err)
+	}
+
+	return count > 0, nil
+}
+
 // CreateUser returns ErrUserExists if username is taken.
 func (s *Store) CreateUser(ctx context.Context, username, password string, perms Permissions) (UserRecord, error) {
 	hash, err := hashPassword(password)

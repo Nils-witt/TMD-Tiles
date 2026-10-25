@@ -466,12 +466,12 @@ func (s *Store) GetPermissions(ctx context.Context, username string) (Permission
 	return p, nil
 }
 
-// SeedUser bootstraps the first account with every permission. It does nothing
-// if username is taken.
-func (s *Store) SeedUser(ctx context.Context, username, password string) error {
+// SeedUser bootstraps the first account with every permission and reports
+// whether it created it. It does nothing if username is taken.
+func (s *Store) SeedUser(ctx context.Context, username, password string) (created bool, err error) {
 	hash, err := hashPassword(password)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	u := UserRecord{
@@ -485,12 +485,12 @@ func (s *Store) SeedUser(ctx context.Context, username, password string) error {
 		IsAdmin:             true,
 	}
 
-	err = s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&u).Error
-	if err != nil {
-		return fmt.Errorf("seed user %q: %w", username, err)
+	res := s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&u)
+	if res.Error != nil {
+		return false, fmt.Errorf("seed user %q: %w", username, res.Error)
 	}
 
-	return nil
+	return res.RowsAffected > 0, nil
 }
 
 func hashPassword(password string) (string, error) {

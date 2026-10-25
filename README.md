@@ -59,6 +59,9 @@ docker run -p 8085:80 -e JWT_SECRET=changeme \
 
 `tileserve-go status -port <port>` checks whether a local server is up.
 
+For development, `make` lists the common targets (`build`, `ui`, `test`, `lint`, `check`, ...). The Go targets create an
+empty `frontend/dist` placeholder when there is no UI build yet, so Go-only work doesn't need Node.
+
 ## Configuration
 
 You can set every option as a flag or as an environment variable. Only `JWT_SECRET` and `DATABASE_URL` are required.

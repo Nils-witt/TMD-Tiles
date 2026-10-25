@@ -1,4 +1,4 @@
-package main
+package router
 
 import (
 	"net/http"
@@ -15,9 +15,9 @@ import (
 // registrations are needed to preserve a plain 404 (rather than a
 // redirect) for a bare "/maps/{id}/version/{version}" request with no
 // trailing file. It builds a minimal mux with the exact same route
-// patterns registered in run(), wired to dummy handlers that just report
+// patterns registered in New, wired to dummy handlers that just report
 // which one matched, and doesn't require a database or any other
-// dependency real run() needs.
+// dependency the real New needs.
 func TestMuxPrecedence(t *testing.T) {
 	t.Parallel()
 

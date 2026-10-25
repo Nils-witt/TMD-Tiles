@@ -24,15 +24,13 @@ import (
 	"nilswitt.dev/tileserve-go/internal/auth"
 	"nilswitt.dev/tileserve-go/internal/auth/oidc"
 	"nilswitt.dev/tileserve-go/internal/events"
-	"nilswitt.dev/tileserve-go/internal/httputil"
-	"nilswitt.dev/tileserve-go/internal/mcpserver"
+	"nilswitt.dev/tileserve-go/internal/router"
 	"nilswitt.dev/tileserve-go/internal/serverid"
 	"nilswitt.dev/tileserve-go/internal/serverkey"
 	"nilswitt.dev/tileserve-go/internal/store"
 	"nilswitt.dev/tileserve-go/internal/sync"
 	"nilswitt.dev/tileserve-go/internal/tilearchive"
 	"nilswitt.dev/tileserve-go/internal/webserver"
-	"nilswitt.dev/tileserve-go/internal/webserver/auditlog"
 	"nilswitt.dev/tileserve-go/internal/webserver/spa"
 )
 
@@ -79,11 +77,6 @@ type ApplicationConfig struct {
 
 	OIDC auth.ApplicationOIDCConfig
 }
-
-// corsExcludedPaths never get CORS headers, whatever CORSAllowedOrigins
-// says: the login and token endpoints and the embedded UI are only meant to
-// be used same-origin, from the UI itself.
-var corsExcludedPaths = []string{"/login", "/refresh", "/auth/methods", "/ui"}
 
 // envOrDefault returns the value of the environment variable key, or
 // fallback if it is unset or empty.
@@ -190,7 +183,7 @@ func parseSubnets(raw string) ([]*net.IPNet, error) {
 
 // main parses configuration (flags/env), connects to and migrates the
 // database, optionally seeds an initial user, then wires up and starts the
-// HTTP server. See the mux.Handle calls below for the route table.
+// HTTP server. The route table itself lives in internal/router.
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "status" {
 		statusCmd(os.Args[2:])
@@ -389,12 +382,32 @@ func run(config *ApplicationConfig) error {
 		return err
 	}
 
-	mux := registerRoutes(st, config, secret, oidcAuth, accessTokens, syncManager, hub, spaHandler, serverUUID)
+	handler := router.New(router.Deps{
+		Store:        st,
+		JWTSecret:    secret,
+		OIDC:         oidcAuth,
+		AccessTokens: accessTokens,
+		SyncManager:  syncManager,
+		Hub:          hub,
+		SPA:          spaHandler,
+		ServerUUID:   serverUUID,
+		InstanceName: config.InstanceName,
+		DataRoot:     config.DataRoot,
+		KeysDir:      config.KeysDir,
+		ArchivePerms: config.ArchivePerms,
+		AnonymousTileAccess: webserver.AnonymousTileAccess{
+			Disabled:       config.AnonymousDisabled,
+			AllowedSubnets: config.AnonymousAllowedSubnets,
+			TrustedProxies: config.TrustedProxies,
+		},
+		TrustedProxies:     config.TrustedProxies,
+		CORSAllowedOrigins: config.CORSAllowedOrigins,
+	})
 
 	addr := ":" + config.Port
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           httputil.CORS(config.CORSAllowedOrigins, corsExcludedPaths, mux),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       5 * time.Minute,
 		WriteTimeout:      5 * time.Minute,
@@ -423,255 +436,6 @@ func run(config *ApplicationConfig) error {
 	}
 
 	return nil
-}
-
-// registerLayerRoutes wires up the routes for the GeoJSON layers of a map
-// version, and (registerGeoObjectGroupRoutes) its geo object groups — kept
-// in one call from registerRoutes, alongside that other per-version
-// sub-resource, purely to keep that function's own statement count within
-// funlen's limit.
-func registerLayerRoutes(mux *http.ServeMux, st *store.Store, guardAuth func(http.Handler) http.Handler) {
-	mux.Handle("GET /maps/{id}/version/{version}/layers", guardAuth(webserver.MapLayersListHandler(st)))
-	mux.Handle("GET /maps/{id}/version/{version}/layers/{name}", guardAuth(webserver.MapLayerGetHandler(st)))
-	mux.Handle("PUT /maps/{id}/version/{version}/layers/{name}", guardAuth(webserver.MapLayerPutHandler(st)))
-	mux.Handle("PUT /maps/{id}/version/{version}/layers/{name}/color", guardAuth(webserver.MapLayerColorPutHandler(st)))
-	mux.Handle("DELETE /maps/{id}/version/{version}/layers/{name}", guardAuth(webserver.MapLayerDeleteHandler(st)))
-
-	registerGeoObjectGroupRoutes(mux, st, guardAuth)
-}
-
-// registerGeoObjectGroupRoutes wires up the routes for the named groups geo
-// objects of a map version may belong to. Split out of registerRoutes to
-// keep that function's length in check, mirroring registerLayerRoutes.
-func registerGeoObjectGroupRoutes(mux *http.ServeMux, st *store.Store, guardAuth func(http.Handler) http.Handler) {
-	mux.Handle("GET /maps/{id}/version/{version}/geo-object-groups", guardAuth(webserver.GeoObjectGroupsListHandler(st)))
-	mux.Handle("PUT /maps/{id}/version/{version}/geo-object-groups/{name}", guardAuth(webserver.GeoObjectGroupPutHandler(st)))
-	mux.Handle("PUT /maps/{id}/version/{version}/geo-object-groups/{name}/color", guardAuth(webserver.GeoObjectGroupColorPutHandler(st)))
-	mux.Handle("DELETE /maps/{id}/version/{version}/geo-object-groups/{name}", guardAuth(webserver.GeoObjectGroupDeleteHandler(st)))
-}
-
-// registerServiceRoutes wires up the routes that aren't about a domain entity:
-// the API description, the WebSocket over which entity changes are pushed and
-// the MCP server. Split out of registerRoutes to keep that function's length
-// in check.
-func registerServiceRoutes(mux *http.ServeMux, st *store.Store, hub *events.Hub, config *ApplicationConfig, guardAuth, guardAdmin func(http.Handler) http.Handler) {
-	mux.Handle("GET /openapi.yaml", webserver.OpenAPIHandler())
-	mux.Handle("GET /ws", guardAuth(webserver.WebSocketHandler(st, hub, config.CORSAllowedOrigins)))
-	registerMCPRoutes(mux, st, config, guardAuth, guardAdmin)
-}
-
-// registerMCPRoutes wires up the MCP server and the management of the MCP
-// tokens that authenticate on it. The MCP tools delegate to the REST
-// handlers (see mcpHandlers), unwrapped, since the /mcp request itself is
-// authenticated once, by an MCP token (auth.MCPTokenMiddleware); no other
-// kind of bearer token is accepted there. See mcpserver.NewHandler. The
-// /mcp method is left unpinned so that a GET (the optional SSE stream,
-// unsupported by this stateless server) gets the MCP handler's 405 rather
-// than the SPA.
-//
-// The token routes take only regular tokens (guardAuth/guardAdmin), so an
-// MCP token can't be used to mint or list more of them. Split out of
-// registerServiceRoutes to keep that function's length in check.
-func registerMCPRoutes(mux *http.ServeMux, st *store.Store, config *ApplicationConfig, guardAuth, guardAdmin func(http.Handler) http.Handler) {
-	mux.Handle("/mcp", auth.MCPTokenMiddleware(st, mcpserver.NewHandler(mcpHandlers(st, config.DataRoot, config.ArchivePerms))))
-
-	mux.Handle("GET /mcp-tokens", guardAuth(webserver.MCPTokensListHandler(st)))
-	mux.Handle("POST /mcp-tokens", guardAuth(webserver.MCPTokenCreateHandler(st)))
-	mux.Handle("DELETE /mcp-tokens/{id}", guardAuth(webserver.MCPTokenDeleteHandler(st)))
-	mux.Handle("GET /users/{username}/mcp-tokens", guardAdmin(webserver.UserMCPTokensListHandler(st)))
-	mux.Handle("DELETE /users/{username}/mcp-tokens/{id}", guardAdmin(webserver.UserMCPTokenDeleteHandler(st)))
-}
-
-// mcpHandlers are the REST handlers behind the MCP tools: the same ones
-// registered on the matching public routes, with the same admin-only gate
-// on deleting a version, but without the auth middleware.
-func mcpHandlers(st *store.Store, dataRoot string, archivePerms tilearchive.ArchivePerms) mcpserver.Handlers {
-	return mcpserver.Handlers{
-		ListMaps:    webserver.MapsListHandler(st),
-		CreateMap:   webserver.MapCreateHandler(st),
-		GetMap:      webserver.GetMapHandler(st),
-		UpdateMap:   webserver.UpdateMapHandler(st),
-		DeleteMap:   webserver.DeleteMapHandler(st, dataRoot),
-		CopyMap:     webserver.MapCopyHandler(st, dataRoot, archivePerms),
-		GetMapOwner: webserver.MapOwnerGetHandler(st),
-		SetMapOwner: webserver.MapOwnerSetHandler(st),
-
-		ListMapVersions:     webserver.MapVersionsHandler(st),
-		GetMapVersionBounds: webserver.MapVersionBoundsHandler(st, dataRoot),
-		DeleteMapVersion:    webserver.AdminOnly(st, webserver.MapVersionDeleteHandler(st, dataRoot)),
-
-		ListMapAliases: webserver.MapAliasesListHandler(st),
-		GetMapAlias:    webserver.MapAliasGetHandler(st),
-		SetMapAlias:    webserver.MapAliasSetHandler(st),
-		DeleteMapAlias: webserver.MapAliasDeleteHandler(st),
-
-		ListLayers:    webserver.MapLayersListHandler(st),
-		GetLayer:      webserver.MapLayerGetHandler(st),
-		PutLayer:      webserver.MapLayerPutHandler(st),
-		SetLayerColor: webserver.MapLayerColorPutHandler(st),
-		DeleteLayer:   webserver.MapLayerDeleteHandler(st),
-
-		ListGeoObjects:  webserver.GeoObjectsListHandler(st),
-		CreateGeoObject: webserver.GeoObjectCreateHandler(st),
-		GetGeoObject:    webserver.GeoObjectGetHandler(st),
-		UpdateGeoObject: webserver.GeoObjectUpdateHandler(st),
-		DeleteGeoObject: webserver.GeoObjectDeleteHandler(st),
-
-		ListGeoObjectGroups:    webserver.GeoObjectGroupsListHandler(st),
-		PutGeoObjectGroup:      webserver.GeoObjectGroupPutHandler(st),
-		SetGeoObjectGroupColor: webserver.GeoObjectGroupColorPutHandler(st),
-		DeleteGeoObjectGroup:   webserver.GeoObjectGroupDeleteHandler(st),
-	}
-}
-
-// registerTileFileRoutes wires up raw extracted tile file serving, the one
-// route reachable without a bearer token (map.AnonymousAllowed, unless
-// AnonymousDisabled or the client's IP falls outside
-// AnonymousAllowedSubnets), hence checkAuth not guardAuth. Method
-// intentionally unpinned, matching prior behavior (only http.FileServer
-// decides). Both patterns point at the same handler: the exact pattern
-// preserves a 404 for a no-trailing-slash/no-file request instead of
-// ServeMux's redirect-to-trailing-slash that a lone "..." wildcard
-// registration would otherwise trigger. Split out of registerRoutes to keep
-// that function's length in check.
-func registerTileFileRoutes(mux *http.ServeMux, st *store.Store, config *ApplicationConfig, checkAuth func(http.Handler) http.Handler) {
-	serveTile := checkAuth(webserver.ServeMapVersionFileHandler(st, config.DataRoot, webserver.AnonymousTileAccess{
-		Disabled:       config.AnonymousDisabled,
-		AllowedSubnets: config.AnonymousAllowedSubnets,
-		TrustedProxies: config.TrustedProxies,
-	}))
-	mux.Handle("/maps/{id}/version/{version}", serveTile)
-	mux.Handle("/maps/{id}/version/{version}/{filepath...}", serveTile)
-}
-
-// registerRoutes builds the mux and wires up the full route table. See the
-// mux.Handle calls below for the route table itself.
-func registerRoutes(st *store.Store, config *ApplicationConfig, secret []byte, oidcAuth *oidc.Authenticator, accessTokens auth.AccessTokenAuthenticator, syncManager *sync.Manager, hub *events.Hub, spaHandler http.Handler, serverUUID uuid.UUID) *http.ServeMux {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("ok"))
-	})
-	mux.HandleFunc("/version", webserver.VersionHandler(config.InstanceName, serverUUID))
-	mux.Handle("POST /login", auth.LoginHandler(secret, st, auth.NewLoginLimiter(config.TrustedProxies)))
-	mux.HandleFunc("/refresh", auth.RefreshHandler(secret, st))
-	mux.HandleFunc("/auth/methods", oidc.AuthMethodsHandler(oidcAuth != nil))
-
-	if oidcAuth != nil {
-		mux.HandleFunc("/login/oidc", oidc.LoginHandler(oidcAuth))
-		mux.HandleFunc("/login/oidc/callback", oidc.CallbackHandler(oidcAuth, secret, st))
-		mux.HandleFunc("/login/oidc/backchannel-logout", oidc.BackchannelLogoutHandler(oidcAuth, st))
-	}
-
-	guardAuth := func(h http.Handler) http.Handler {
-		return auth.Middleware(secret, st, accessTokens, h, true)
-	}
-
-	checkAuth := func(h http.Handler) http.Handler {
-		return auth.Middleware(secret, st, accessTokens, h, false)
-	}
-
-	// guardAdmin requires a valid bearer token (guardAuth) AND the global
-	// is_admin permission, replacing every handler-internal
-	// webserver.RequireAdmin call this refactor removes in favor of gating
-	// admin-only routes once, here, at registration time.
-	guardAdmin := func(h http.Handler) http.Handler {
-		return guardAuth(webserver.AdminOnly(st, h))
-	}
-
-	// The SPA's own page (index.html, plus its JS/CSS asset chunks) is
-	// public — it must be reachable before a token exists. "/" (no method)
-	// is the least-specific pattern http.ServeMux can match on both path
-	// and method, so it catches "/", "/login", "/ui" and any "/ui/..."
-	// deep link without ever shadowing a more specific API route
-	// registered elsewhere, regardless of registration order. It must stay
-	// unpinned rather than "GET /": since some other routes here (e.g.
-	// /healthz, /refresh) are themselves registered without a method,
-	// pairing "GET /" against them is an ambiguous conflict ServeMux
-	// rejects at startup — more specific in method, less specific in path,
-	// and neither dominates the other.
-	mux.Handle("/", spaHandler)
-
-	registerServiceRoutes(mux, st, hub, config, guardAuth, guardAdmin)
-
-	mux.Handle("GET /maps", guardAuth(webserver.MapsListHandler(st)))
-	mux.Handle("POST /maps", guardAuth(webserver.MapCreateHandler(st)))
-
-	mux.Handle("GET /maps/{id}", guardAuth(webserver.GetMapHandler(st)))
-	mux.Handle("PUT /maps/{id}", guardAuth(webserver.UpdateMapHandler(st)))
-	mux.Handle("DELETE /maps/{id}", guardAuth(webserver.DeleteMapHandler(st, config.DataRoot)))
-
-	mux.Handle("POST /maps/{id}/upload", guardAuth(webserver.UploadMapVersionHandler(st, config.DataRoot, config.ArchivePerms)))
-	mux.Handle("POST /maps/{id}/copy", guardAuth(webserver.MapCopyHandler(st, config.DataRoot, config.ArchivePerms)))
-	mux.Handle("GET /maps/{id}/versions", guardAuth(webserver.MapVersionsHandler(st)))
-
-	mux.Handle("GET /maps/{id}/permissions", guardAuth(webserver.MapPermissionsListHandler(st)))
-	mux.Handle("PUT /maps/{id}/permissions/{username}", guardAuth(webserver.MapPermissionSetHandler(st)))
-	mux.Handle("DELETE /maps/{id}/permissions/{username}", guardAuth(webserver.MapPermissionDeleteHandler(st)))
-
-	mux.Handle("GET /maps/{id}/group-permissions", guardAuth(webserver.GroupMapPermissionsListHandler(st)))
-	mux.Handle("PUT /maps/{id}/group-permissions/{groupId}", guardAuth(webserver.GroupMapPermissionSetHandler(st)))
-	mux.Handle("DELETE /maps/{id}/group-permissions/{groupId}", guardAuth(webserver.GroupMapPermissionDeleteHandler(st)))
-
-	mux.Handle("GET /maps/{id}/aliases", guardAuth(webserver.MapAliasesListHandler(st)))
-	mux.Handle("GET /maps/{id}/aliases/{alias}", guardAuth(webserver.MapAliasGetHandler(st)))
-	mux.Handle("PUT /maps/{id}/aliases/{alias}", guardAuth(webserver.MapAliasSetHandler(st)))
-	mux.Handle("DELETE /maps/{id}/aliases/{alias}", guardAuth(webserver.MapAliasDeleteHandler(st)))
-
-	mux.Handle("GET /maps/{id}/owner", guardAuth(webserver.MapOwnerGetHandler(st)))
-	mux.Handle("PUT /maps/{id}/owner", guardAuth(webserver.MapOwnerSetHandler(st)))
-
-	mux.Handle("DELETE /maps/{id}/version/{version}", guardAdmin(webserver.MapVersionDeleteHandler(st, config.DataRoot)))
-	mux.Handle("GET /maps/{id}/version/{version}/bounds", guardAuth(webserver.MapVersionBoundsHandler(st, config.DataRoot)))
-	mux.Handle("GET /maps/{id}/version/{version}/archive", guardAuth(webserver.MapVersionArchiveHandler(st, config.DataRoot)))
-	mux.Handle("GET /maps/{id}/version/{version}/download", guardAdmin(webserver.MapVersionDownloadHandler(st, config.DataRoot)))
-
-	mux.Handle("GET /maps/{id}/version/{version}/geo-objects", guardAuth(webserver.GeoObjectsListHandler(st)))
-	mux.Handle("POST /maps/{id}/version/{version}/geo-objects", guardAuth(webserver.GeoObjectCreateHandler(st)))
-	mux.Handle("GET /maps/{id}/version/{version}/geo-objects/{objectId}", guardAuth(webserver.GeoObjectGetHandler(st)))
-	mux.Handle("PUT /maps/{id}/version/{version}/geo-objects/{objectId}", guardAuth(webserver.GeoObjectUpdateHandler(st)))
-	mux.Handle("DELETE /maps/{id}/version/{version}/geo-objects/{objectId}", guardAuth(webserver.GeoObjectDeleteHandler(st)))
-
-	registerLayerRoutes(mux, st, guardAuth)
-
-	registerTileFileRoutes(mux, st, config, checkAuth)
-
-	mux.Handle("GET /users", guardAuth(webserver.UsersListHandler(st)))
-	mux.Handle("POST /users", guardAdmin(webserver.UserCreateHandler(st)))
-	mux.Handle("PUT /users/{username}", guardAdmin(webserver.UserUpdateHandler(st)))
-	mux.Handle("DELETE /users/{username}", guardAdmin(webserver.UserDeleteHandler(st)))
-
-	mux.Handle("GET /groups", guardAuth(webserver.GroupsListHandler(st)))
-	mux.Handle("POST /groups", guardAdmin(webserver.GroupCreateHandler(st)))
-	mux.Handle("GET /groups/{id}", guardAuth(webserver.GroupGetHandler(st)))
-	mux.Handle("PUT /groups/{id}", guardAdmin(webserver.GroupUpdateHandler(st)))
-	mux.Handle("DELETE /groups/{id}", guardAdmin(webserver.GroupDeleteHandler(st)))
-
-	mux.Handle("GET /users/{username}/api-keys", guardAdmin(webserver.APIKeysListHandler(st)))
-	mux.Handle("POST /users/{username}/api-keys", guardAdmin(webserver.APIKeyCreateHandler(st)))
-	mux.Handle("DELETE /users/{username}/api-keys/{id}", guardAdmin(webserver.APIKeyDeleteHandler(st)))
-	mux.Handle("GET /users/{username}/api-keys/{id}/scopes", guardAdmin(webserver.APIKeyScopesListHandler(st)))
-	mux.Handle("DELETE /users/{username}/api-keys/{id}/scopes", guardAdmin(webserver.APIKeyScopesClearHandler(st)))
-	mux.Handle("PUT /users/{username}/api-keys/{id}/scopes/{mapId}", guardAdmin(webserver.APIKeyScopeSetHandler(st)))
-	mux.Handle("DELETE /users/{username}/api-keys/{id}/scopes/{mapId}", guardAdmin(webserver.APIKeyScopeDeleteHandler(st)))
-
-	mux.Handle("GET /sync/remotes", guardAdmin(webserver.SyncRemotesListHandler(st)))
-	mux.Handle("POST /sync/remotes", guardAdmin(webserver.SyncRemoteCreateHandler(st, syncManager)))
-	mux.Handle("GET /sync/remotes/{id}", guardAdmin(webserver.SyncRemoteGetHandler(st)))
-	mux.Handle("PUT /sync/remotes/{id}", guardAdmin(webserver.SyncRemoteUpdateHandler(st)))
-	mux.Handle("DELETE /sync/remotes/{id}", guardAdmin(webserver.SyncRemoteDeleteHandler(st)))
-	mux.Handle("POST /sync/remotes/{id}/trigger", guardAdmin(webserver.SyncRemoteTriggerHandler(st, syncManager)))
-	mux.Handle("GET /sync/remotes/{id}/logs", guardAdmin(webserver.SyncRemoteLogsHandler(syncManager)))
-	mux.Handle("GET /sync/remotes/{id}/remote-maps", guardAdmin(webserver.SyncRemoteRemoteMapsHandler(syncManager)))
-	mux.Handle("GET /sync/remotes/{id}/selected-maps", guardAdmin(webserver.SyncRemoteSelectedMapsHandler(st)))
-
-	mux.Handle("POST /keys/generate", guardAdmin(webserver.GenerateKeyPairHandler(st)))
-	mux.Handle("GET /server/public-key", guardAdmin(webserver.ServerPublicKeyHandler(st, config.KeysDir)))
-	mux.Handle("GET /audit-logs", guardAdmin(auditlog.AuditLogsCollectionHandler(st)))
-	mux.Handle("GET /permissions", guardAdmin(webserver.PermissionsCollectionHandler(st)))
-	mux.Handle("GET /permissions/me", guardAuth(webserver.CurrentPermissionsHandler(st)))
-
-	return mux
 }
 
 func initStore(ctx context.Context, dbDSN, seedUsername, seedPassword, oidcAdminGroup string) (*store.Store, error) {

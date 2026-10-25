@@ -31,7 +31,7 @@ import (
 // document, ID token verifier, and OAuth2 client config. Construct one with
 // NewAuthenticator at startup; a nil *Authenticator means OIDC login
 // isn't configured, and /login/oidc[/callback] aren't registered at all (see
-// cmd/tileserve-go/main.go).
+// internal/router).
 type Authenticator struct {
 	issuer       string
 	provider     *oidc.Provider

@@ -112,6 +112,33 @@ func (s *Store) ListUsers(ctx context.Context, filter UserFilter) ([]UserRecord,
 	return users, nil
 }
 
+// ListUsernames returns every username, sorted, for the sharing dialog, which
+// mustn't see what each account may do.
+func (s *Store) ListUsernames(ctx context.Context) ([]string, error) {
+	usernames := []string{}
+
+	if err := s.db.WithContext(ctx).Model(&UserRecord{}).Order("username").Pluck("username", &usernames).Error; err != nil {
+		return nil, fmt.Errorf("list usernames: %w", err)
+	}
+
+	return usernames, nil
+}
+
+// OwnsAnyMap reports whether username owns at least one map, which makes them
+// someone who shares maps.
+func (s *Store) OwnsAnyMap(ctx context.Context, username string) (bool, error) {
+	var owns bool
+
+	err := s.db.WithContext(ctx).Raw(`
+		SELECT EXISTS (SELECT 1 FROM maps JOIN users ON users.id = maps.owner_id WHERE users.username = ?)
+	`, username).Row().Scan(&owns)
+	if err != nil {
+		return false, fmt.Errorf("check map ownership: %w", err)
+	}
+
+	return owns, nil
+}
+
 // UpdateUser returns ErrUserNotFound.
 func (s *Store) UpdateUser(ctx context.Context, username string, perms Permissions) (UserRecord, error) {
 	updates := map[string]any{

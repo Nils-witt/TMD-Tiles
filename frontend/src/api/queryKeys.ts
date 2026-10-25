@@ -22,12 +22,14 @@ export const queryKeys = {
   mapGroupPermissions: (mapUuid: string) => ['maps', mapUuid, 'group-permissions'] as const,
 
   users: ['users', 'list'] as const,
+  userDirectory: ['users', 'directory'] as const,
   localUsernames: ['users', 'local'] as const,
   apiKeys: (username: string) => ['users', username, 'api-keys'] as const,
   apiKeyScopes: (username: string, keyId: string) =>
     ['users', username, 'api-keys', keyId, 'scopes'] as const,
 
   groups: ['groups', 'list'] as const,
+  groupDirectory: ['groups', 'directory'] as const,
 
   mcpTokens: ['mcp-tokens'] as const,
 

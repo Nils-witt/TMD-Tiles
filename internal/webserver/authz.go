@@ -48,8 +48,43 @@ func RequirePermission(w http.ResponseWriter, r *http.Request, st *store.Store, 
 }
 
 // RequireAdmin answers 403 for a non-admin, returning whether to continue.
+// A request authenticated with an API key is refused even if the key's user is
+// an admin: API keys serve automation and sync, which never need admin
+// routes, so a leaked key can't manage users, keys or sync remotes.
 func RequireAdmin(w http.ResponseWriter, r *http.Request, st *store.Store) bool {
+	if _, isAPIKey := auth.APIKeyIDFromContext(r.Context()); isAPIKey {
+		http.Error(w, "forbidden: api keys can't use admin routes", http.StatusForbidden)
+		return false
+	}
+
 	return RequirePermission(w, r, st, func(p store.Permissions) bool { return p.IsAdmin })
+}
+
+// requireMapSharer answers 403 unless the caller is an admin or owns a map:
+// only they choose whom to grant a map to, so only they need the names of all
+// users and groups.
+func requireMapSharer(w http.ResponseWriter, r *http.Request, st *store.Store) bool {
+	perms, ok := GetPermissionsOrFail(w, r, st)
+	if !ok {
+		return false
+	}
+
+	if perms.IsAdmin {
+		return true
+	}
+
+	owns, err := st.OwnsAnyMap(r.Context(), auth.UsernameFromContext(r.Context()))
+	if err != nil {
+		http.Error(w, "failed to check permissions", http.StatusInternalServerError)
+		return false
+	}
+
+	if !owns {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return false
+	}
+
+	return true
 }
 
 // AdminOnly lets only admins reach h. It doesn't authenticate, so it must sit

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -175,12 +176,20 @@ func (a AnonymousTileAccess) allows(r *http.Request, m store.MapRecord) bool {
 		httputil.IPInSubnets(httputil.ClientIP(r, a.TrustedProxies), a.AllowedSubnets)
 }
 
-// ServeMapVersionFileHandler serves an extracted tile file, the only route
-// reachable without a token when the map and AnonymousTileAccess allow it. The
-// router registers it for both the exact version pattern, which ends in a 404,
-// and the wildcard file pattern.
+// ServeMapVersionFileHandler serves an extracted tile file (or the version's
+// index.json), the only route reachable without a token when the map and
+// AnonymousTileAccess allow it. It answers only GET and HEAD, and never lists
+// a directory. The router registers it for both the exact version pattern,
+// which ends in a 404, and the wildcard file pattern.
 func ServeMapVersionFileHandler(st *store.Store, dataRoot string, anonymous AnonymousTileAccess) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+
+			return
+		}
+
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
 		if !ok {
 			return
@@ -209,8 +218,34 @@ func ServeMapVersionFileHandler(st *store.Store, dataRoot string, anonymous Anon
 		prefix := "/maps/" + r.PathValue("id") + "/version/" + rawVersion + "/"
 
 		w.Header().Set("Cache-Control", tileCacheControl(rawVersion, anonymous.sharedCacheable(r)))
-		http.StripPrefix(prefix, http.FileServer(http.Dir(versionDir))).ServeHTTP(w, r)
+		http.StripPrefix(prefix, http.FileServer(filesOnly{http.Dir(versionDir)})).ServeHTTP(w, r)
 	}
+}
+
+// filesOnly hides directories as if they didn't exist, so a file server on it
+// answers 404 instead of listing one.
+type filesOnly struct {
+	http.FileSystem
+}
+
+func (f filesOnly) Open(name string) (http.File, error) {
+	file, err := f.FileSystem.Open(name)
+	if err != nil {
+		return nil, err
+	}
+
+	info, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+
+	if info.IsDir() {
+		_ = file.Close()
+		return nil, fs.ErrNotExist
+	}
+
+	return file, nil
 }
 
 const (

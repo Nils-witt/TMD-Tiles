@@ -18,9 +18,10 @@ func (r *routes) register() {
 		_, _ = w.Write([]byte("ok"))
 	})
 	mux.HandleFunc("/version", webserver.VersionHandler(r.InstanceName, r.ServerUUID))
-	mux.HandleFunc("/refresh", auth.RefreshHandler(r.JWTSecret, st))
+	mux.HandleFunc("/refresh", auth.RefreshHandler(r.JWTSecret, st, r.SessionLifetimes))
+	mux.HandleFunc("/logout", auth.LogoutHandler(st))
 	mux.HandleFunc("/login/oidc", oidc.LoginHandler(r.OIDC))
-	mux.HandleFunc("/login/oidc/callback", oidc.CallbackHandler(r.OIDC, r.JWTSecret, st))
+	mux.HandleFunc("/login/oidc/callback", oidc.CallbackHandler(r.OIDC, r.JWTSecret, st, r.SessionLifetimes))
 	mux.HandleFunc("/login/oidc/backchannel-logout", oidc.BackchannelLogoutHandler(r.OIDC, st))
 
 	// The unpinned "/" catches "/", "/login", "/ui" and deep links without
@@ -107,9 +108,10 @@ func (r *routes) registerGeoObjectGroupRoutes() {
 }
 
 // registerTileFileRoutes uses checkAuth, as tiles may be served anonymously.
-// The method is left to http.FileServer. The exact pattern keeps a request
-// without a file a 404 instead of the redirect a lone "..." wildcard would
-// trigger.
+// The patterns leave the method unpinned so they don't clash with
+// "DELETE /maps/{id}/version/{version}"; the handler itself answers only GET
+// and HEAD. The exact pattern keeps a request without a file a 404 instead of
+// the redirect a lone "..." wildcard would trigger.
 func (r *routes) registerTileFileRoutes() {
 	serveTile := r.checkAuth(webserver.ServeMapVersionFileHandler(r.Store, r.DataRoot, r.AnonymousTileAccess))
 	r.mux.Handle("/maps/{id}/version/{version}", serveTile)
@@ -119,14 +121,16 @@ func (r *routes) registerTileFileRoutes() {
 func (r *routes) registerAdminRoutes() {
 	mux, st := r.mux, r.Store
 
-	mux.Handle("GET /users", r.guardAuth(webserver.UsersListHandler(st)))
+	mux.Handle("GET /users", r.guardAdmin(webserver.UsersListHandler(st)))
+	mux.Handle("GET /users/directory", r.guardAuth(webserver.UserDirectoryHandler(st)))
 	mux.Handle("GET /users/local", r.guardAdmin(webserver.LocalUsersListHandler(st)))
 	mux.Handle("PUT /users/{username}", r.guardAdmin(webserver.UserUpdateHandler(st)))
 	mux.Handle("DELETE /users/{username}", r.guardAdmin(webserver.UserDeleteHandler(st)))
 
-	mux.Handle("GET /groups", r.guardAuth(webserver.GroupsListHandler(st)))
+	mux.Handle("GET /groups", r.guardAdmin(webserver.GroupsListHandler(st)))
+	mux.Handle("GET /groups/directory", r.guardAuth(webserver.GroupDirectoryHandler(st)))
 	mux.Handle("POST /groups", r.guardAdmin(webserver.GroupCreateHandler(st)))
-	mux.Handle("GET /groups/{id}", r.guardAuth(webserver.GroupGetHandler(st)))
+	mux.Handle("GET /groups/{id}", r.guardAdmin(webserver.GroupGetHandler(st)))
 	mux.Handle("PUT /groups/{id}", r.guardAdmin(webserver.GroupUpdateHandler(st)))
 	mux.Handle("DELETE /groups/{id}", r.guardAdmin(webserver.GroupDeleteHandler(st)))
 
@@ -139,9 +143,9 @@ func (r *routes) registerAdminRoutes() {
 	mux.Handle("DELETE /users/{username}/api-keys/{id}/scopes/{mapId}", r.guardAdmin(webserver.APIKeyScopeDeleteHandler(st)))
 
 	mux.Handle("GET /sync/remotes", r.guardAdmin(webserver.SyncRemotesListHandler(st)))
-	mux.Handle("POST /sync/remotes", r.guardAdmin(webserver.SyncRemoteCreateHandler(st, r.SyncManager)))
+	mux.Handle("POST /sync/remotes", r.guardAdmin(webserver.SyncRemoteCreateHandler(st, r.SyncManager, r.SyncAllowHTTP)))
 	mux.Handle("GET /sync/remotes/{id}", r.guardAdmin(webserver.SyncRemoteGetHandler(st)))
-	mux.Handle("PUT /sync/remotes/{id}", r.guardAdmin(webserver.SyncRemoteUpdateHandler(st)))
+	mux.Handle("PUT /sync/remotes/{id}", r.guardAdmin(webserver.SyncRemoteUpdateHandler(st, r.SyncAllowHTTP)))
 	mux.Handle("DELETE /sync/remotes/{id}", r.guardAdmin(webserver.SyncRemoteDeleteHandler(st)))
 	mux.Handle("POST /sync/remotes/{id}/trigger", r.guardAdmin(webserver.SyncRemoteTriggerHandler(st, r.SyncManager)))
 	mux.Handle("GET /sync/remotes/{id}/logs", r.guardAdmin(webserver.SyncRemoteLogsHandler(r.SyncManager)))

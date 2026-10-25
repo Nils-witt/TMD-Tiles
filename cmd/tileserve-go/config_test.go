@@ -4,6 +4,9 @@ import (
 	"io/fs"
 	"net"
 	"testing"
+	"time"
+
+	"nilswitt.dev/tileserve-go/internal/store"
 )
 
 func TestParseFileMode(t *testing.T) {
@@ -47,6 +50,48 @@ func TestParseFileMode(t *testing.T) {
 
 			if got != tt.want {
 				t.Errorf("parseFileMode(%q) = %#o; want %#o", tt.raw, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseSessionLifetimes(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		maxRaw  string
+		idleRaw string
+		want    store.SessionLifetimes
+		wantErr bool
+	}{
+		{name: "defaults", maxRaw: "168h", idleRaw: "24h", want: store.DefaultSessionLifetimes},
+		{name: "minutes", maxRaw: "90m", idleRaw: "30m", want: store.SessionLifetimes{Max: 90 * time.Minute, Idle: 30 * time.Minute}},
+		{name: "idle longer than max", maxRaw: "1h", idleRaw: "2h", wantErr: true},
+		{name: "days are not a go duration", maxRaw: "7d", idleRaw: "24h", wantErr: true},
+		{name: "empty idle", maxRaw: "168h", idleRaw: "", wantErr: true},
+		{name: "zero max", maxRaw: "0s", idleRaw: "0s", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := parseSessionLifetimes(tt.maxRaw, tt.idleRaw)
+			if tt.wantErr {
+				if err == nil {
+					t.Errorf("parseSessionLifetimes(%q, %q) = %+v; want an error", tt.maxRaw, tt.idleRaw, got)
+				}
+
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("parseSessionLifetimes(%q, %q) error = %v", tt.maxRaw, tt.idleRaw, err)
+			}
+
+			if got != tt.want {
+				t.Errorf("parseSessionLifetimes(%q, %q) = %+v; want %+v", tt.maxRaw, tt.idleRaw, got, tt.want)
 			}
 		})
 	}

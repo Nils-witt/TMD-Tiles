@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -21,7 +23,8 @@ func (groupMemberModel) TableName() string { return "group_members" }
 
 // SyncGroupMembershipByOIDCClaims sets username's groups to exactly those
 // linked to claimValues, creating groups for unknown values. It runs on every
-// OIDC login, since membership is only ever managed by the IdP.
+// OIDC login, since membership is only ever managed by the IdP. A change of
+// membership, and of admin status with it, is logged and audited.
 func (s *Store) SyncGroupMembershipByOIDCClaims(ctx context.Context, username string, claimValues []string) error {
 	ids := make([]uuid.UUID, 0, len(claimValues))
 	seen := make(map[string]bool, len(claimValues))
@@ -41,13 +44,67 @@ func (s *Store) SyncGroupMembershipByOIDCClaims(ctx context.Context, username st
 		ids = append(ids, id)
 	}
 
-	return s.replaceGroupMembership(ctx, username, ids)
+	before, err := s.GetPermissions(ctx, username)
+	if err != nil {
+		return fmt.Errorf("sync group membership: %w", err)
+	}
+
+	added, removed, err := s.replaceGroupMembership(ctx, username, ids)
+	if err != nil {
+		return err
+	}
+
+	if len(added) == 0 && len(removed) == 0 {
+		return nil
+	}
+
+	slog.InfoContext(ctx, "synced oidc group membership", "user", username, "added_groups", added, "removed_groups", removed)
+	s.recordAccountChange(ctx, oidcSyncActor, "sync_groups", username, fmt.Sprintf("added=%q removed=%q", added, removed))
+
+	after, err := s.GetPermissions(ctx, username)
+	if err != nil {
+		return fmt.Errorf("sync group membership: %w", err)
+	}
+
+	s.recordAdminChange(ctx, username, before.IsAdmin, after.IsAdmin)
+
+	return nil
+}
+
+// recordAdminChange logs and audits username gaining or losing admin through
+// IdP groups.
+func (s *Store) recordAdminChange(ctx context.Context, username string, wasAdmin, isAdmin bool) {
+	switch {
+	case isAdmin && !wasAdmin:
+		slog.WarnContext(ctx, "oidc group membership granted admin", "user", username)
+		s.recordAccountChange(ctx, oidcSyncActor, "grant_admin", username, "via oidc groups")
+	case wasAdmin && !isAdmin:
+		slog.InfoContext(ctx, "oidc group membership revoked admin", "user", username)
+		s.recordAccountChange(ctx, oidcSyncActor, "revoke_admin", username, "via oidc groups")
+	}
 }
 
 // replaceGroupMembership runs after groups are resolved, so a name-collision
 // retry in getOrCreateGroupByOIDCClaim never has to unwind this transaction.
-func (s *Store) replaceGroupMembership(ctx context.Context, username string, ids []uuid.UUID) error {
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+// It returns the names of the groups username joined and left.
+func (s *Store) replaceGroupMembership(ctx context.Context, username string, ids []uuid.UUID) (added, removed []string, err error) {
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var oldIDs []uuid.UUID
+		if err := tx.Model(&groupMemberModel{}).Where("username = ?", username).Pluck("group_id", &oldIDs).Error; err != nil {
+			return fmt.Errorf("sync group membership: load existing: %w", err)
+		}
+
+		var err error
+
+		addedIDs, removedIDs := diffIDs(oldIDs, ids)
+		if added, err = groupNames(tx, addedIDs); err != nil {
+			return err
+		}
+
+		if removed, err = groupNames(tx, removedIDs); err != nil {
+			return err
+		}
+
 		if err := tx.Where("username = ?", username).Delete(&groupMemberModel{}).Error; err != nil {
 			return fmt.Errorf("sync group membership: clear existing: %w", err)
 		}
@@ -61,7 +118,7 @@ func (s *Store) replaceGroupMembership(ctx context.Context, username string, ids
 		return nil
 	})
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 
 	s.permsCache.invalidate(username)
@@ -69,7 +126,38 @@ func (s *Store) replaceGroupMembership(ctx context.Context, username string, ids
 	// of username.
 	s.mapPermCache.invalidateWhere(func(k mapPermKey) bool { return k.username == username })
 
-	return nil
+	return added, removed, nil
+}
+
+// diffIDs returns the ids in next but not prev, and those in prev but not next.
+func diffIDs(prev, next []uuid.UUID) (added, removed []uuid.UUID) {
+	for _, id := range next {
+		if !slices.Contains(prev, id) {
+			added = append(added, id)
+		}
+	}
+
+	for _, id := range prev {
+		if !slices.Contains(next, id) {
+			removed = append(removed, id)
+		}
+	}
+
+	return added, removed
+}
+
+// groupNames returns the sorted names of the groups ids.
+func groupNames(tx *gorm.DB, ids []uuid.UUID) ([]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+
+	var names []string
+	if err := tx.Model(&GroupRecord{}).Where("id IN ?", ids).Order("name").Pluck("name", &names).Error; err != nil {
+		return nil, fmt.Errorf("sync group membership: load group names: %w", err)
+	}
+
+	return names, nil
 }
 
 // IsGroupMember is uncached: it's only used to decide who to notify of a

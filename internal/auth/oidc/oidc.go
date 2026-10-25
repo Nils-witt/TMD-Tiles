@@ -59,14 +59,16 @@ const (
 	oidcStateCookie    = "tileserve_oidc_state"
 	oidcNonceCookie    = "tileserve_oidc_nonce"
 	oidcRedirectCookie = "tileserve_oidc_redirect" //nolint:gosec // G101 false positive: a cookie name constant, not a credential
+	oidcVerifierCookie = "tileserve_oidc_pkce"     //nolint:gosec // G101 false positive: a cookie name constant, not a credential
 	// oidcCookiePath covers both /login/oidc and /login/oidc/callback.
 	oidcCookiePath = "/login/oidc"
 	oidcFlowTTL    = 5 * time.Minute
 )
 
-// LoginHandler serves GET /login/oidc: it stores a fresh state, nonce and
-// post-login redirect target in short-lived cookies and redirects to the
-// provider. CallbackHandler checks them on the way back.
+// LoginHandler serves GET /login/oidc: it stores a fresh state, nonce, PKCE
+// verifier and post-login redirect target in short-lived cookies and
+// redirects to the provider with the verifier's S256 challenge.
+// CallbackHandler checks them on the way back.
 func LoginHandler(auth *Authenticator) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !httputil.RequireMethod(w, r, http.MethodGet) {
@@ -85,13 +87,16 @@ func LoginHandler(auth *Authenticator) http.HandlerFunc {
 			return
 		}
 
+		verifier := oauth2.GenerateVerifier()
 		redirectTo := sanitizeRedirectPath(r.URL.Query().Get("redirect"))
 
 		setOIDCCookie(w, r, oidcStateCookie, state)
 		setOIDCCookie(w, r, oidcNonceCookie, nonce)
+		setOIDCCookie(w, r, oidcVerifierCookie, verifier)
 		setOIDCCookie(w, r, oidcRedirectCookie, redirectTo)
 
-		http.Redirect(w, r, auth.oauth2Config.AuthCodeURL(state, oidc.Nonce(nonce)), http.StatusFound)
+		authURL := auth.oauth2Config.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier))
+		http.Redirect(w, r, authURL, http.StatusFound)
 	}
 }
 
@@ -100,68 +105,94 @@ func LoginHandler(auth *Authenticator) http.HandlerFunc {
 // and issues a login JWT and refresh token. They are handed over in the
 // redirect's URL fragment, never a query parameter, so they stay out of server
 // logs and Referer headers.
-func CallbackHandler(auth *Authenticator, secret []byte, st *store.Store) http.HandlerFunc {
+func CallbackHandler(auth *Authenticator, secret []byte, st *store.Store, lifetimes store.SessionLifetimes) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !httputil.RequireMethod(w, r, http.MethodGet) {
 			return
 		}
 
-		redirectTo, expectedState, expectedNonce := consumeOIDCFlowCookies(w, r)
+		flow := consumeOIDCFlowCookies(w, r)
+
+		ctx := r.Context()
 
 		if errParam := r.URL.Query().Get("error"); errParam != "" {
-			http.Error(w, "sign-in failed: "+errParam, http.StatusUnauthorized)
+			// The provider's error text is attacker-controllable, so only the
+			// log gets it.
+			slog.WarnContext(ctx, "oidc login failed", "reason", "provider_error", "provider_error", errParam)
+			http.Error(w, "sign-in failed", http.StatusUnauthorized)
+
 			return
 		}
 
 		state := r.URL.Query().Get("state")
-		if expectedState == "" || subtle.ConstantTimeCompare([]byte(state), []byte(expectedState)) != 1 {
+		if flow.state == "" || flow.verifier == "" || subtle.ConstantTimeCompare([]byte(state), []byte(flow.state)) != 1 {
+			slog.WarnContext(ctx, "oidc login failed", "reason", "invalid_state")
 			http.Error(w, "invalid sign-in state", http.StatusBadRequest)
+
 			return
 		}
 
 		code := r.URL.Query().Get("code")
 		if code == "" {
+			slog.WarnContext(ctx, "oidc login failed", "reason", "missing_code")
 			http.Error(w, "missing authorization code", http.StatusBadRequest)
+
 			return
 		}
 
-		ctx := r.Context()
-
-		idToken, claims, err := auth.exchangeAndVerify(ctx, code, expectedNonce)
+		idToken, claims, err := auth.exchangeAndVerify(ctx, code, flow)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusUnauthorized)
+			slog.WarnContext(ctx, "oidc login failed", "reason", "token_verification", "error", err)
+			http.Error(w, "sign-in failed", http.StatusUnauthorized)
+
 			return
 		}
 
 		username, err := resolveOIDCUsername(ctx, st, idToken, claims, true)
 		if err != nil {
+			slog.ErrorContext(ctx, "failed to resolve oidc account", "oidc_subject", idToken.Subject, "error", err)
 			http.Error(w, "failed to resolve account", http.StatusInternalServerError)
+
 			return
 		}
 
-		token, refreshToken, err := issueOIDCSession(ctx, st, secret, username, claims.SID)
+		token, refreshToken, err := issueOIDCSession(ctx, st, secret, username, claims.SID, lifetimes)
 		if err != nil {
+			slog.ErrorContext(ctx, "failed to start login session", "user", username, "error", err)
 			http.Error(w, "failed to issue token", http.StatusInternalServerError)
+
 			return
 		}
+
+		slog.InfoContext(ctx, "oidc login", "user", username, "oidc_issuer", idToken.Issuer)
 
 		fragment := url.Values{}
 		fragment.Set("token", token)
 		fragment.Set("refresh_token", refreshToken)
 		fragment.Set("username", username)
 
-		//nolint:gosec // G710 false positive: redirectTo is already validated by sanitizeRedirectPath (via consumeOIDCFlowCookies above) to be a same-origin absolute path, never attacker-controlled
-		http.Redirect(w, r, redirectTo+"#"+fragment.Encode(), http.StatusFound)
+		// consumeOIDCFlowCookies ran redirectTo through sanitizeRedirectPath, so
+		// it is a same-origin absolute path.
+		http.Redirect(w, r, flow.redirectTo+"#"+fragment.Encode(), http.StatusFound)
 	}
 }
 
-// consumeOIDCFlowCookies returns "" for a cookie that was missing or expired.
-func consumeOIDCFlowCookies(w http.ResponseWriter, r *http.Request) (redirectTo, state, nonce string) {
-	state, _ = readAndClearOIDCCookie(w, r, oidcStateCookie)
-	nonce, _ = readAndClearOIDCCookie(w, r, oidcNonceCookie)
-	redirectTo, _ = readAndClearOIDCCookie(w, r, oidcRedirectCookie)
+// oidcFlow is what LoginHandler stored for the callback to check.
+type oidcFlow struct {
+	redirectTo, state, nonce, verifier string
+}
 
-	return sanitizeRedirectPath(redirectTo), state, nonce
+// consumeOIDCFlowCookies leaves "" for a cookie that was missing or expired.
+func consumeOIDCFlowCookies(w http.ResponseWriter, r *http.Request) oidcFlow {
+	var flow oidcFlow
+
+	flow.state, _ = readAndClearOIDCCookie(w, r, oidcStateCookie)
+	flow.nonce, _ = readAndClearOIDCCookie(w, r, oidcNonceCookie)
+	flow.verifier, _ = readAndClearOIDCCookie(w, r, oidcVerifierCookie)
+	flow.redirectTo, _ = readAndClearOIDCCookie(w, r, oidcRedirectCookie)
+	flow.redirectTo = sanitizeRedirectPath(flow.redirectTo)
+
+	return flow
 }
 
 // oidcClaims is the subset of ID token profile claims used to resolve or
@@ -177,13 +208,14 @@ type oidcClaims struct {
 	SID string `json:"sid"`
 }
 
-// exchangeAndVerify checks the ID token's nonce against expectedNonce, ruling
-// out a token replayed from another sign-in attempt. Its errors are generic and
-// safe to hand straight to http.Error.
-func (auth *Authenticator) exchangeAndVerify(ctx context.Context, code, expectedNonce string) (*oidc.IDToken, oidcClaims, error) {
-	oauth2Token, err := auth.oauth2Config.Exchange(ctx, code)
+// exchangeAndVerify redeems code with flow's PKCE verifier, so a code
+// intercepted on its way back is useless without it, and checks the ID
+// token's nonce against flow's, ruling out a token replayed from another
+// sign-in attempt. Its errors are for the log, not the client.
+func (auth *Authenticator) exchangeAndVerify(ctx context.Context, code string, flow oidcFlow) (*oidc.IDToken, oidcClaims, error) {
+	oauth2Token, err := auth.oauth2Config.Exchange(ctx, code, oauth2.VerifierOption(flow.verifier))
 	if err != nil {
-		return nil, oidcClaims{}, errors.New("failed to exchange authorization code")
+		return nil, oidcClaims{}, fmt.Errorf("exchange authorization code: %w", err)
 	}
 
 	rawIDToken, ok := oauth2Token.Extra("id_token").(string)
@@ -193,16 +225,16 @@ func (auth *Authenticator) exchangeAndVerify(ctx context.Context, code, expected
 
 	idToken, err := auth.verifier.Verify(ctx, rawIDToken)
 	if err != nil {
-		return nil, oidcClaims{}, errors.New("failed to verify id token")
+		return nil, oidcClaims{}, fmt.Errorf("verify id token: %w", err)
 	}
 
-	if expectedNonce == "" || subtle.ConstantTimeCompare([]byte(idToken.Nonce), []byte(expectedNonce)) != 1 {
+	if flow.nonce == "" || subtle.ConstantTimeCompare([]byte(idToken.Nonce), []byte(flow.nonce)) != 1 {
 		return nil, oidcClaims{}, errors.New("invalid sign-in nonce")
 	}
 
 	var claims oidcClaims
 	if err := idToken.Claims(&claims); err != nil {
-		return nil, oidcClaims{}, errors.New("failed to read id token claims")
+		return nil, oidcClaims{}, fmt.Errorf("read id token claims: %w", err)
 	}
 
 	return idToken, claims, nil
@@ -247,13 +279,13 @@ func syncOIDCGroups(ctx context.Context, st *store.Store, username string, claim
 	}
 }
 
-func issueOIDCSession(ctx context.Context, st *store.Store, secret []byte, username, sid string) (token, refreshToken string, err error) {
-	session, err := st.CreateLoginSession(ctx, username, sid, jwt.RefreshTokenTTL)
+func issueOIDCSession(ctx context.Context, st *store.Store, secret []byte, username, sid string, lifetimes store.SessionLifetimes) (token, refreshToken string, err error) {
+	session, err := st.CreateLoginSession(ctx, username, sid, lifetimes)
 	if err != nil {
 		return "", "", err
 	}
 
-	token, err = jwt.IssueLoginToken(secret, username, session.ID)
+	token, err = jwt.IssueLoginToken(secret, username, session.ID, session.ExpiresAt)
 	if err != nil {
 		return "", "", err
 	}
@@ -274,10 +306,22 @@ func FirstNonEmpty(values ...string) string {
 
 // sanitizeRedirectPath allows only same-origin absolute paths, falling back to
 // the UI. It stops /login/oidc?redirect=... from becoming an open redirect that
-// walks off with the freshly issued token.
+// walks off with the freshly issued token. Control characters are refused
+// too: browsers drop tabs and newlines from a URL, so "/\t/evil.example" would
+// become the protocol-relative "//evil.example".
 func sanitizeRedirectPath(path string) string {
-	if path == "" || path[0] != '/' || strings.HasPrefix(path, "//") || strings.ContainsAny(path, "\\") {
-		return "/ui/"
+	const fallback = "/ui/"
+
+	isControl := func(r rune) bool { return r < 0x20 || r == 0x7f }
+
+	if path == "" || path[0] != '/' || strings.HasPrefix(path, "//") ||
+		strings.ContainsRune(path, '\\') || strings.ContainsFunc(path, isControl) {
+		return fallback
+	}
+
+	u, err := url.Parse(path)
+	if err != nil || u.Scheme != "" || u.Host != "" {
+		return fallback
 	}
 
 	return path

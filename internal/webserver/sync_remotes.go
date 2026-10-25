@@ -51,15 +51,16 @@ func SyncRemotesListHandler(st *store.Store) http.HandlerFunc {
 }
 
 // SyncRemoteCreateHandler serves POST /sync/remotes (admin-only) and starts an
-// enabled remote's sync at once.
-func SyncRemoteCreateHandler(st *store.Store, mgr syncManager) http.HandlerFunc {
+// enabled remote's sync at once. The base URL must use https unless allowHTTP
+// is set (see httputil.ValidateBaseURL).
+func SyncRemoteCreateHandler(st *store.Store, mgr syncManager, allowHTTP bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req syncRemoteRequest
 		if !httputil.DecodeJSON(w, r, &req) {
 			return
 		}
 
-		if !validateSyncRemoteRequest(w, req) {
+		if !validateSyncRemoteRequest(w, req, allowHTTP) {
 			return
 		}
 
@@ -92,9 +93,20 @@ func SyncRemoteCreateHandler(st *store.Store, mgr syncManager) http.HandlerFunc 
 	}
 }
 
-func validateSyncRemoteRequest(w http.ResponseWriter, req syncRemoteRequest) bool {
+func validateSyncRemoteRequest(w http.ResponseWriter, req syncRemoteRequest, allowHTTP bool) bool {
 	if req.Name == "" || req.BaseURL == "" {
 		http.Error(w, "name and baseUrl are required", http.StatusBadRequest)
+		return false
+	}
+
+	if err := httputil.ValidateBaseURL(req.BaseURL, allowHTTP); err != nil {
+		hint := ""
+		if !allowHTTP {
+			hint = " (plain http needs -sync-allow-http)"
+		}
+
+		http.Error(w, "baseUrl: "+err.Error()+hint, http.StatusBadRequest)
+
 		return false
 	}
 
@@ -140,8 +152,9 @@ func SyncRemoteGetHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// SyncRemoteUpdateHandler serves PUT /sync/remotes/{id} (admin-only).
-func SyncRemoteUpdateHandler(st *store.Store) http.HandlerFunc {
+// SyncRemoteUpdateHandler serves PUT /sync/remotes/{id} (admin-only), with the
+// same base URL rule as SyncRemoteCreateHandler.
+func SyncRemoteUpdateHandler(st *store.Store, allowHTTP bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "sync remote id")
 		if !ok {
@@ -153,7 +166,7 @@ func SyncRemoteUpdateHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		if !validateSyncRemoteRequest(w, req) {
+		if !validateSyncRemoteRequest(w, req, allowHTTP) {
 			return
 		}
 

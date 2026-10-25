@@ -11,10 +11,6 @@ const (
 	defaultTokenTTL = 1 * time.Hour
 	maxTokenTTL     = 7 * 24 * time.Hour
 
-	// RefreshTokenTTL outlives login token TTLs so a client can stay signed in
-	// by refreshing.
-	RefreshTokenTTL = 30 * 24 * time.Hour
-
 	// maxLoginTokenLifetime caps a login JWT's lifetime when verifying it, so
 	// a token signed with a leaked secret can't outlive the ones this server
 	// issues. The minute over defaultTokenTTL covers clock skew between
@@ -38,12 +34,19 @@ type loginClaims struct {
 }
 
 // IssueLoginToken signs a login JWT for username in login session sessionID.
-func IssueLoginToken(secret []byte, username string, sessionID uuid.UUID) (string, error) {
+// The token expires with the session at sessionExpiresAt if that comes first.
+func IssueLoginToken(secret []byte, username string, sessionID uuid.UUID, sessionExpiresAt time.Time) (string, error) {
 	now := time.Now()
+
+	expiresAt := now.Add(defaultTokenTTL)
+	if sessionExpiresAt.Before(expiresAt) {
+		expiresAt = sessionExpiresAt
+	}
+
 	claims := loginClaims{
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   username,
-			ExpiresAt: jwt.NewNumericDate(now.Add(defaultTokenTTL)),
+			ExpiresAt: jwt.NewNumericDate(expiresAt),
 			IssuedAt:  jwt.NewNumericDate(now),
 		},
 		SessionID: sessionID.String(),

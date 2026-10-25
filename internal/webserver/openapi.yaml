@@ -91,8 +91,11 @@ paths:
         or a previous call to this endpoint) for a new login JWT, without re-sending credentials.
         The refresh token is single-use: this call also revokes it and
         returns a new one to use next time. Both continue the same login
-        session, so a refresh token whose session was ended by an OIDC
-        back-channel logout is rejected.
+        session, so a refresh token whose session was ended (by POST /logout
+        or an OIDC back-channel logout) is rejected. A refresh token lives
+        -session-idle-timeout (24h by default), and a session ends
+        -session-max-lifetime (7 days by default) after sign-in however often
+        it is refreshed; the login JWT never outlives its session.
       security: []
       requestBody:
         required: true
@@ -119,6 +122,45 @@ paths:
             text/plain:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
+        "413":
+          description: Request body larger than 1 MiB
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+  /logout:
+    post:
+      tags: [auth]
+      summary: Sign out, ending the login session
+      description: >-
+        Ends the login session the refresh token belongs to: its refresh
+        tokens and login JWTs stop working at once. A refresh token that was
+        already rotated still names its session and ends it too. An unknown
+        token also gets 204, so the endpoint reveals nothing about which
+        tokens exist, and signing out twice isn't an error.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+      responses:
+        "204":
+          description: Signed out, or the token was unknown
+        "400":
+          description: Invalid request body
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "413":
+          description: Request body larger than 1 MiB
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
 
   /login/oidc:
     get:
@@ -126,20 +168,12 @@ paths:
       summary: Start OpenID Connect login
       description: >-
         Redirects the browser to the configured provider's authorization
-        endpoint to begin the login flow; the provider redirects back to
-        GET /login/oidc/callback on completion.
-      security: []
-      parameters:
-        - name: redirect
-          in: query
-          required: false
-          description: >-
-            Same-origin absolute path to redirect back to after login,
-            defaulting to /ui/. Any other value (a full URL, a
-            protocol-relative path, etc.) is rejected in favor of the
-            default.
-          schema:
-            type: string
+        endpoint to begin the login flow, with a PKCE S256 code challenge
+        whose verifier, like the state and nonce, is kept in a short-lived
+        HttpOnly cookie. The optional `redirect` parameter must be a
+        same-origin absolute path without control characters; anything else
+        falls back to `/ui/`. The provider redirects back to GET
+        /login/oidc/callback on completion.
       responses:
         "302":
           description: Redirect to the provider's authorization endpoint
@@ -177,13 +211,16 @@ paths:
         "302":
           description: Login succeeded; redirecting with a token in the URL fragment
         "400":
-          description: Missing or invalid state/authorization code
+          description: Missing or invalid state, PKCE verifier or authorization code
           content:
             text/plain:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
         "401":
-          description: Sign-in failed (provider error, or the ID token failed verification)
+          description: >-
+            Sign-in failed (provider error, or the code exchange or ID token
+            verification failed). The body is a fixed message; the reason is
+            only logged.
           content:
             text/plain:
               schema:
@@ -1179,9 +1216,9 @@ paths:
       tags: [users]
       summary: List users
       description: >-
-        Open to any authenticated user (e.g. so a map owner can pick a
-        username to grant a per-map permission to, or to transfer ownership
-        to). Accounts are created by their first OpenID Connect login.
+        Admin-only: every account with its permission flags. Map owners pick
+        whom to share a map with from `GET /users/directory` instead.
+        Accounts are created by their first OpenID Connect login.
       parameters:
         - name: search
           in: query
@@ -1215,6 +1252,33 @@ paths:
                   $ref: "#/components/schemas/User"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /users/directory:
+    get:
+      tags: [users]
+      summary: List usernames for sharing a map
+      description: >-
+        Every username, sorted, without permissions, so a map owner can pick
+        whom to grant a per-map permission to. Only for admins and users who
+        own at least one map.
+      responses:
+        "200":
+          description: Array of usernames
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [username]
+                  properties:
+                    username:
+                      type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /users/local:
     get:
       tags: [users]
@@ -1416,8 +1480,8 @@ paths:
       tags: [groups]
       summary: List groups
       description: >-
-        Open to any authenticated user (e.g. so a map owner can pick a
-        group to grant a per-map permission to).
+        Admin-only: every group with what it grants. Map owners pick groups
+        to share a map with from `GET /groups/directory` instead.
       parameters:
         - name: search
           in: query
@@ -1435,6 +1499,8 @@ paths:
                   $ref: "#/components/schemas/Group"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
     post:
       tags: [groups]
       summary: Create a group
@@ -1469,6 +1535,35 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
 
+  /groups/directory:
+    get:
+      tags: [groups]
+      summary: List group names for sharing a map
+      description: >-
+        Every group's id and name, sorted by name, without what it grants,
+        so a map owner can pick a group to grant a per-map permission to.
+        Only for admins and users who own at least one map.
+      responses:
+        "200":
+          description: Array of groups
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, name]
+                  properties:
+                    id:
+                      type: string
+                      format: uuid
+                    name:
+                      type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /groups/{id}:
     parameters:
       - name: id
@@ -1481,7 +1576,7 @@ paths:
       tags: [groups]
       summary: Get a single group
       description: >-
-        Open to any authenticated user, same rationale as `GET /groups`.
+        Admin-only, like `GET /groups`.
       responses:
         "200":
           description: The group
@@ -1491,6 +1586,8 @@ paths:
                 $ref: "#/components/schemas/Group"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           description: Group not found
           content:
@@ -1786,7 +1883,11 @@ paths:
         Requires the acting user's `is_admin` permission. Returns entries most
         recent first. Every mutating admin/API action across users, maps,
         map permissions, aliases, version uploads, geo objects, api keys, and
-        sync remotes appends one entry here.
+        sync remotes appends one entry here. So do account changes made at
+        sign-in (entity type `user`, actions `provision`, `sync_groups`,
+        `grant_admin` and `revoke_admin`, actor `oidc-sync`) and a reused
+        refresh token (`reuse_refresh_token`, no actor). Entries older than
+        `-audit-log-retention` (365 days by default) are deleted.
       parameters:
         - name: actor
           in: query
@@ -2665,7 +2766,9 @@ paths:
         map has `anonymousAllowed` set, this one endpoint may be called with
         no bearer token at all; otherwise it requires view access to the map
         (see `GET /maps`), same as every other read endpoint — no `can_*`
-        action permission is required either way.
+        action permission is required either way. Only files are served:
+        a directory answers 404 rather than a listing (`index.json` lists
+        the version's tiles). Only GET and HEAD are allowed.
       responses:
         "200":
           description: File contents
@@ -2679,7 +2782,9 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
-          description: Version or file not found
+          description: Version or file not found, or a directory
+        "405":
+          description: Method other than GET or HEAD
 
 components:
   securitySchemes:
@@ -2697,10 +2802,14 @@ components:
         key token, signed RS256 by the caller with the private half of a
         key pair whose public half was registered via `POST
         /users/{username}/api-keys`, carrying a `kid` header naming that
-        key's id. API key tokens must be short-lived (no more than 15
+        key's id, and an `aud` claim naming this server's UUID (`serverUuid`
+        from `GET /version`), so a token made for one server can't be
+        replayed against another; a token without it is rejected. API key
+        tokens must be short-lived (no more than 15
         minutes between `iat` and `exp`) — the caller mints and signs a
         fresh one for each use rather than reusing a single long-lived
-        token. If the server is configured with
+        token. API key tokens never reach admin-only routes, even when the
+        key's user is an admin: those answer 403. If the server is configured with
         `-oidc-access-token-audience`, a third kind is also accepted: an
         access token issued by the OpenID Connect login provider or one of
         `-oidc-access-token-issuers` (recognized by its `iss` claim),
@@ -3507,7 +3616,12 @@ components:
           type: string
         baseUrl:
           type: string
-          description: Base URL of the remote tileserve-go instance, e.g. "https://source.example.com".
+          description: >-
+            Base URL of the remote tileserve-go instance, e.g.
+            "https://source.example.com". It must be an absolute https:// URL
+            without credentials, query or fragment; plain http:// is
+            accepted only if the server runs with -sync-allow-http. Creating
+            or updating a remote with any other URL answers 400.
         remoteApiKeyId:
           type: string
           format: uuid

@@ -90,8 +90,8 @@ func userFilterFromQuery(w http.ResponseWriter, r *http.Request) (filter store.U
 	}, true
 }
 
-// UsersListHandler serves GET /users to any authenticated user, so map owners
-// can pick whom to grant or transfer to.
+// UsersListHandler serves GET /users (admin-only): every account with its
+// permission flags. Map owners use UserDirectoryHandler instead.
 func UsersListHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		filter, ok := userFilterFromQuery(w, r)
@@ -103,6 +103,35 @@ func UsersListHandler(st *store.Store) http.HandlerFunc {
 		if err != nil {
 			http.Error(w, "failed to list users", http.StatusInternalServerError)
 			return
+		}
+
+		httputil.WriteJSON(w, http.StatusOK, users)
+	}
+}
+
+// directoryUser is one entry of GET /users/directory.
+type directoryUser struct {
+	Username string `json:"username"`
+}
+
+// UserDirectoryHandler serves GET /users/directory: every username, sorted and
+// without permissions, for admins and map owners to pick whom to share a map
+// with (see requireMapSharer).
+func UserDirectoryHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !requireMapSharer(w, r, st) {
+			return
+		}
+
+		usernames, err := st.ListUsernames(r.Context())
+		if err != nil {
+			http.Error(w, "failed to list users", http.StatusInternalServerError)
+			return
+		}
+
+		users := make([]directoryUser, 0, len(usernames))
+		for _, u := range usernames {
+			users = append(users, directoryUser{Username: u})
 		}
 
 		httputil.WriteJSON(w, http.StatusOK, users)

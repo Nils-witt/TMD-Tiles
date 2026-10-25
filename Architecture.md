@@ -83,14 +83,28 @@ between the literal `/maps/{id}/version/{version}/<sub-resource>` routes and the
 request context. It accepts three kinds of token:
 
 1. **Login JWTs.** HS256 with the shared secret, issued by the OIDC callback and `/refresh`, and backed by
-   a login session row.
+   a login session row. A session ends when it is revoked (`/logout`, OIDC back-channel logout), when it isn't
+   refreshed within `-session-idle-timeout`, or `-session-max-lifetime` after sign-in. A login JWT never outlives
+   its session.
 2. **API-key JWTs.** RS256, signed by the client, with the API key's UUID as `kid`. The token is verified against the
    registered public key. The identity comes from the key's database row, not from `sub`, and the lifetime is capped.
+   `aud` must name this server's UUID, so a token sent to one server can't be replayed against another.
 3. **OIDC access tokens** (optional). These are tried first, picked by issuer, and verified against that issuer's
    JWKS and an accepted audience.
 
 MCP tokens are opaque, long-lived secrets. Only `MCPTokenMiddleware` accepts them, so a leaked MCP token reaches
 only the MCP tools its grants allow.
+
+### Cryptography
+
+| Where | What |
+| --- | --- |
+| Login JWTs | HS256 with a shared secret of at least 32 bytes (`-jwt-secret` or the generated `jwt.secret`) |
+| API-key JWTs | RS256 with caller-held keys of at least 2048 bits. `POST /keys/generate` creates 2048-bit pairs |
+| Sync requests | RS256 with this server's 4096-bit `server.key`, `aud` set to the remote's UUID |
+| OIDC | ID and access tokens verified against the issuer's JWKS. PKCE S256, and random state and nonce (192 bits) |
+| Refresh and MCP tokens | 256 random bits from `crypto/rand`. Only their SHA3-256 digest is stored |
+| Transport | TLS is terminated by the reverse proxy. The database connection uses TLS when the DSN asks for it |
 
 ## Authorization
 
@@ -103,6 +117,9 @@ permissions combine:
 - per-user and per-group map grants
 - version visibility (older versions can be hidden from viewers)
 - the narrower scope of an API key (maps and versions) or an MCP token (maps)
+
+Admin-only routes (`guardAdmin`) also refuse API keys, whoever they belong to: they serve automation and sync, which
+never need those routes, so a leaked key can't manage users, keys or sync remotes.
 
 The `require*` helpers in `webserver` (`authz.go`, `maps.go`) only turn `Policy`'s answers into 403, 404 or 500
 responses. The REST handlers, the WebSocket event filter and the map copy all go through the same `Policy`, so they
@@ -160,6 +177,17 @@ After a mutation succeeds, a handler calls `auditlog.Record` with a `Change` bui
 
 A mutation that skips `Record` sends no realtime notification.
 
+A few account changes come from no handler's mutation, so the store records them itself (`recordAccountChange`,
+the same audit row and events as `Record`), and logs them:
+
+- provisioning an account on its first OIDC login (`provision`)
+- group membership changing at sign-in to follow the IdP (`sync_groups`), and admin status with it (`grant_admin`,
+  `revoke_admin`), all with the actor `oidc-sync`
+- a rotated refresh token presented again (`reuse_refresh_token`), which hints at a stolen token
+
+Sign-ins, failed sign-ins, sign-outs and rejected API-key or OIDC access tokens are only logged. Audit log entries
+older than `-audit-log-retention` (365 days by default) are deleted daily.
+
 `events` has no dependencies on `store` or `webserver`, so both can publish to it without an import cycle. Events
 carry only identifiers, never entity data, so clients refetch through the permission-checked REST API. Publishing
 never blocks. A subscriber that falls behind gets a `resync` message instead.
@@ -177,9 +205,11 @@ their group is the target of a permission change. The connection is send-only. I
   workers when their config changes. `Reconcile` and `Trigger` let the admin API act on a remote immediately.
 - Each worker polls on an interval. A listener on the remote's `/ws` also triggers an extra run when something
   changes. That listener only speeds things up: the poll loop is what eventually makes the mirror consistent.
+- A remote's base URL must be `https://` (`httputil.ValidateBaseURL`), unless `-sync-allow-http` allows plain
+  `http://`. Remotes saved before this check keep running, and the manager logs a warning when it starts one.
 - `Client` authenticates as an API key on the remote. Every request carries a new short-lived RS256 JWT, signed
-  with this server's key pair, with this server's UUID as `kid`. The public key has to be registered on the remote
-  as an API key under that UUID.
+  with this server's key pair, with this server's UUID as `kid` and the remote's UUID (read once from its `/version`)
+  as `aud`. The public key has to be registered on the remote as an API key under this server's UUID.
 - One run pulls the selected maps, their missing versions, aliases, GeoJSON layers and geo objects. It also deletes
   mirrored maps that disappeared on the remote. The diffing logic (`versionsToPull`, `reconcileAliases`,
   `reconcileGeoObjects`, ...) is pure and unit-tested apart from the database.
@@ -212,7 +242,7 @@ through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`. The page an
 | `internal/router` | The route table: every route, its auth guard, and the CORS wrapper |
 | `internal/store` | Postgres persistence, schema migration, read caches |
 | `internal/access` | Permission rules (`Policy`) and the test fake `accesstest` |
-| `internal/auth` | Refresh, bearer-token middleware, MCP-token middleware |
+| `internal/auth` | Refresh, logout, bearer-token middleware, MCP-token middleware |
 | `internal/auth/jwt` | Issuing and verifying login and API-key JWTs |
 | `internal/auth/oidc` | OIDC login, account provisioning, group sync, back-channel logout, access tokens |
 | `internal/webserver` | REST handlers (one file per resource), `/ws`, the OpenAPI spec |

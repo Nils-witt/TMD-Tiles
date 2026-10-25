@@ -11,8 +11,8 @@ export interface UsersData {
 
 const NO_USERS: User[] = [];
 
-// GET /users is open to every authenticated user (so a map owner can pick a
-// username when granting a per-map permission), not just admins.
+// GET /users is admin-only. Map owners pick whom to share with from
+// useUserDirectory instead.
 export function useUsers(): UsersData {
   const api = useApi();
   const { data: users, reload: reloadUsers } = useApiQuery(

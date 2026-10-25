@@ -62,6 +62,15 @@ type ApplicationConfig struct {
 	// CORSAllowedOrigins may contain "*"; empty disables CORS.
 	CORSAllowedOrigins []string
 
+	SessionLifetimes store.SessionLifetimes
+
+	// SyncAllowHTTP lets sync remotes use a plain http:// base URL.
+	SyncAllowHTTP bool
+
+	// AuditLogRetention is how long audit log entries are kept; 0 keeps them
+	// forever.
+	AuditLogRetention time.Duration
+
 	OIDC auth.ApplicationOIDCConfig
 }
 
@@ -104,6 +113,25 @@ func parseFileMode(raw string) (fs.FileMode, error) {
 	}
 
 	return fs.FileMode(mode), nil
+}
+
+func parseSessionLifetimes(maxRaw, idleRaw string) (store.SessionLifetimes, error) {
+	maxLifetime, err := time.ParseDuration(maxRaw)
+	if err != nil {
+		return store.SessionLifetimes{}, fmt.Errorf("session-max-lifetime: %w", err)
+	}
+
+	idle, err := time.ParseDuration(idleRaw)
+	if err != nil {
+		return store.SessionLifetimes{}, fmt.Errorf("session-idle-timeout: %w", err)
+	}
+
+	lifetimes := store.SessionLifetimes{Max: maxLifetime, Idle: idle}
+	if err := lifetimes.Validate(); err != nil {
+		return store.SessionLifetimes{}, err
+	}
+
+	return lifetimes, nil
 }
 
 func parseArchivePerms(fileRaw, dirRaw string) (tilearchive.ArchivePerms, error) {
@@ -171,6 +199,10 @@ func main() {
 	anonymousAllowedSubnets := flag.String("anonymous-allowed-subnets", envOrDefault("ANONYMOUS_ALLOWED_SUBNETS", ""), "comma-separated CIDR subnets allowed to use anonymous tile access when enabled, e.g. 10.0.0.0/8,192.168.1.0/24; empty means unrestricted (env ANONYMOUS_ALLOWED_SUBNETS)")
 	trustedProxies := flag.String("trusted-proxies", envOrDefault("TRUSTED_PROXIES", ""), "comma-separated CIDR subnets or IPs of reverse proxies whose X-Forwarded-For/X-Real-IP headers are trusted for the client IP, e.g. 10.0.0.1,172.16.0.0/12; empty, the default, ignores those headers and uses the connection's address (env TRUSTED_PROXIES)")
 	corsAllowedOrigins := flag.String("cors-allowed-origins", envOrDefault("CORS_ALLOWED_ORIGINS", ""), "comma-separated origins allowed to call the API and open the /ws WebSocket cross-origin, e.g. https://app.example.com, or * for any; empty disables CORS; /login, /refresh and /ui never get CORS headers (env CORS_ALLOWED_ORIGINS)")
+	sessionMaxLifetime := flag.String("session-max-lifetime", envOrDefault("SESSION_MAX_LIFETIME", "168h"), "how long a login session lasts at most from sign-in, however often it is refreshed, as a Go duration, e.g. 168h; after it the user signs in again (env SESSION_MAX_LIFETIME)")
+	sessionIdleTimeout := flag.String("session-idle-timeout", envOrDefault("SESSION_IDLE_TIMEOUT", "24h"), "how long a login session survives without being refreshed, as a Go duration, e.g. 24h; at most -session-max-lifetime (env SESSION_IDLE_TIMEOUT)")
+	syncAllowHTTP := flag.Bool("sync-allow-http", envBool("SYNC_ALLOW_HTTP"), "allow sync remotes with a plain http:// base URL, e.g. on a trusted internal network; by default only https:// is accepted, since every sync request carries a token signed as this server (env SYNC_ALLOW_HTTP)")
+	auditLogRetention := flag.String("audit-log-retention", envOrDefault("AUDIT_LOG_RETENTION", "8760h"), "how long audit log entries are kept, as a Go duration, e.g. 8760h for 365 days; older ones are deleted daily; 0 keeps them forever (env AUDIT_LOG_RETENTION)")
 	oidcIssuerURL := flag.String("oidc-issuer-url", envOrDefault("OIDC_ISSUER_URL", ""), "OpenID Connect issuer URL, required together with -oidc-client-id, -oidc-client-secret and -oidc-redirect-url: OpenID Connect is the only way to sign in (env OIDC_ISSUER_URL)")
 	oidcClientID := flag.String("oidc-client-id", envOrDefault("OIDC_CLIENT_ID", ""), "OpenID Connect client id (env OIDC_CLIENT_ID)")
 	oidcClientSecret := flag.String("oidc-client-secret", envOrDefault("OIDC_CLIENT_SECRET", ""), "OpenID Connect client secret (env OIDC_CLIENT_SECRET)")
@@ -206,6 +238,16 @@ func main() {
 		fatal("invalid archive permissions", err)
 	}
 
+	sessionLifetimes, err := parseSessionLifetimes(*sessionMaxLifetime, *sessionIdleTimeout)
+	if err != nil {
+		fatal("invalid session lifetimes", err)
+	}
+
+	retention, err := parseAuditLogRetention(*auditLogRetention)
+	if err != nil {
+		fatal("invalid audit log retention", err)
+	}
+
 	config := ApplicationConfig{
 		DataRoot:                *dataRoot,
 		ArchivePerms:            archivePerms,
@@ -218,6 +260,9 @@ func main() {
 		AnonymousAllowedSubnets: subnets,
 		TrustedProxies:          proxies,
 		CORSAllowedOrigins:      splitList(*corsAllowedOrigins),
+		SessionLifetimes:        sessionLifetimes,
+		AuditLogRetention:       retention,
+		SyncAllowHTTP:           *syncAllowHTTP,
 		OIDC: auth.ApplicationOIDCConfig{
 			IssuerURL:    *oidcIssuerURL,
 			ClientID:     *oidcClientID,
@@ -352,6 +397,8 @@ func run(config *ApplicationConfig) error {
 		}
 	}()
 
+	go pruneAuditLogs(ctx, st, config.AuditLogRetention)
+
 	syncManager := sync.NewManager(st, config.DataRoot, config.ArchivePerms, serverPrivateKey, serverUUID)
 	go syncManager.Start(ctx)
 
@@ -371,18 +418,20 @@ func run(config *ApplicationConfig) error {
 	}
 
 	handler := router.New(router.Deps{
-		Store:        st,
-		JWTSecret:    secret,
-		OIDC:         oidcAuth,
-		AccessTokens: accessTokens,
-		SyncManager:  syncManager,
-		Hub:          hub,
-		SPA:          spaHandler,
-		ServerUUID:   serverUUID,
-		InstanceName: config.InstanceName,
-		DataRoot:     config.DataRoot,
-		KeysDir:      config.KeysDir,
-		ArchivePerms: config.ArchivePerms,
+		Store:            st,
+		JWTSecret:        secret,
+		SessionLifetimes: config.SessionLifetimes,
+		OIDC:             oidcAuth,
+		AccessTokens:     accessTokens,
+		SyncManager:      syncManager,
+		SyncAllowHTTP:    config.SyncAllowHTTP,
+		Hub:              hub,
+		SPA:              spaHandler,
+		ServerUUID:       serverUUID,
+		InstanceName:     config.InstanceName,
+		DataRoot:         config.DataRoot,
+		KeysDir:          config.KeysDir,
+		ArchivePerms:     config.ArchivePerms,
 		AnonymousTileAccess: webserver.AnonymousTileAccess{
 			Disabled:       config.AnonymousDisabled,
 			AllowedSubnets: config.AnonymousAllowedSubnets,

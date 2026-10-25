@@ -31,11 +31,11 @@ func TestRetirePasswordLogins(t *testing.T) {
 	assertSessionActive(t, s, localSession.ID, false)
 	assertSessionActive(t, s, oidcSession.ID, true)
 
-	if _, err := s.RotateRefreshToken(t.Context(), localSession.RefreshToken, testRefreshTTL); !errors.Is(err, ErrInvalidRefreshToken) {
+	if _, err := s.RotateRefreshToken(t.Context(), localSession.RefreshToken, testSessionLifetimes); !errors.Is(err, ErrInvalidRefreshToken) {
 		t.Errorf("local account's refresh token: err = %v, want ErrInvalidRefreshToken", err)
 	}
 
-	if _, err := s.RotateRefreshToken(t.Context(), oidcSession.RefreshToken, testRefreshTTL); err != nil {
+	if _, err := s.RotateRefreshToken(t.Context(), oidcSession.RefreshToken, testSessionLifetimes); err != nil {
 		t.Errorf("OIDC account's refresh token: %v", err)
 	}
 }

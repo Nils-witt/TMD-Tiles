@@ -12,8 +12,8 @@ export interface GroupsData {
 
 const NO_GROUPS: Group[] = [];
 
-// GET /groups is open to every authenticated user (so a map owner can pick a
-// group when granting a per-map permission), not just admins.
+// GET /groups is admin-only. Map owners pick groups to share with from
+// useGroupDirectory instead.
 export function useGroups(): GroupsData {
   const api = useApi();
   const { data: groups, reload: reloadGroups } = useApiQuery(

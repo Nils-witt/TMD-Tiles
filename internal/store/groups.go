@@ -68,6 +68,24 @@ func (s *Store) ListGroups(ctx context.Context, filter GroupFilter) ([]GroupReco
 	return groups, nil
 }
 
+// GroupName is a group as the sharing dialog lists it, without what the group
+// grants.
+type GroupName struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+// ListGroupNames returns every group's id and name, sorted by name.
+func (s *Store) ListGroupNames(ctx context.Context) ([]GroupName, error) {
+	groups := []GroupName{}
+
+	if err := s.db.WithContext(ctx).Model(&GroupRecord{}).Select("id", "name").Order("name").Scan(&groups).Error; err != nil {
+		return nil, fmt.Errorf("list group names: %w", err)
+	}
+
+	return groups, nil
+}
+
 // GetGroup returns ErrGroupNotFound if id doesn't exist.
 func (s *Store) GetGroup(ctx context.Context, id uuid.UUID) (GroupRecord, error) {
 	var g GroupRecord

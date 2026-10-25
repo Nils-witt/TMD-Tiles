@@ -7,12 +7,14 @@ import (
 	"context"
 	"crypto/rsa"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -32,6 +34,9 @@ const httpTimeout = 5 * time.Minute
 // enough that minting a token per request is simplest.
 const apiKeyTokenTTL = 5 * time.Minute
 
+// maxVersionResponseSize bounds the remote's /version answer, a few fields.
+const maxVersionResponseSize = 64 << 10
+
 // Client talks to one remote's REST API, decoding straight into the store
 // types, since the remote runs the same code.
 type Client struct {
@@ -39,6 +44,10 @@ type Client struct {
 	keyID      uuid.UUID
 	privateKey *rsa.PrivateKey
 	http       *http.Client
+
+	// mu guards remoteUUID, read from the remote's /version on first use.
+	mu         sync.Mutex
+	remoteUUID uuid.UUID
 }
 
 // NewClient signs every request with a fresh RS256 JWT whose `kid` is keyID.
@@ -53,11 +62,61 @@ func NewClient(baseURL string, keyID uuid.UUID, privateKey *rsa.PrivateKey) *Cli
 	}
 }
 
+// audience returns the remote's server UUID, which the remote requires as the
+// `aud` of every API-key JWT, so a token sent to one remote is useless on
+// another. It asks the remote's unauthenticated /version once and remembers
+// the answer.
+func (c *Client) audience(ctx context.Context) (uuid.UUID, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.remoteUUID != uuid.Nil {
+		return c.remoteUUID, nil
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/version", nil)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("build request for /version: %w", err)
+	}
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("request /version: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		return uuid.Nil, &StatusError{Path: "/version", Status: resp.StatusCode}
+	}
+
+	var version struct {
+		ServerUUID uuid.UUID `json:"serverUuid"`
+	}
+
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxVersionResponseSize)).Decode(&version); err != nil {
+		return uuid.Nil, fmt.Errorf("decode response for /version: %w", err)
+	}
+
+	if version.ServerUUID == uuid.Nil {
+		return uuid.Nil, errors.New("remote /version names no server uuid")
+	}
+
+	c.remoteUUID = version.ServerUUID
+
+	return c.remoteUUID, nil
+}
+
 // signToken leaves `sub` unset: the remote takes the identity from `kid` and
-// never trusts it.
-func (c *Client) signToken() (string, error) {
+// never trusts it. `aud` names the remote (see audience).
+func (c *Client) signToken(ctx context.Context) (string, error) {
+	audience, err := c.audience(ctx)
+	if err != nil {
+		return "", fmt.Errorf("look up remote server uuid: %w", err)
+	}
+
 	now := time.Now()
 	claims := jwt.RegisteredClaims{
+		Audience:  jwt.ClaimStrings{audience.String()},
 		IssuedAt:  jwt.NewNumericDate(now),
 		ExpiresAt: jwt.NewNumericDate(now.Add(apiKeyTokenTTL)),
 	}
@@ -74,7 +133,7 @@ func (c *Client) newRequest(ctx context.Context, path string) (*http.Request, er
 		return nil, fmt.Errorf("build request for %s: %w", path, err)
 	}
 
-	token, err := c.signToken()
+	token, err := c.signToken(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("sign api key jwt for %s: %w", path, err)
 	}
@@ -87,7 +146,7 @@ func (c *Client) newRequest(ctx context.Context, path string) (*http.Request, er
 // DialEvents opens the remote's /ws change stream; the caller must close it.
 // The remote filters events by the same API key's permissions as REST calls.
 func (c *Client) DialEvents(ctx context.Context) (*websocket.Conn, error) {
-	token, err := c.signToken()
+	token, err := c.signToken(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("sign api key jwt for websocket: %w", err)
 	}

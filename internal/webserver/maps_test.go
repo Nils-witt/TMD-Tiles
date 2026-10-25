@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -405,6 +407,71 @@ func TestRequireVersionView(t *testing.T) {
 			})
 			if got != tt.want {
 				t.Errorf("status = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestServeMapVersionFileHandlerMethods needs no store: other methods are
+// refused before the map is looked up.
+func TestServeMapVersionFileHandlerMethods(t *testing.T) {
+	t.Parallel()
+
+	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch} {
+		t.Run(strings.ToLower(method), func(t *testing.T) {
+			t.Parallel()
+
+			r := httptest.NewRequestWithContext(t.Context(), method, "/maps/"+uuid.NewString()+"/version/1/0/0/0.png", nil)
+			w := httptest.NewRecorder()
+
+			ServeMapVersionFileHandler(nil, t.TempDir(), AnonymousTileAccess{}).ServeHTTP(w, r)
+
+			if w.Code != http.StatusMethodNotAllowed {
+				t.Errorf("%s status = %d, want %d", method, w.Code, http.StatusMethodNotAllowed)
+			}
+
+			if got := w.Header().Get("Allow"); got != "GET, HEAD" {
+				t.Errorf("Allow = %q, want %q", got, "GET, HEAD")
+			}
+		})
+	}
+}
+
+func TestFilesOnly(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "3", "1"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "3", "1", "2.png"), []byte("png"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	server := http.FileServer(filesOnly{http.Dir(dir)})
+
+	tests := []struct {
+		name       string
+		path       string
+		wantStatus int
+	}{
+		{name: "tile file", path: "/3/1/2.png", wantStatus: http.StatusOK},
+		{name: "directory", path: "/3/1/", wantStatus: http.StatusNotFound},
+		{name: "directory without slash", path: "/3", wantStatus: http.StatusNotFound},
+		{name: "root", path: "/", wantStatus: http.StatusNotFound},
+		{name: "missing file", path: "/3/1/9.png", wantStatus: http.StatusNotFound},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := httptest.NewRecorder()
+			server.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, tt.path, nil))
+
+			if w.Code != tt.wantStatus {
+				t.Errorf("GET %s status = %d, want %d", tt.path, w.Code, tt.wantStatus)
 			}
 		})
 	}

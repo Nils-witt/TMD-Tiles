@@ -25,7 +25,8 @@ version. A web UI is built into the binary, and the data lives in Postgres.
   without polling.
 - **MCP server.** `/mcp` lets AI agents read and edit maps, layers and geo objects. They use per-user MCP tokens,
   each limited to the grants it was created with.
-- **Audit log.** The server records every mutation, and admins can view the log in the UI.
+- **Audit log.** The server records every mutation, plus account changes made at sign-in and reused refresh tokens.
+  Admins can view the log in the UI, and entries are kept for a configurable time.
 - **Web UI.** A React app at `/ui/` covers maps (with a preview), users, groups, API keys, sync remotes and
   the audit log.
 
@@ -48,10 +49,11 @@ go run ./cmd/tileserve-go \
   -oidc-admin-group tileserve-admins
 ```
 
-`compose.yaml` provides a matching Postgres. OpenID Connect is the only way to sign in, so the server refuses to start
-without the four `-oidc-*` login options. Each account is created on its first login, with no permissions. To get a
-first admin, set `-oidc-admin-group` to a `groups` claim value: its members become admins at their next login. Then
-open http://localhost:8085/ui/ and sign in.
+`compose.yaml` provides a matching Postgres. The example connection strings use `sslmode=disable`, which only suits a
+local database; see [Production deployment](#production-deployment). OpenID Connect is the only way to sign in, so
+the server refuses to start without the four `-oidc-*` login options. Each account is created on its first login,
+with no permissions. To get a first admin, set `-oidc-admin-group` to a `groups` claim value: its members become
+admins at their next login. Then open http://localhost:8085/ui/ and sign in.
 
 The server also generates its secret for signing login tokens and keeps it in `<keys-dir>/jwt.secret`. To set it
 yourself, pass `-jwt-secret` with at least 32 bytes, e.g. from `openssl rand -base64 32`. Several instances sharing one
@@ -94,8 +96,126 @@ options are required.
 | `-oidc-issuer-url`, `-oidc-client-id`, `-oidc-client-secret`, `-oidc-redirect-url` | `OIDC_*` | OpenID Connect login, required (set all four) |
 | `-oidc-access-token-audience`, `-oidc-access-token-issuers` | `OIDC_ACCESS_TOKEN_*` | Accept OIDC access tokens as bearer tokens |
 | `-oidc-admin-group` | `OIDC_ADMIN_GROUP` | `groups` claim value whose members are admins |
+| `-session-max-lifetime` | `SESSION_MAX_LIFETIME` | How long a login session lasts at most from sign-in, however often it is refreshed (default `168h`) |
+| `-session-idle-timeout` | `SESSION_IDLE_TIMEOUT` | How long a login session survives without being refreshed (default `24h`, at most the max lifetime) |
+| `-sync-allow-http` | `SYNC_ALLOW_HTTP` | Allow sync remotes with a plain `http://` base URL (by default only `https://`) |
+| `-audit-log-retention` | `AUDIT_LOG_RETENTION` | How long audit log entries are kept (default `8760h`, 365 days; `0` keeps them forever) |
 
 Run `tileserve-go -h` to see the details of each option.
+
+## Production deployment
+
+The Quick start and `compose.yaml` are for local development: plain HTTP, a database without TLS and example
+passwords. For a real deployment, also take care of the following.
+
+### TLS and the reverse proxy
+
+tileserve-go speaks plain HTTP only. Put it behind a reverse proxy that terminates TLS, and don't expose its port
+anywhere else: every request carries bearer tokens, and the OIDC callback hands a fresh token pair to the browser.
+
+- Serve everything over HTTPS, and redirect HTTP to HTTPS at the proxy.
+- Have the proxy set `X-Forwarded-Proto: https`. The server sends `Strict-Transport-Security` and marks the OIDC
+  sign-in cookies `Secure` only when it sees HTTPS, directly or through that header.
+- Have the proxy set `X-Forwarded-For`, and pass its address to `-trusted-proxies`, so the request log and
+  `-anonymous-allowed-subnets` see the real client IP. Without `-trusted-proxies` the header is ignored.
+- Register an `https://` `-oidc-redirect-url` with your provider.
+- Allow uploads up to 1 GiB (`client_max_body_size 1g` in nginx), and pass WebSocket upgrades through for `/ws`.
+
+The nginx example under [Rate limiting](#rate-limiting) shows these settings.
+
+### Rate limiting
+
+tileserve-go doesn't limit how often a client may call it. Run it behind a reverse proxy that does, so that clients
+can't flood it with requests or scrape anonymously shared maps without limit. Every request with a token costs
+database lookups. Limit by client IP, and be strictest on the endpoints that need no token:
+
+- `/refresh`, `/login/oidc` and `/login/oidc/callback`: a few requests per minute per IP is plenty
+- `/mcp`: AI agents make bursts of calls, so give it a moderate limit
+- everything else, tiles included: opening a map loads hundreds of tiles at once, so allow a large burst
+
+Failed sign-in attempts are handled by your OpenID Connect provider. Configure lockout or throttling there.
+
+A starting point for nginx; tune the rates to your traffic:
+
+```nginx
+limit_req_zone $binary_remote_addr zone=tileserve_auth:10m rate=30r/m;
+limit_req_zone $binary_remote_addr zone=tileserve_mcp:10m rate=10r/s;
+limit_req_zone $binary_remote_addr zone=tileserve_api:10m rate=50r/s;
+limit_req_status 429;
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    # listen, server_name and TLS settings go here.
+
+    client_max_body_size 1g; # the upload limit
+
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+
+    location ~ ^/(refresh|login/oidc|login/oidc/callback)$ {
+        limit_req zone=tileserve_auth burst=10 nodelay;
+        proxy_pass http://tileserve:80;
+    }
+
+    location = /mcp {
+        limit_req zone=tileserve_mcp burst=50 nodelay;
+        proxy_pass http://tileserve:80;
+    }
+
+    location = /ws {
+        limit_req zone=tileserve_auth burst=10 nodelay;
+        proxy_pass http://tileserve:80;
+        proxy_read_timeout 1h;
+    }
+
+    location / {
+        limit_req zone=tileserve_api burst=500 nodelay;
+        proxy_pass http://tileserve:80;
+    }
+}
+```
+
+Set `-trusted-proxies` to the proxy's address so the request log shows the real client IP.
+
+### Database
+
+- Connect over TLS and verify the server, e.g.
+  `postgres://tileserve:...@db.example.com:5432/tileserve?sslmode=verify-full&sslrootcert=/etc/ssl/db-ca.pem`.
+  `sslmode=disable` is only for a database on the same host or a private container network.
+- Give tileserve-go its own database and user. It creates and migrates its tables at every start, so the user needs
+  to own that database. It needs no superuser rights.
+- Instances sharing one database must share `-jwt-secret` (or the keys directory).
+
+### Secrets and keys
+
+- Pass secrets (`DATABASE_URL`, `OIDC_CLIENT_SECRET`, `JWT_SECRET`) through the environment or your orchestrator's
+  secret store, not on the command line, where other local users can see them in the process list.
+- `<keys-dir>` holds this server's identity: `server.key` (its private key, which sync remotes trust),
+  `server.pub`, `server.uuid` and the generated `jwt.secret`. Only the server's user should be able to read it,
+  so keep it outside `<data-root>`.
+
+### Backup and restore
+
+A complete backup has three parts:
+
+| Part | Contents | If it is lost |
+| --- | --- | --- |
+| Postgres | Maps, versions, layers, geo objects, users, groups, permissions, API keys, sync remotes, audit log | Everything but the tile files |
+| `<data-root>` | Each version's tiles and `index.json` under `<map uuid>/<version>/`, and the archives under `archives/` | The tiles. The archives and indexes are rebuilt at startup, so they can be left out of a backup |
+| `<keys-dir>` | `server.key`, `server.pub`, `server.uuid`, `jwt.secret` | A new `jwt.secret` signs everyone out. A new key or UUID has to be registered again on every sync remote |
+
+Back up the database (e.g. `pg_dump -Fc`) and `<data-root>` at the same time. The easiest way to do that is to stop
+the server, or to take a snapshot of the volumes. If an upload or deletion runs between the two copies, a restore
+may have versions without files or files without versions. Restore all three parts together, and test a restore
+from time to time.
 
 ## Upgrading from password login
 

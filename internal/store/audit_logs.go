@@ -3,9 +3,12 @@ package store
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"gorm.io/gorm"
+
+	"nilswitt.dev/tileserve-go/internal/events"
 )
 
 // AuditLogEntry is one recorded administrative action.
@@ -80,6 +83,36 @@ func (s *Store) RecordAuditLog(ctx context.Context, actor, action, entityType, e
 	}
 
 	return nil
+}
+
+// oidcSyncActor is the audit log actor of changes made by following the IdP,
+// as opposed to a user's request.
+const oidcSyncActor = "oidc-sync"
+
+// recordAccountChange records a change to username's account that no
+// handler's request made (sign-in following the IdP, a refresh token reused)
+// and notifies admins' clients, like auditlog.Record does for handlers. A
+// failure to persist is logged, not returned: the change already took effect.
+func (s *Store) recordAccountChange(ctx context.Context, actor, action, username, detail string) {
+	if err := s.RecordAuditLog(ctx, actor, action, events.EntityUser, username, detail); err != nil {
+		slog.ErrorContext(ctx, "failed to record audit log",
+			"actor", actor, "action", action, "entity_type", events.EntityUser, "entity_id", username, "error", err)
+	} else {
+		s.PublishEvent(events.Event{Type: events.TypeChange, Entity: events.EntityAuditLog, Action: events.ActionCreate})
+	}
+
+	s.PublishEvent(events.Event{Type: events.TypeChange, Entity: events.EntityUser, Action: action, ID: username})
+}
+
+// DeleteAuditLogsBefore deletes the entries that occurred before cutoff and
+// returns how many it deleted.
+func (s *Store) DeleteAuditLogsBefore(ctx context.Context, cutoff time.Time) (int64, error) {
+	res := s.db.WithContext(ctx).Where("occurred_at < ?", cutoff).Delete(&AuditLogEntry{})
+	if res.Error != nil {
+		return 0, fmt.Errorf("delete audit logs: %w", res.Error)
+	}
+
+	return res.RowsAffected, nil
 }
 
 // ListAuditLogs returns entries newest first. filter.Limit defaults to

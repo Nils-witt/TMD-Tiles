@@ -42,8 +42,8 @@ func groupFilterFromQuery(r *http.Request) store.GroupFilter {
 	return store.GroupFilter{Search: r.URL.Query().Get("search")}
 }
 
-// GroupsListHandler serves GET /groups to any authenticated user, so map owners
-// can pick groups to grant.
+// GroupsListHandler serves GET /groups (admin-only): every group with what it
+// grants. Map owners use GroupDirectoryHandler instead.
 func GroupsListHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		groups, err := st.ListGroups(r.Context(), groupFilterFromQuery(r))
@@ -56,7 +56,26 @@ func GroupsListHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// GroupGetHandler serves GET /groups/{id} to any authenticated user.
+// GroupDirectoryHandler serves GET /groups/directory: every group's id and
+// name, sorted by name and without what it grants, for admins and map owners
+// to pick whom to share a map with (see requireMapSharer).
+func GroupDirectoryHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !requireMapSharer(w, r, st) {
+			return
+		}
+
+		groups, err := st.ListGroupNames(r.Context())
+		if err != nil {
+			http.Error(w, "failed to list groups", http.StatusInternalServerError)
+			return
+		}
+
+		httputil.WriteJSON(w, http.StatusOK, groups)
+	}
+}
+
+// GroupGetHandler serves GET /groups/{id} (admin-only).
 func GroupGetHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "group id")

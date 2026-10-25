@@ -17,6 +17,8 @@ import type {
   AuditLogEntry,
   AuditLogQuery,
   CurrentPermissions,
+  DirectoryGroup,
+  DirectoryUser,
   GeneratedKeyPair,
   GeoObject,
   GeoObjectGroup,
@@ -169,6 +171,24 @@ export class ApiClient {
       );
     }
     return (await res.json()) as LoginResponse;
+  }
+
+  /** POST /logout: ends the login session the refresh token belongs to, so
+   * its tokens stop working on the server too. `keepalive` lets the request
+   * finish even if the page navigates away right after. */
+  async logout(refreshToken: string): Promise<void> {
+    const res = await fetch('/logout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+      keepalive: true,
+    });
+    if (!res.ok) {
+      throw new ApiError(
+        (await res.text()) || `logout failed with status ${res.status}`,
+        res.status,
+      );
+    }
   }
 
   private async getPublicJson<T>(path: string): Promise<T> {
@@ -514,8 +534,15 @@ export class ApiClient {
 
   // ---- users -------------------------------------------------------------
 
+  /** GET /users (admin-only): every account with its permissions. */
   listUsers(): Promise<User[]> {
     return this.getJson('/users');
+  }
+
+  /** GET /users/directory (admins and map owners): every username, for
+   * picking whom to share a map with. */
+  listUserDirectory(): Promise<DirectoryUser[]> {
+    return this.getJson('/users/directory');
   }
 
   /** GET /users/local (admin-only): accounts left over from password login,
@@ -595,8 +622,15 @@ export class ApiClient {
 
   // ---- groups ------------------------------------------------------------
 
+  /** GET /groups (admin-only): every group with what it grants. */
   listGroups(): Promise<Group[]> {
     return this.getJson('/groups');
+  }
+
+  /** GET /groups/directory (admins and map owners): every group's id and
+   * name, for picking whom to share a map with. */
+  listGroupDirectory(): Promise<DirectoryGroup[]> {
+    return this.getJson('/groups/directory');
   }
 
   createGroup(input: GroupInput): Promise<Group> {

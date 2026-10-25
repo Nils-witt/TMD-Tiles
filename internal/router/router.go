@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tileserve-go/internal/auth"
+	"nilswitt.dev/tileserve-go/internal/auth/jwt"
 	"nilswitt.dev/tileserve-go/internal/auth/oidc"
 	"nilswitt.dev/tileserve-go/internal/events"
 	"nilswitt.dev/tileserve-go/internal/httputil"
@@ -23,17 +24,21 @@ import (
 )
 
 // corsExcludedPaths are only meant to be used same-origin, from the UI itself.
-var corsExcludedPaths = []string{"/login", "/refresh", "/ui"}
+var corsExcludedPaths = []string{"/login", "/logout", "/refresh", "/ui"}
 
 // Deps is what the route table is built from. AccessTokens is nil when not
 // configured.
 type Deps struct {
-	Store        *store.Store
-	JWTSecret    []byte
-	OIDC         *oidc.Authenticator
-	AccessTokens auth.AccessTokenAuthenticator
-	SyncManager  *sync.Manager
-	Hub          *events.Hub
+	Store     *store.Store
+	JWTSecret []byte
+	// SessionLifetimes bound login sessions started by OIDC login.
+	SessionLifetimes store.SessionLifetimes
+	OIDC             *oidc.Authenticator
+	AccessTokens     auth.AccessTokenAuthenticator
+	SyncManager      *sync.Manager
+	// SyncAllowHTTP lets sync remotes be added with a plain http:// base URL.
+	SyncAllowHTTP bool
+	Hub           *events.Hub
 
 	SPA http.Handler
 
@@ -72,13 +77,18 @@ type routes struct {
 	mux *http.ServeMux
 }
 
+// tokenVerifier requires API-key JWTs to name this server as their audience.
+func (r *routes) tokenVerifier() jwt.Verifier {
+	return jwt.Verifier{LoginSecret: r.JWTSecret, Audience: r.ServerUUID.String(), Credentials: r.Store}
+}
+
 func (r *routes) guardAuth(h http.Handler) http.Handler {
-	return auth.Middleware(r.JWTSecret, r.Store, r.AccessTokens, h, true)
+	return auth.Middleware(r.tokenVerifier(), r.AccessTokens, h, true)
 }
 
 // checkAuth leaves the decision on anonymous access to the handler.
 func (r *routes) checkAuth(h http.Handler) http.Handler {
-	return auth.Middleware(r.JWTSecret, r.Store, r.AccessTokens, h, false)
+	return auth.Middleware(r.tokenVerifier(), r.AccessTokens, h, false)
 }
 
 // guardAdmin gates admin-only routes at registration rather than inside each

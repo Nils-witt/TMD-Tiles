@@ -90,8 +90,6 @@ func TestWriteStoreError(t *testing.T) {
 	})
 }
 
-// mcpTokenContext returns a context authenticated by an MCP token of alice
-// with grants.
 func mcpTokenContext(ctx context.Context, grants store.MCPTokenGrants) context.Context {
 	return auth.ContextWithMCPToken(ctx, store.ResolvedMCPToken{ID: uuid.New(), Username: "alice", Grants: grants})
 }
@@ -108,8 +106,8 @@ func TestRequireMapAdminRefusesUnlistedMapForMCPToken(t *testing.T) {
 	}
 }
 
-// The tests below pin down who may do what with a map through the
-// authorization helpers, against an in-memory store holding this cast.
+// The tests below pin down who may do what with a map, against an in-memory
+// store holding this cast.
 const (
 	userAdmin   = "admin"       // global is_admin
 	userEditor  = "editor"      // global can_edit
@@ -133,11 +131,9 @@ var (
 	keyScoped  = uuid.MustParse("00000000-0000-0000-0000-00000000b001") // mapPublic (all versions), mapPrivate (version 1)
 	keyNoMaps  = uuid.MustParse("00000000-0000-0000-0000-00000000b002") // scoped to no map at all
 
-	// errStore fails every lookup; caseStoreError names the cases using it.
 	errStore = &accesstest.Store{Err: errors.New("database down")}
 )
 
-// authzStore returns the store holding the cast above.
 func authzStore() *accesstest.Store {
 	return &accesstest.Store{
 		Maps: map[uuid.UUID]store.MapRecord{
@@ -168,7 +164,6 @@ func authzStore() *accesstest.Store {
 	}
 }
 
-// principal authenticates a request context as someone.
 type principal func(context.Context) context.Context
 
 func login(username string) principal {
@@ -187,12 +182,10 @@ func viaMCP(username string, grants store.MCPTokenGrants) principal {
 	}
 }
 
-// allowed is what checkStatus reports for a check that let the request
-// through.
 const allowed = http.StatusOK
 
-// checkStatus runs check on a request authenticated as who and returns the
-// status it answered with, or allowed if it let the request through.
+// checkStatus returns the status check answered with, or allowed if it let the
+// request through.
 func checkStatus(t *testing.T, who principal, check func(http.ResponseWriter, *http.Request) bool) int {
 	t.Helper()
 
@@ -210,7 +203,6 @@ func checkStatus(t *testing.T, who principal, check func(http.ResponseWriter, *h
 	return rec.Code
 }
 
-// orFixture returns st, or the cast's store if st is nil.
 func orFixture(st *accesstest.Store) *accesstest.Store {
 	if st == nil {
 		return authzStore()
@@ -219,7 +211,6 @@ func orFixture(st *accesstest.Store) *accesstest.Store {
 	return st
 }
 
-// mapAction is a requireMapPermission call for one access.Action.
 type mapAction func(w http.ResponseWriter, r *http.Request, st access.Store, mapID uuid.UUID) bool
 
 var (

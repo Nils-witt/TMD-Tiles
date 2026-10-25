@@ -42,7 +42,6 @@ func TestTileToLonLat(t *testing.T) {
 	}
 }
 
-// writeTileFile creates an empty file at versionDir/z/x/y.png.
 func writeTileFile(t *testing.T, versionDir string, z, x, y int) {
 	t.Helper()
 
@@ -101,10 +100,8 @@ func TestComputeTileBounds(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	// Two tiles at zoom 1 covering the whole world (x=0..1, y=0..1) that must
-	// not affect the computed extent (only MinZoom), plus two tiles at zoom 3
-	// (x=2..3, y=2..3) whose extent is the bounding box: lon -90..0, and lat
-	// from the y=2 tile edge down to the equator.
+	// Zoom 1 tiles only affect MinZoom; the zoom 3 tiles (x=2..3, y=2..3) make
+	// the bounding box: lon -90..0, lat from the y=2 edge to the equator.
 	writeTileFile(t, dir, 1, 0, 0)
 	writeTileFile(t, dir, 1, 1, 1)
 	writeTileFile(t, dir, 3, 2, 2)

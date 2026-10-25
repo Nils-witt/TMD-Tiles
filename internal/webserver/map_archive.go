@@ -17,25 +17,14 @@ import (
 	"nilswitt.dev/tileserve-go/internal/tilearchive"
 )
 
-// mapVersionArchiveHandler serves a zip of an entire map version's
-// extracted tile directory (tiles + index.json) in one response. It backs
-// two routes with different gating: MapVersionArchiveHandler (a
-// server-to-server sync puller, internal/sync, can pull a whole version
-// without one HTTP request per tile file, gated the same way as
-// bounds/geo-objects, via getViewableMap) and MapVersionDownloadHandler (the
-// UI's per-version download button, admin-only, gated via guardAdmin at
-// registration). Unlike ServeMapVersionFileHandler, neither is reachable
-// anonymously.
-//
-// The zip pre-built when the version was stored
-// (tilearchive.MapVersionArchivePath) is served as a file, with Range and
-// Content-Length support. Only if it's missing (a version stored before
-// archives existed, before the startup backfill has reached it) is the zip
-// streamed on the fly instead.
+// mapVersionArchiveHandler serves a version's zip for MapVersionArchiveHandler
+// (sync pullers) and MapVersionDownloadHandler (the UI, admin-only), neither
+// reachable anonymously. It serves the archive built at upload, with Range
+// support, and only streams a zip on the fly for a version whose archive hasn't
+// been backfilled yet.
 func mapVersionArchiveHandler(dataRoot string, id uuid.UUID, version string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// Defense in depth: ensure version is a single numeric segment before
-		// using it in filesystem path construction.
+		// Defense in depth before building a filesystem path.
 		if !tilearchive.NumericSegmentRE.MatchString(version) {
 			http.Error(w, "invalid version", http.StatusBadRequest)
 			return
@@ -59,9 +48,8 @@ func mapVersionArchiveHandler(dataRoot string, id uuid.UUID, version string) htt
 	}
 }
 
-// servePrebuiltArchive serves the zip at archivePath, reporting false
-// (having written nothing) if it doesn't exist or can't be opened, so the
-// caller can fall back to streamVersionArchive.
+// servePrebuiltArchive writes nothing and returns false if the archive can't be
+// opened.
 func servePrebuiltArchive(w http.ResponseWriter, r *http.Request, archivePath string) bool {
 	f, err := os.Open(archivePath) //nolint:gosec // G304: archivePath is built from a parsed map UUID and a numeric version under the server data root
 	if err != nil {
@@ -84,16 +72,12 @@ func servePrebuiltArchive(w http.ResponseWriter, r *http.Request, archivePath st
 	return true
 }
 
-// streamVersionArchive zips versionDir straight into the response.
 func streamVersionArchive(w http.ResponseWriter, versionDir string) {
 	zw := zip.NewWriter(w)
 	defer func() { _ = zw.Close() }()
 
-	// Errors from here on can't be surfaced as an HTTP status: headers
-	// are already flushed once streaming starts. A failure mid-walk
-	// just produces a truncated zip, which the puller's zip.OpenReader
-	// on the fully-downloaded file naturally rejects — the standard
-	// streaming-zip trade-off.
+	// Headers are flushed once streaming starts, so a failure only truncates
+	// the zip, which the puller's zip.OpenReader rejects.
 	_ = filepath.WalkDir(versionDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -121,9 +105,8 @@ func streamVersionArchive(w http.ResponseWriter, versionDir string) {
 	})
 }
 
-// MapVersionArchiveHandler serves GET /maps/{id}/version/{version}/archive:
-// a whole-version zip for a server-to-server sync puller, gated the same
-// way as bounds/geo-objects (getViewableMap).
+// MapVersionArchiveHandler serves GET /maps/{id}/version/{version}/archive for
+// sync pullers.
 func MapVersionArchiveHandler(st *store.Store, dataRoot string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -144,10 +127,8 @@ func MapVersionArchiveHandler(st *store.Store, dataRoot string) http.HandlerFunc
 	}
 }
 
-// MapVersionDownloadHandler serves GET /maps/{id}/version/{version}/download:
-// the UI's per-version "download this version as a zip" button. It serves
-// the same zip as MapVersionArchiveHandler, but is admin-only — gated via
-// guardAdmin at registration rather than getViewableMap.
+// MapVersionDownloadHandler serves GET /maps/{id}/version/{version}/download
+// for the UI, admin-only through guardAdmin.
 func MapVersionDownloadHandler(st *store.Store, dataRoot string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")

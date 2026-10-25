@@ -12,7 +12,7 @@ flowchart LR
     Remote["other tileserve-go"] -->|REST + /ws| MUX
 
     subgraph Binary["tileserve-go"]
-        MUX["http.ServeMux<br/>(cmd/tileserve-go)"] --> AUTH["auth.Middleware<br/>MCPTokenMiddleware"]
+        MUX["http.ServeMux<br/>(internal/router)"] --> AUTH["auth.Middleware<br/>MCPTokenMiddleware"]
         AUTH --> WEB["webserver handlers"]
         AUTH --> MCP["mcpserver"]
         MCP -->|in-process request| WEB
@@ -49,15 +49,16 @@ flowchart LR
    version archives, and `webserver.BackfillMapVersionBounds` computes any missing version bounds.
 5. Starts `sync.Manager`.
 6. Builds the OIDC authenticator, the SPA handler and the access-token authenticator.
-7. Registers the routes in `registerRoutes`, wraps the mux in CORS handling and starts listening.
+7. Builds the route table with `router.New` ([`internal/router`](internal/router)), which also wraps it in CORS
+   handling, and starts listening.
 
 On SIGINT or SIGTERM, the server stops the sync workers and closes the hub, which closes hijacked WebSocket
 connections that `http.Server.Shutdown` would not wait for. Then it shuts down the HTTP server.
 
 ## Routing and auth
 
-All routes are registered on a stdlib `http.ServeMux` with Go 1.22+ method and wildcard patterns. Each route is
-wrapped with one of these guards:
+All routes are registered in [`internal/router`](internal/router) on a stdlib `http.ServeMux` with Go 1.22+ method and
+wildcard patterns. Each route is wrapped with one of these guards:
 
 | Wrapper | Meaning |
 | --- | --- |
@@ -67,7 +68,7 @@ wrapped with one of these guards:
 | `auth.MCPTokenMiddleware` | Used only on `/mcp`. It accepts MCP tokens and nothing else |
 
 `/` goes to the SPA handler without a method in the pattern. That makes it the least specific pattern, so it never
-shadows an API route. [`mux_precedence_test.go`](cmd/tileserve-go/mux_precedence_test.go) locks in the precedence
+shadows an API route. [`mux_precedence_test.go`](internal/router/mux_precedence_test.go) locks in the precedence
 between the literal `/maps/{id}/version/{version}/<sub-resource>` routes and the wildcard tile-file route.
 
 `auth.Middleware` resolves a bearer token to a username (plus an API-key ID if there is one) and puts it in the
@@ -199,7 +200,8 @@ through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`. The page an
 
 | Package | Responsibility |
 | --- | --- |
-| `cmd/tileserve-go` | Config, startup and shutdown, the route table, and the `status` subcommand |
+| `cmd/tileserve-go` | Config, startup and shutdown, and the `status` subcommand |
+| `internal/router` | The route table: every route, its auth guard, and the CORS wrapper |
 | `internal/store` | Postgres persistence, schema migration, read caches |
 | `internal/access` | Permission rules (`Policy`) and the test fake `accesstest` |
 | `internal/auth` | Login and refresh, bearer-token middleware, MCP-token middleware, login rate limit |

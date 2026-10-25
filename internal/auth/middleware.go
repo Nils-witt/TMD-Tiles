@@ -17,16 +17,11 @@ type AccessTokenAuthenticator interface {
 	AuthenticateAccessToken(ctx context.Context, raw string) (username string, handled bool, err error)
 }
 
-// Middleware authenticates a request's bearer token (see
-// jwt.ParseBearerToken, which consults creds for API keys and login
-// sessions) and stores the resolved username/API-key id in
-// context for next, retrievable via UsernameFromContext/APIKeyIDFromContext.
-// If requireToken is true, a missing token is rejected with 401 (this is
-// what used to be called RequireAuth); if false, a missing token passes
-// through anonymously (what used to be OptionalAuth) — either way, a
-// present but invalid/expired token is always rejected. accessTokens, if
-// non-nil, is tried first, letting an OIDC provider's access tokens be used
-// directly as bearer tokens.
+// Middleware authenticates the request's bearer token and stores the resolved
+// username and API-key id in the context for next. A missing token is rejected
+// with 401 if requireToken is set and passes anonymously otherwise; an invalid
+// token is always rejected. accessTokens, if non-nil, is tried first, so an
+// OIDC provider's access tokens work as bearer tokens.
 func Middleware(secret []byte, creds jwt.CredentialStore, accessTokens AccessTokenAuthenticator, next http.Handler, requireToken bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if accessTokens != nil && serveAccessToken(w, r, accessTokens, next) {

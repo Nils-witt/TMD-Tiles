@@ -8,7 +8,6 @@ import (
 	"time"
 )
 
-// fakeClock is a manually advanced time source for LoginLimiter.now.
 type fakeClock struct{ t time.Time }
 
 func (c *fakeClock) now() time.Time { return c.t }
@@ -21,7 +20,6 @@ func newTestLoginLimiter() (*LoginLimiter, *fakeClock) {
 	return l, clock
 }
 
-// takeN calls take n times for key, failing the test if any is refused.
 func takeN(t *testing.T, l *LoginLimiter, key string, n int) {
 	t.Helper()
 
@@ -36,8 +34,7 @@ func TestLoginLimiterTake(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
-		// run spends attempts for "a" and returns the outcome of one more.
+		name           string
 		run            func(t *testing.T, l *LoginLimiter, clock *fakeClock) (bool, time.Duration)
 		wantOK         bool
 		wantRetryAfter time.Duration

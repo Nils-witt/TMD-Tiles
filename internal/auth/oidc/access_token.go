@@ -25,18 +25,13 @@ const accessTokenCacheTTL = time.Minute
 // without bound under a steady stream of distinct tokens.
 const accessTokenCachePruneSize = 1024
 
-// AccessTokenAuthenticator authenticates API requests that present a JWT
-// access token issued by a trusted OIDC provider directly as their bearer
-// token, instead of first exchanging it for a tileserve-go session via the
-// browser login flow. The token must be issued by one of the trusted
-// issuers, signed with one of that issuer's published keys (its JWKS),
-// unexpired, and carry at least one of the accepted audiences. A nil
-// *AccessTokenAuthenticator is valid and never handles any token, meaning
-// direct access-token authentication is disabled.
+// AccessTokenAuthenticator lets API clients present a trusted OIDC provider's
+// JWT access token directly as their bearer token. The token must come from a
+// trusted issuer, be signed with a key from its JWKS, be unexpired and carry an
+// accepted audience. A nil *AccessTokenAuthenticator handles no token.
 type AccessTokenAuthenticator struct {
-	// verifiers maps each trusted issuer to its token verifier. The
-	// verifiers skip go-oidc's single-audience check; audiences is checked
-	// by hand instead (see verify), since any one of them is acceptable.
+	// The verifiers skip go-oidc's single-audience check; audiences are checked
+	// by hand in verify, since any one of them is acceptable.
 	verifiers map[string]*oidc.IDTokenVerifier
 	audiences []string
 	st        *store.Store
@@ -50,14 +45,10 @@ type cachedAccessToken struct {
 	expires  time.Time
 }
 
-// NewAccessTokenAuthenticator returns an authenticator for access tokens
-// issued by login's provider (if login is non-nil) or any of issuers, and
-// carrying any of audiences, resolving them to local accounts via st. Each
-// of issuers is discovered via its /.well-known/openid-configuration
-// document. It returns nil (and nil error) if audiences is empty, meaning
-// direct access-token authentication isn't enabled; audiences without any
-// issuer to trust, or issuers without any audience, is a configuration
-// error.
+// NewAccessTokenAuthenticator trusts login's provider (if login is non-nil) and
+// issuers, each discovered via its /.well-known/openid-configuration. It
+// returns nil if audiences is empty; audiences without issuers, or issuers
+// without audiences, is a configuration error.
 func NewAccessTokenAuthenticator(ctx context.Context, st *store.Store, login *Authenticator, issuers, audiences []string) (*AccessTokenAuthenticator, error) {
 	if len(audiences) == 0 {
 		if len(issuers) > 0 {
@@ -99,27 +90,20 @@ func NewAccessTokenAuthenticator(ctx context.Context, st *store.Store, login *Au
 	}, nil
 }
 
-// accessTokenClaims is the subset of access token claims used to resolve a
-// local account and reject tokens that aren't access tokens.
 type accessTokenClaims struct {
 	PreferredUsername string `json:"preferred_username"`
 	Email             string `json:"email"`
-	// Groups is a pointer so an access token that omits the claim entirely
-	// (common: many providers only put groups into the ID token) leaves the
-	// account's group membership alone, instead of wiping it the way an
-	// empty list would.
+	// Groups is a pointer so a token without the claim (many providers only put
+	// it in the ID token) leaves group membership alone instead of wiping it.
 	Groups *[]string `json:"groups"`
-	// Typ is Keycloak's token type claim ("Bearer" for access tokens, "ID"
-	// for ID tokens).
+	// Typ is Keycloak's token type: "Bearer" or "ID".
 	Typ string `json:"typ"`
 }
 
-// AuthenticateAccessToken reports whether raw is a token from one of this
-// authenticator's trusted issuers (handled) and, if so, the local username
-// it authenticates as. A token from any other issuer — a tileserve-go login
-// or API-key JWT, or anything that isn't a JWT at all — is left unhandled
-// for the caller's other authentication paths. err is non-nil only for a
-// handled token that failed verification or account resolution.
+// AuthenticateAccessToken leaves a token from an untrusted issuer, or one that
+// isn't a JWT at all, unhandled for the other authentication paths. err is
+// non-nil only for a handled token that failed verification or account
+// resolution.
 func (a *AccessTokenAuthenticator) AuthenticateAccessToken(ctx context.Context, raw string) (username string, handled bool, err error) {
 	if a == nil {
 		return "", false, nil
@@ -155,9 +139,6 @@ func (a *AccessTokenAuthenticator) AuthenticateAccessToken(ctx context.Context, 
 	return username, true, nil
 }
 
-// verify checks raw's signature, issuer and expiry via verifier, that it
-// carries one of the accepted audiences, and that it isn't an ID token,
-// returning the verified token and its claims.
 func (a *AccessTokenAuthenticator) verify(ctx context.Context, verifier *oidc.IDTokenVerifier, raw string) (*oidc.IDToken, accessTokenClaims, error) {
 	token, err := verifier.Verify(ctx, raw)
 	if err != nil {
@@ -183,10 +164,8 @@ func (a *AccessTokenAuthenticator) verify(ctx context.Context, verifier *oidc.ID
 	return token, claims, nil
 }
 
-// verifierFor returns the verifier for raw's (not yet verified) iss claim,
-// or nil if raw isn't a JWT or names an issuer that isn't trusted. It only
-// decides which verification path a token takes; Verify checks the issuer
-// again, against the signature.
+// verifierFor picks the verifier by raw's unverified iss claim. It only chooses
+// the verification path; Verify checks the issuer again, against the signature.
 func (a *AccessTokenAuthenticator) verifierFor(raw string) *oidc.IDTokenVerifier {
 	claims := jwt.RegisteredClaims{}
 	if _, _, err := jwt.NewParser().ParseUnverified(raw, &claims); err != nil {

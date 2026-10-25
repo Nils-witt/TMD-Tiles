@@ -26,9 +26,6 @@ const (
 	claimExp     = "exp"
 )
 
-// fakeSessionRevoker records the one RevokeOIDCLoginSessions call a
-// back-channel logout request is expected to make, failing it with err if
-// set.
 type fakeSessionRevoker struct {
 	called       bool
 	subject      string
@@ -50,8 +47,6 @@ func (f *fakeSessionRevoker) RevokeOIDCLoginSessions(_ context.Context, subject,
 	return 1, nil
 }
 
-// testAuthenticator returns an Authenticator for testIssuer/testClientID
-// whose verifier trusts exactly key, standing in for the provider's JWKS.
 func testAuthenticator(key *rsa.PrivateKey) *Authenticator {
 	keySet := &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&key.PublicKey}}
 
@@ -61,9 +56,6 @@ func testAuthenticator(key *rsa.PrivateKey) *Authenticator {
 	}
 }
 
-// validLogoutClaims returns the claims of a valid logout token naming both
-// testSubject and testSID, issued now; tests remove or override claims to
-// make it invalid.
 func validLogoutClaims(now time.Time) jwt.MapClaims {
 	return jwt.MapClaims{
 		"iss":    testIssuer,
@@ -77,7 +69,6 @@ func validLogoutClaims(now time.Time) jwt.MapClaims {
 	}
 }
 
-// signLogoutToken signs claims as an RS256 logout token with key.
 func signLogoutToken(t *testing.T, key *rsa.PrivateKey, claims jwt.MapClaims) string {
 	t.Helper()
 
@@ -103,8 +94,6 @@ func testRSAKey(t *testing.T) *rsa.PrivateKey {
 	return key
 }
 
-// postLogout sends rawToken (omitted if "") to the handler as the
-// form-encoded logout_token, the way a provider does.
 func postLogout(t *testing.T, auth *Authenticator, revoker SessionRevoker, rawToken string) *httptest.ResponseRecorder {
 	t.Helper()
 
@@ -238,8 +227,6 @@ func TestBackchannelLogoutHandlerRejectsGet(t *testing.T) {
 	}
 }
 
-// assertLogoutError checks that w carries the spec's JSON error body with
-// the given error code.
 func assertLogoutError(t *testing.T, w *httptest.ResponseRecorder, wantCode string) {
 	t.Helper()
 

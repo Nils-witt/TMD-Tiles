@@ -11,19 +11,14 @@ import (
 )
 
 var (
-	// ErrGroupNotFound is returned when a group lookup finds no matching row.
+	// ErrGroupNotFound reports a missing group.
 	ErrGroupNotFound = errors.New("group not found")
-	// ErrGroupExists is returned when creating a group whose name is already taken.
+	// ErrGroupExists reports a group name that is already taken.
 	ErrGroupExists = errors.New("group already exists")
 )
 
-// GroupRecord is the persisted form of a group. Its permission fields carry
-// the same meaning as the matching fields on UserRecord/Permissions: every
-// member inherits them, OR'd with their own personal flags (see
-// Store.GetPermissions) and, for per-map grants, alongside their own
-// map_permissions row (see Store.GetMapPermission). Membership itself is
-// never stored or set here — it's derived from OIDCGroupClaim on every
-// login (see group_membership.go).
+// GroupRecord is a group whose permissions are OR'd into every member's own.
+// Membership is derived from OIDCGroupClaim on every login (see group_membership.go).
 type GroupRecord struct {
 	ID                  uuid.UUID `json:"id" gorm:"column:id;type:uuid;primaryKey"`
 	Name                string    `json:"name" gorm:"column:name;not null;uniqueIndex"`
@@ -45,13 +40,12 @@ type GroupRecord struct {
 // TableName implements the gorm.Tabler interface.
 func (GroupRecord) TableName() string { return "groups" }
 
-// GroupFilter holds optional filters for ListGroups. A zero value matches
-// every group.
+// GroupFilter filters ListGroups; its zero value matches every group.
 type GroupFilter struct {
 	Search string // substring match against name, case-insensitive
 }
 
-// Scope applies f's set filters to db as additional WHERE conditions.
+// Scope applies f's set filters as WHERE conditions.
 func (f GroupFilter) Scope() func(*gorm.DB) *gorm.DB {
 	return func(db *gorm.DB) *gorm.DB {
 		if f.Search != "" {
@@ -62,8 +56,7 @@ func (f GroupFilter) Scope() func(*gorm.DB) *gorm.DB {
 	}
 }
 
-// ListGroups returns every group matching filter, oldest first. filter's
-// zero value matches everyone.
+// ListGroups returns the groups matching filter, oldest first.
 func (s *Store) ListGroups(ctx context.Context, filter GroupFilter) ([]GroupRecord, error) {
 	groups := []GroupRecord{}
 
@@ -75,8 +68,7 @@ func (s *Store) ListGroups(ctx context.Context, filter GroupFilter) ([]GroupReco
 	return groups, nil
 }
 
-// GetGroup returns the group with the given id. It returns ErrGroupNotFound
-// if no such group exists.
+// GetGroup returns ErrGroupNotFound if id doesn't exist.
 func (s *Store) GetGroup(ctx context.Context, id uuid.UUID) (GroupRecord, error) {
 	var g GroupRecord
 
@@ -92,8 +84,7 @@ func (s *Store) GetGroup(ctx context.Context, id uuid.UUID) (GroupRecord, error)
 	return g, nil
 }
 
-// CreateGroup creates a new group. It returns ErrGroupExists if name is
-// already taken.
+// CreateGroup returns ErrGroupExists if name is taken.
 func (s *Store) CreateGroup(ctx context.Context, name string, perms Permissions, oidcGroupClaim, actor string) (GroupRecord, error) {
 	g := GroupRecord{
 		ID:                  uuid.Must(uuid.NewV7()),
@@ -122,12 +113,8 @@ func (s *Store) CreateGroup(ctx context.Context, name string, perms Permissions,
 	return g, nil
 }
 
-// UpdateGroup replaces id's name, permission bundle, and OIDC linking
-// field. It returns ErrGroupNotFound if id doesn't exist, or ErrGroupExists
-// if name collides with a different group. Every cached permission and
-// per-map-permission entry is cleared: a group's members aren't cheaply
-// enumerable in reverse, so a targeted invalidation isn't possible here (see
-// ttlCache.clear).
+// UpdateGroup returns ErrGroupNotFound or ErrGroupExists. It clears every
+// cached permission, since a group's members can't be cheaply enumerated.
 func (s *Store) UpdateGroup(ctx context.Context, id uuid.UUID, name string, perms Permissions, oidcGroupClaim, actor string) (GroupRecord, error) {
 	res := s.db.WithContext(ctx).Model(&GroupRecord{}).Where("id = ?", id).Updates(map[string]any{
 		colName:                  name,
@@ -166,9 +153,7 @@ func (s *Store) UpdateGroup(ctx context.Context, id uuid.UUID, name string, perm
 	return g, nil
 }
 
-// DeleteGroup deletes the group with the given id. It returns
-// ErrGroupNotFound if it doesn't exist. group_members/group_map_permissions
-// rows for it are removed via ON DELETE CASCADE.
+// DeleteGroup returns ErrGroupNotFound if id doesn't exist.
 func (s *Store) DeleteGroup(ctx context.Context, id uuid.UUID) error {
 	res := s.db.WithContext(ctx).Where("id = ?", id).Delete(&GroupRecord{})
 	if res.Error != nil {

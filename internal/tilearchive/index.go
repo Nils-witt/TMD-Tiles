@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -15,14 +15,12 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// tileIndexBackfillConcurrency bounds how many overlay directories
-// EnsureTileIndexes walks at once, so a data root with many maps doesn't
-// open unbounded numbers of file descriptors concurrently.
+// tileIndexBackfillConcurrency bounds open file descriptors for a data root
+// with many maps.
 const tileIndexBackfillConcurrency = 8
 
-// tileIndex lists every tile extracted into a map version, written as
-// index.json alongside the tiles so a client can enumerate what's available
-// without probing z/x/y coordinates blindly.
+// tileIndex lets a client enumerate a version's tiles without probing
+// coordinates blindly.
 type tileIndex struct {
 	Tiles []tileCoord `json:"tiles"`
 }
@@ -33,8 +31,7 @@ type tileCoord struct {
 	Y int `json:"y"`
 }
 
-// WriteTileIndex scans destDir's extracted z/x/y.png tile pyramid and writes
-// an index.json listing every tile found (sorted by z, then x, then y).
+// WriteTileIndex writes destDir's index.json, sorted by z, x, y.
 func WriteTileIndex(destDir string) error {
 	tiles, err := scanTileCoords(destDir)
 	if err != nil {
@@ -65,8 +62,6 @@ func WriteTileIndex(destDir string) error {
 	return nil
 }
 
-// scanTileCoords walks destDir's extracted z/x/y.png tile pyramid and
-// returns every tile coordinate found, in arbitrary order.
 func scanTileCoords(destDir string) ([]tileCoord, error) {
 	zEntries, err := os.ReadDir(destDir)
 	if err != nil {
@@ -96,8 +91,6 @@ func scanTileCoords(destDir string) ([]tileCoord, error) {
 	return tiles, nil
 }
 
-// scanZoomTiles walks a single zoom level directory (destDir/zName) for its
-// x/y.png tiles.
 func scanZoomTiles(destDir, zName string, z int) ([]tileCoord, error) {
 	xEntries, err := os.ReadDir(filepath.Join(destDir, zName))
 	if err != nil {
@@ -134,16 +127,10 @@ func scanZoomTiles(destDir, zName string, z int) ([]tileCoord, error) {
 	return tiles, nil
 }
 
-// EnsureTileIndexes walks dataRoot for every map ("overlay") directory and
-// each of its numeric version subdirectories, generating a missing
-// index.json and then a missing <version>.zip archive (see
-// WriteVersionArchive) for any version that doesn't already have them. It's
-// meant to be run once at startup so versions stored before index.json or
-// the archive existed (or a version where a prior write failed) get
-// backfilled without requiring a re-upload. Overlays are processed concurrently (bounded by
-// tileIndexBackfillConcurrency), since each overlay's backfill is
-// independent I/O. ArchivesDir and every existing archive are also given
-// perms, so a changed setting reaches what was stored before it.
+// EnsureTileIndexes backfills a missing index.json and archive for every
+// version under dataRoot, so versions stored before they existed, or whose
+// write failed, need no re-upload. It runs once at startup, maps concurrently,
+// and also applies perms to ArchivesDir and existing archives.
 func EnsureTileIndexes(dataRoot string, perms ArchivePerms) error {
 	overlays, err := os.ReadDir(dataRoot)
 	if errors.Is(err, os.ErrNotExist) {
@@ -176,9 +163,6 @@ func EnsureTileIndexes(dataRoot string, perms ArchivePerms) error {
 	return g.Wait()
 }
 
-// ensureOverlayTileIndexes backfills index.json and the version archive for
-// every numeric version subdirectory of a single overlay ("map") directory.
-// Existing archives are given archiveMode. See EnsureTileIndexes.
 func ensureOverlayTileIndexes(dataRoot, overlayName string, archiveMode fs.FileMode) error {
 	overlayDir := filepath.Join(dataRoot, overlayName)
 
@@ -188,11 +172,7 @@ func ensureOverlayTileIndexes(dataRoot, overlayName string, archiveMode fs.FileM
 	}
 
 	for _, version := range versions {
-		// Non-numeric entries are skipped rather than treated as an
-		// error: in-progress uploads stage extraction in a
-		// ".upload-*" directory right next to finished versions (see
-		// ExtractArchive), and that directory is renamed away or
-		// removed once the upload finishes or fails.
+		// Skip in-progress uploads' ".upload-*" staging directories.
 		if !version.IsDir() || !NumericSegmentRE.MatchString(version.Name()) {
 			continue
 		}
@@ -212,7 +192,6 @@ func ensureOverlayTileIndexes(dataRoot, overlayName string, archiveMode fs.FileM
 	return nil
 }
 
-// ensureTileIndex writes versionDir's index.json if it doesn't exist yet.
 func ensureTileIndex(versionDir string) error {
 	_, err := os.Stat(filepath.Join(versionDir, "index.json"))
 	if err == nil {
@@ -223,7 +202,7 @@ func ensureTileIndex(versionDir string) error {
 		return fmt.Errorf("stat index.json: %w", err)
 	}
 
-	log.Printf("backfilling missing tile index for %s", versionDir)
+	slog.Info("backfilling missing tile index", "path", versionDir)
 
 	return WriteTileIndex(versionDir)
 }

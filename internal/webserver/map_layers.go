@@ -15,13 +15,10 @@ import (
 	"nilswitt.dev/tileserve-go/internal/store"
 )
 
-// maxLayerSize caps the body of a layer upload.
 const maxLayerSize = 32 << 20 // 32 MiB
 
-// maxLayerColorBodySize caps the body of a layer color change.
 const maxLayerColorBodySize = 1 << 10 // 1 KiB
 
-// geoJSONTypes are the values a GeoJSON document's top-level "type" may have.
 var geoJSONTypes = map[string]bool{
 	"FeatureCollection":  true,
 	"Feature":            true,
@@ -34,9 +31,8 @@ var geoJSONTypes = map[string]bool{
 	"GeometryCollection": true,
 }
 
-// validateGeoJSON checks that data is a JSON object whose top-level "type" is
-// a GeoJSON type. It is deliberately shallow: the map renderer tolerates
-// whatever else a document contains.
+// validateGeoJSON is deliberately shallow: only the top-level "type" is
+// checked, since the renderer tolerates the rest.
 func validateGeoJSON(data []byte) error {
 	var probe struct {
 		Type string `json:"type"`
@@ -53,16 +49,13 @@ func validateGeoJSON(data []byte) error {
 	return nil
 }
 
-// layerPath is the map, version and layer name a layer request addresses.
 type layerPath struct {
 	mapID   uuid.UUID
 	version string
 	name    string
 }
 
-// resolveLayerPath parses the {id}, {version} and {name} path values of a
-// layer request, writing the error response and returning ok=false if any of
-// them is invalid. It does not check any permission.
+// resolveLayerPath checks no permission.
 func resolveLayerPath(w http.ResponseWriter, r *http.Request, st *store.Store) (p layerPath, ok bool) {
 	mapID, ok := httputil.PathUUID(w, r, "id", "map id")
 	if !ok {
@@ -83,10 +76,8 @@ func resolveLayerPath(w http.ResponseWriter, r *http.Request, st *store.Store) (
 	return layerPath{mapID: mapID, version: version, name: name}, true
 }
 
-// requireLayerWrite checks that the acting user may change layers of the
-// addressed map (the same permission as uploading a version) and that the
-// map isn't mirrored from a sync remote, whose layers the next sync would
-// overwrite. It writes the error response and returns ok=false otherwise.
+// requireLayerWrite requires the permission to upload a version, and a map that
+// isn't synced, since the next sync would overwrite its layers.
 func requireLayerWrite(w http.ResponseWriter, r *http.Request, st *store.Store) (p layerPath, ok bool) {
 	mapID, ok := httputil.PathUUID(w, r, "id", "map id")
 	if !ok {
@@ -104,9 +95,8 @@ func requireLayerWrite(w http.ResponseWriter, r *http.Request, st *store.Store) 
 	return resolveLayerPath(w, r, st)
 }
 
-// MapLayersListHandler serves GET /maps/{id}/version/{version}/layers: lists
-// the GeoJSON layers of a map version, without their data (requires view
-// access to the map).
+// MapLayersListHandler serves GET /maps/{id}/version/{version}/layers, without
+// the layers' data.
 //
 //nolint:dupl // structurally the same as resolveGeoObjectGroupPath/requireGeoObjectGroupWrite/GeoObjectGroupsListHandler; each per-version sub-resource follows this same idiom, and a shared generic helper isn't worth the indirection here
 func MapLayersListHandler(st *store.Store) http.HandlerFunc {
@@ -135,8 +125,7 @@ func MapLayersListHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// MapLayerGetHandler serves GET /maps/{id}/version/{version}/layers/{name}:
-// returns the layer's GeoJSON document (requires view access to the map).
+// MapLayerGetHandler serves GET /maps/{id}/version/{version}/layers/{name}.
 func MapLayerGetHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		mapID, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -159,7 +148,8 @@ func MapLayerGetHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		// Unlike tiles, a layer can be replaced, so it must not be cached as immutable.
+		// Unlike tiles, a layer can be replaced, so it isn't cached as
+		// immutable.
 		w.Header().Set("Content-Type", "application/geo+json")
 		w.Header().Set("Cache-Control", "private, no-cache")
 		w.WriteHeader(http.StatusOK)
@@ -168,12 +158,10 @@ func MapLayerGetHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// MapLayerPutHandler serves PUT /maps/{id}/version/{version}/layers/{name}:
-// creates the layer, or replaces its GeoJSON document if it exists. The
-// request body is the GeoJSON document itself. The optional "color" query
-// parameter ("#rrggbb") sets the layer's color; without it a replaced layer
-// keeps its color. Requires the same permission as uploading a version;
-// layers of synced maps are refused with 409.
+// MapLayerPutHandler serves PUT /maps/{id}/version/{version}/layers/{name} with
+// the GeoJSON document as body, creating or replacing the layer. The optional
+// "color" query parameter sets its color; without it a replaced layer keeps its
+// color.
 func MapLayerPutHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := requireLayerWrite(w, r, st)
@@ -210,11 +198,9 @@ func MapLayerPutHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// MapLayerColorPutHandler serves PUT /maps/{id}/version/{version}/layers/{name}/color:
-// sets the color an existing layer is drawn in, without touching its
-// document. The request body is {"color": "#rrggbb"}, or {"color": null} to
-// remove the color. Requires the same permission as uploading a version;
-// layers of synced maps are refused with 409.
+// MapLayerColorPutHandler serves PUT
+// /maps/{id}/version/{version}/layers/{name}/color with {"color": "#rrggbb"} or
+// {"color": null}, leaving the document alone.
 //
 //nolint:dupl // structurally the same as GeoObjectGroupColorPutHandler; each per-version sub-resource's color endpoint follows this same idiom, and a shared generic helper isn't worth the indirection here
 func MapLayerColorPutHandler(st *store.Store) http.HandlerFunc {
@@ -241,16 +227,12 @@ func MapLayerColorPutHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// readLayerColorBody reads the body of a layer color change: the color to
-// store, or nil to remove it. It writes the error response (400 for a body
-// without "color" or with something that isn't a "#rrggbb" color) and
-// returns ok=false otherwise.
 func readLayerColorBody(w http.ResponseWriter, r *http.Request) (color *string, ok bool) {
 	return readColorBody(w, r, maxLayerColorBodySize, store.NormalizeLayerColor)
 }
 
-// readLayerBody reads and validates a layer upload's body, writing the error
-// response (413 too large, 400 not GeoJSON) and returning ok=false otherwise.
+// readLayerBody answers 413 for a too large body and 400 for one that isn't
+// GeoJSON.
 func readLayerBody(w http.ResponseWriter, r *http.Request) (data []byte, ok bool) {
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxLayerSize))
 	if err != nil {
@@ -272,9 +254,8 @@ func readLayerBody(w http.ResponseWriter, r *http.Request) (data []byte, ok bool
 	return data, true
 }
 
-// MapLayerDeleteHandler serves DELETE /maps/{id}/version/{version}/layers/{name}.
-// Requires the same permission as uploading a version; layers of synced maps
-// are refused with 409.
+// MapLayerDeleteHandler serves DELETE
+// /maps/{id}/version/{version}/layers/{name}.
 func MapLayerDeleteHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := requireLayerWrite(w, r, st)

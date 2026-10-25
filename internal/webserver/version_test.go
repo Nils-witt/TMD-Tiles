@@ -11,11 +11,8 @@ import (
 	"nilswitt.dev/tileserve-go/internal/version"
 )
 
-// testCommit is the fake build commit used throughout this file's assertions.
 const testCommit = "abc1234"
 
-// testServerUUID is the fake server identifier passed to VersionHandler
-// throughout this file's assertions.
 var testServerUUID = uuid.New()
 
 //nolint:paralleltest // subtests mutate the shared package-level version.Version/version.Commit and must run sequentially
@@ -65,9 +62,8 @@ func TestVersionHandler(t *testing.T) {
 	})
 }
 
-// TestVersionHandlerFields covers the response fields that don't depend on
-// the mutable package-level version.Version/version.Commit, split out of
-// TestVersionHandler to keep that function's cyclomatic complexity down.
+// TestVersionHandlerFields covers the fields that don't depend on the mutable
+// version package variables.
 func TestVersionHandlerFields(t *testing.T) {
 	t.Parallel()
 

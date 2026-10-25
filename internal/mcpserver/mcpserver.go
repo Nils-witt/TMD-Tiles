@@ -1,17 +1,11 @@
-// Package mcpserver exposes a Model Context Protocol (MCP) server, letting AI
-// agents work with the maps, versions, aliases, GeoJSON layers and geo
-// objects the calling MCP token may reach.
+// Package mcpserver exposes a Model Context Protocol server for AI agents to
+// work with maps, versions, aliases, layers and geo objects.
 //
-// Every tool is a thin adapter over an existing REST handler: the tool call
-// becomes an in-process request against that handler, carrying the MCP
-// request's already-authenticated context. Authorization (map visibility,
-// version visibility, per-map and group grants, the token's map list)
-// therefore lives in exactly one place, the webserver package, and can't
-// drift between the REST API and MCP. What this package adds is the other
-// half of an MCP token's grants (see store.MCPTokenGrants): before a tool
-// runs, the token must hold the read, write or delete access to the tool's
-// area, or the right to create maps, that the tool needs (see requirement).
-// A token holds none of these unless its owner granted it explicitly.
+// Every tool is a thin adapter that runs an in-process request against an
+// existing REST handler with the MCP request's authenticated context, so
+// authorization lives only in package webserver and can't drift between REST
+// and MCP. This package only adds the check that the MCP token holds the read,
+// write, delete or create grant the tool needs (see requirement).
 package mcpserver
 
 import (
@@ -20,7 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -31,17 +25,12 @@ import (
 )
 
 const (
-	// maxRequestBodyBytes caps an MCP request body. Most tool arguments are
-	// a few ids and fields; the largest are GeoJSON layers (put_layer), which
-	// are therefore limited to roughly this size over MCP, against
-	// maxLayerSize over REST.
+	// maxRequestBodyBytes caps an MCP request body, which also limits
+	// put_layer's GeoJSON to roughly this size, against maxLayerSize over REST.
 	maxRequestBodyBytes = 1 << 20
 
-	// maxResultBytes caps the REST response a tool returns to the agent. A
-	// result this large already fills a model's context; a bigger one (most
-	// likely a large GeoJSON layer or an unfiltered geo object list) is
-	// refused with a hint to narrow the query instead of being truncated
-	// into invalid JSON.
+	// maxResultBytes caps a tool's result. A larger one is refused with a hint
+	// to narrow the query instead of being truncated into invalid JSON.
 	maxResultBytes = 2 << 20
 
 	instructions = "tileserve-go hosts maps made of versioned tile pyramids, " +
@@ -60,10 +49,9 @@ const (
 // that can't stand as one URL path segment.
 var errEmptySegment = errors.New(`ids, versions and names must not be empty, "." or ".."`)
 
-// Handlers are the REST handlers the tools delegate to, without any auth
-// middleware: NewHandler's caller authenticates the MCP request itself
-// (see auth.MCPTokenMiddleware). Each one is served at the same pattern as
-// its public route. A nil field panics in NewHandler.
+// Handlers are the REST handlers the tools delegate to, without auth
+// middleware, served at the same patterns as their public routes. A nil field
+// panics in NewHandler.
 type Handlers struct {
 	ListMaps    http.Handler // GET /maps
 	CreateMap   http.Handler // POST /maps
@@ -104,20 +92,16 @@ type Handlers struct {
 	DeleteGeoObjectGroup   http.Handler // DELETE /maps/{id}/version/{version}/geo-object-groups/{name}
 }
 
-// NewHandler returns the Streamable HTTP endpoint of the MCP server. It must
-// be wrapped in auth.MCPTokenMiddleware: tools act as the MCP token in the
-// request context, within its grants, and refuse to run without one.
+// NewHandler returns the MCP server's Streamable HTTP endpoint, which must be
+// wrapped in auth.MCPTokenMiddleware.
 //
-// The server is stateless: each POST is handled on its own, with no
-// Mcp-Session-Id. That is what lets tools see the request's context (and so
-// its token) at all, and it also means a session can't outlive the token
-// that opened it or be picked up by another user.
+// The server is stateless (no Mcp-Session-Id): that is what lets tools see the
+// request's token, and a session can't outlive its token or be picked up by
+// another user.
 //
-// Localhost DNS-rebinding protection is off. It would reject every request
-// forwarded by a reverse proxy on the same host (loopback local address,
-// public Host header), and it guards against a threat that doesn't apply: a
-// rebinding page has no way to attach the bearer token this endpoint
-// requires.
+// Localhost DNS-rebinding protection is off: it would reject every request from
+// a reverse proxy on the same host, and a rebinding page can't attach the
+// bearer token this endpoint requires anyway.
 func NewHandler(h Handlers) http.Handler {
 	api := &apiClient{mux: newAPIMux(h)}
 
@@ -137,8 +121,7 @@ func NewHandler(h Handlers) http.Handler {
 	})
 }
 
-// serverVersion is the version reported to MCP clients: the release tag, or
-// the commit for an untagged build.
+// serverVersion is the release tag, or the commit for an untagged build.
 func serverVersion() string {
 	if version.Version != "" {
 		return version.Version
@@ -147,9 +130,8 @@ func serverVersion() string {
 	return "dev-" + version.Commit
 }
 
-// newAPIMux routes the tools' internal requests to h, using the same
-// patterns as the public routes so the handlers' r.PathValue calls work
-// unchanged.
+// newAPIMux uses the public routes' patterns so the handlers' r.PathValue calls
+// work unchanged.
 func newAPIMux(h Handlers) *http.ServeMux {
 	const (
 		mapPath     = "/maps/{id}"
@@ -199,10 +181,9 @@ func newAPIMux(h Handlers) *http.ServeMux {
 	return mux
 }
 
-// apiPath joins segments into an absolute URL path, escaping each one so a
-// tool argument containing "/" or "?" stays inside its own segment instead
-// of reaching a different route. "." and ".." are refused outright, since
-// ServeMux would redirect the cleaned path rather than serve it.
+// apiPath escapes each segment so a "/" or "?" in a tool argument can't reach
+// another route. "." and ".." are refused, since ServeMux would redirect the
+// cleaned path.
 func apiPath(segments ...string) (string, error) {
 	var b strings.Builder
 
@@ -218,26 +199,20 @@ func apiPath(segments ...string) (string, error) {
 	return b.String(), nil
 }
 
-// apiRequest is the REST request a tool call turns into.
 type apiRequest struct {
-	method string
-	path   string
-	query  url.Values
-	// body is sent as the request body, with contentType, if not nil.
+	method      string
+	path        string
+	query       url.Values
 	body        []byte
 	contentType string
 }
 
-// apiClient runs tool calls against the REST handlers in-process.
 type apiClient struct {
 	mux http.Handler
 }
 
-// do serves req as the user authenticated in ctx and turns the response
-// into a tool result: the body as text on success (or the status alone, for
-// one without a body), or an error result carrying the handler's
-// (client-safe) error message and status otherwise, so the agent can see
-// why and correct its arguments.
+// do returns an error result carrying the handler's status and message, so the
+// agent can correct its arguments.
 func (c *apiClient) do(ctx context.Context, req apiRequest) (*mcp.CallToolResult, error) {
 	// Fail closed: without a user the handlers would treat the call as
 	// anonymous, which isn't what any MCP caller is entitled to.
@@ -284,13 +259,12 @@ func (c *apiClient) do(ctx context.Context, req apiRequest) (*mcp.CallToolResult
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil
 }
 
-// serve runs req through the mux. Unlike a request served by net/http, a
-// tool call doesn't run under the server's per-connection panic recovery, so
-// a panicking handler is recovered here instead of taking the process down.
+// serve recovers panics itself, since a tool call doesn't run under net/http's
+// per-connection recovery.
 func (c *apiClient) serve(req *http.Request) (resp *responseBuffer, err error) {
 	defer func() {
 		if p := recover(); p != nil {
-			log.Printf("mcp: panic serving %s %s: %v", req.Method, req.URL.Path, p)
+			slog.Error("mcp tool request panicked", "method", req.Method, "path", req.URL.Path, "panic", p)
 
 			resp, err = nil, errors.New("internal error")
 		}
@@ -306,8 +280,6 @@ func (c *apiClient) serve(req *http.Request) (resp *responseBuffer, err error) {
 	return resp, nil
 }
 
-// responseBuffer is a minimal http.ResponseWriter that keeps a response in
-// memory, up to limit body bytes.
 type responseBuffer struct {
 	header   http.Header
 	status   int
@@ -316,8 +288,6 @@ type responseBuffer struct {
 	overflow bool
 }
 
-// errResponseTooLarge is what a handler's Write sees once the body exceeds
-// responseBuffer.limit.
 var errResponseTooLarge = errors.New("response too large")
 
 func (b *responseBuffer) Header() http.Header { return b.header }

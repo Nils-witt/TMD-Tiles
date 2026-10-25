@@ -1,8 +1,9 @@
-// Package auditlog records best-effort audit log entries for mutating requests.
+// Package auditlog records audit log entries and change events for successful
+// mutations.
 package auditlog
 
 import (
-	"log"
+	"log/slog"
 	"net/http"
 
 	"nilswitt.dev/tileserve-go/internal/auth"
@@ -11,25 +12,14 @@ import (
 	"nilswitt.dev/tileserve-go/internal/store"
 )
 
-// Record best-effort records c, a mutation that has just succeeded, as one
-// audit log entry attributed to the acting user of r. Persisting the entry
-// is secondary to the request it's describing: a failure here is logged
-// (mirroring package sync's LogStore precedent, where observability is
-// additive, not load-bearing) rather than turned into an error response for
-// an action that has already taken effect.
-//
-// Because every successful mutation passes through here, it is also where
-// the change is published to WebSocket subscribers (see package events) —
-// whether or not the audit entry itself could be persisted.
+// Record logs c as an audit entry for r's user and publishes it to WebSocket
+// subscribers. A failure to persist is logged, never turned into an error for
+// an action that already took effect, and the event is published regardless.
 func Record(r *http.Request, st *store.Store, c Change) {
 	actor := auth.UsernameFromContext(r.Context())
 
 	if err := st.RecordAuditLog(r.Context(), actor, c.action, c.entity, c.entityID, c.detail); err != nil {
-		// actor/entityID may carry attacker-influenced content (a username,
-		// or a composite id built from one); %q (rather than %s) escapes any
-		// embedded newline so it can't forge what looks like a second,
-		// unrelated log line.
-		log.Printf("record audit log (actor=%q action=%s entityType=%s entityId=%q): %v", actor, c.action, c.entity, c.entityID, err)
+		slog.Error("failed to record audit log", "actor", actor, "action", c.action, "entity_type", c.entity, "entity_id", c.entityID, "error", err)
 	} else {
 		st.PublishEvent(events.Event{Type: events.TypeChange, Entity: events.EntityAuditLog, Action: events.ActionCreate})
 	}
@@ -37,8 +27,7 @@ func Record(r *http.Request, st *store.Store, c Change) {
 	st.PublishEvent(c.event())
 }
 
-// AuditLogsCollectionHandler serves GET /audit-logs: an admin-only listing
-// of audit log entries, optionally filtered via auditLogFilterFromQuery.
+// AuditLogsCollectionHandler serves GET /audit-logs (admin-only).
 func AuditLogsCollectionHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		filter, ok := auditLogFilterFromQuery(w, r)
@@ -56,10 +45,7 @@ func AuditLogsCollectionHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// auditLogFilterFromQuery builds a store.AuditLogFilter from r's query
-// parameters, writing a 400 response and returning ok=false if a since/until
-// timestamp isn't valid RFC 3339, or limit/offset isn't a valid non-negative
-// integer.
+// auditLogFilterFromQuery answers 400 for an invalid timestamp or limit/offset.
 func auditLogFilterFromQuery(w http.ResponseWriter, r *http.Request) (filter store.AuditLogFilter, ok bool) {
 	since, ok := httputil.QueryTimeParam(w, r, "since")
 	if !ok {

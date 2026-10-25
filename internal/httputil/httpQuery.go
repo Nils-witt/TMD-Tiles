@@ -1,4 +1,4 @@
-// Package httputil provides shared, dependency-free HTTP request-handling helpers.
+// Package httputil provides shared HTTP request and response helpers.
 package httputil
 
 import (
@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-// RequireMethod rejects a request whose method isn't method with a 405. It
-// returns true when the caller may continue.
+// RequireMethod answers 405 unless r uses method, returning whether to
+// continue.
 func RequireMethod(w http.ResponseWriter, r *http.Request, method string) bool {
 	if r.Method != method {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -19,8 +19,7 @@ func RequireMethod(w http.ResponseWriter, r *http.Request, method string) bool {
 	return true
 }
 
-// QueryBoolParam parses the optional query parameter name as a bool. A
-// missing parameter returns (nil, true).
+// QueryBoolParam returns (nil, true) for a missing parameter.
 func QueryBoolParam(w http.ResponseWriter, r *http.Request, name string) (value *bool, ok bool) {
 	raw := r.URL.Query().Get(name)
 	if raw == "" {
@@ -36,8 +35,7 @@ func QueryBoolParam(w http.ResponseWriter, r *http.Request, name string) (value 
 	return &b, true
 }
 
-// QueryFloatParam parses the optional query parameter name as a float64. A
-// missing parameter returns (nil, true).
+// QueryFloatParam returns (nil, true) for a missing parameter.
 func QueryFloatParam(w http.ResponseWriter, r *http.Request, name string) (value *float64, ok bool) {
 	raw := r.URL.Query().Get(name)
 	if raw == "" {
@@ -53,8 +51,8 @@ func QueryFloatParam(w http.ResponseWriter, r *http.Request, name string) (value
 	return &f, true
 }
 
-// QueryTimeParam parses the optional query parameter name as an RFC 3339
-// timestamp. A missing parameter returns (nil, true).
+// QueryTimeParam parses an RFC 3339 timestamp, returning (nil, true) for a
+// missing parameter.
 func QueryTimeParam(w http.ResponseWriter, r *http.Request, name string) (value *time.Time, ok bool) {
 	raw := r.URL.Query().Get(name)
 	if raw == "" {
@@ -70,8 +68,8 @@ func QueryTimeParam(w http.ResponseWriter, r *http.Request, name string) (value 
 	return &t, true
 }
 
-// QueryIntParam parses the optional query parameter name as a non-negative
-// int. A missing parameter returns (0, true).
+// QueryIntParam parses a non-negative int, returning (0, true) for a missing
+// parameter.
 func QueryIntParam(w http.ResponseWriter, r *http.Request, name string) (value int, ok bool) {
 	raw := r.URL.Query().Get(name)
 	if raw == "" {

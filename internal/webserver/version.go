@@ -10,20 +10,15 @@ import (
 )
 
 type versionResponse struct {
-	Commit  string `json:"commit"`
-	Version string `json:"version,omitempty"`
-	// InstanceName is the operator-configured name of this instance, if any.
+	Commit       string `json:"commit"`
+	Version      string `json:"version,omitempty"`
 	InstanceName string `json:"instanceName,omitempty"`
-	// ServerUUID is this instance's own persistent identifier (see
-	// internal/serverid), stable across restarts.
+	// ServerUUID is stable across restarts (see internal/serverid).
 	ServerUUID uuid.UUID `json:"serverUuid"`
 }
 
-// VersionHandler returns build metadata (git commit, and tag/version if the
-// build was made from a tagged release) as JSON. Public, unauthenticated —
-// the UI fetches it without a token. instanceName is the optional
-// operator-configured name of this instance; serverUUID is this instance's
-// persistent identifier from internal/serverid.
+// VersionHandler serves the build metadata and instance identity,
+// unauthenticated, since the UI fetches it without a token.
 func VersionHandler(instanceName string, serverUUID uuid.UUID) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {

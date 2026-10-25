@@ -58,10 +58,8 @@ func TestMapVersionBoundsScanRejectsUnsupportedType(t *testing.T) {
 	}
 }
 
-// mustCreateVersionsWithAndWithoutBounds creates a map with one uploaded
-// version carrying uploaded bounds (IncrementMapVersion) and one synced
-// version "100" without any (RecordSyncedMapVersion), returning the map id
-// and the uploaded version.
+// mustCreateVersionsWithAndWithoutBounds returns the map and its uploaded
+// version; its synced version "100" has no bounds.
 func mustCreateVersionsWithAndWithoutBounds(t *testing.T, s *Store, uploaded *MapVersionBounds) (uuid.UUID, string) {
 	t.Helper()
 

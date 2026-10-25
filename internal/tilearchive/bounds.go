@@ -11,15 +11,13 @@ import (
 	"strings"
 )
 
-// ErrNoTiles is returned by ComputeBounds when a version directory is
-// missing or holds no z/x/y.png tiles.
+// ErrNoTiles reports a missing version directory or one without z/x/y.png
+// tiles.
 var ErrNoTiles = errors.New("no tiles found")
 
-// Bounds describes the real-world extent of a version's tile pyramid. MinZoom
-// is the lowest zoom level that actually has tiles, MaxZoom the highest (and
-// the one the bounding box is derived from). Its field set deliberately
-// matches store.MapVersionBounds so callers can convert between the two
-// directly, keeping this package free of any store dependency.
+// Bounds is a version's tile extent; the bounding box is derived from MaxZoom.
+// Its fields match store.MapVersionBounds, so the two convert directly without
+// a store dependency.
 type Bounds struct {
 	MinZoom int
 	MaxZoom int
@@ -29,18 +27,10 @@ type Bounds struct {
 	North   float64
 }
 
-// ComputeBounds scans versionDir's zoom directories (top-level, numeric) to
-// find the min and max zoom present, then unions the x/y extent of every
-// tile at the maximum zoom into a lon/lat bounding box. The maximum zoom is
-// used (rather than the minimum) because tiles at lower zoom levels are so
-// coarse that a single one can span far more area than the data it holds,
-// inflating the box; the finest level's tiles hug the real coverage most
-// tightly, at the cost of scanning the most tiles.
-//
-// It's run once per version, on the freshly extracted staging directory at
-// upload or sync time, and the result is stored alongside the version; it
-// only needs to scan disk again to backfill versions stored before bounds
-// were recorded.
+// ComputeBounds derives the bounding box from the highest zoom level: coarser
+// tiles can span far more area than their data, inflating the box. It runs once
+// per version at upload or sync time, and again only to backfill older
+// versions.
 func ComputeBounds(versionDir string) (*Bounds, error) {
 	entries, err := os.ReadDir(versionDir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -91,8 +81,6 @@ func ComputeBounds(versionDir string) (*Bounds, error) {
 	}, nil
 }
 
-// tileExtentAtZoom returns the min/max x and y tile coordinates found under
-// versionDir/<z>/.
 func tileExtentAtZoom(versionDir string, z int) (minX, minY, maxX, maxY int, err error) {
 	zoomDir := filepath.Join(versionDir, strconv.Itoa(z))
 
@@ -143,7 +131,7 @@ func tileExtentAtZoom(versionDir string, z int) (minX, minY, maxX, maxY int, err
 	return minX, minY, maxX, maxY, nil
 }
 
-// tileToLonLat returns the lon/lat of a tile coordinate's top-left (north-west) corner.
+// tileToLonLat returns a tile's north-west corner.
 func tileToLonLat(x, y, z int) (lon, lat float64) {
 	n := math.Pow(2, float64(z))
 	lon = float64(x)/n*360.0 - 180.0

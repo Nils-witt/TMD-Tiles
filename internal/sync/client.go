@@ -1,6 +1,6 @@
-// Package sync implements the server-to-server sync puller: a background
-// worker per configured remote (see Manager) that periodically pulls a full
-// mirror of another tileserve-go instance's maps, versions, and aliases.
+// Package sync mirrors maps, versions, aliases, layers and geo objects from
+// other tileserve-go instances, with one background worker per remote (see
+// Manager).
 package sync
 
 import (
@@ -22,29 +22,18 @@ import (
 	"nilswitt.dev/tileserve-go/internal/store"
 )
 
-// maxArchiveSize caps how much data DownloadArchive will read from a
-// remote's version archive, mirroring maxUploadSize's role on the server's
-// inbound upload side (internal/webserver/upload.go).
+// maxArchiveSize mirrors maxUploadSize on the upload side.
 const maxArchiveSize = 1 << 30 // 1 GiB
 
-// httpTimeout bounds a single request to a remote instance. Archive
-// downloads can legitimately be large and slow, so this is deliberately
-// generous, matching the server's own request timeouts
-// (cmd/tileserve-go/main.go).
+// httpTimeout is generous since archive downloads can be large and slow.
 const httpTimeout = 5 * time.Minute
 
-// apiKeyTokenTTL is how long each outbound JWT this client mints is valid
-// for — well under the remote's maxAPIKeyTokenLifetime policy ceiling
-// (internal/auth/auth.go), and short enough that minting a fresh one on
-// every request (rather than caching/reusing) is simplest and cheap given
-// sync's low request volume.
+// apiKeyTokenTTL is well under the remote's maxAPIKeyTokenLifetime, and short
+// enough that minting a token per request is simplest.
 const apiKeyTokenTTL = 5 * time.Minute
 
-// Client talks to one remote tileserve-go instance's REST API using a
-// caller-signed API key JWT (see store.CreateAPIKey), decoding responses
-// directly into the remote's own JSON types (store.MapRecord, etc.) rather
-// than separate DTOs — valid specifically because the remote is guaranteed
-// to be another tileserve-go instance running the same code.
+// Client talks to one remote's REST API, decoding straight into the store
+// types, since the remote runs the same code.
 type Client struct {
 	baseURL    string
 	keyID      uuid.UUID
@@ -52,15 +41,9 @@ type Client struct {
 	http       *http.Client
 }
 
-// NewClient returns a Client for the remote instance at baseURL,
-// authenticating every request with a freshly-signed RS256 JWT (see
-// signToken) naming keyID as its `kid` and signed with privateKey — this
-// server's own persistent key pair (see internal/serverkey), whose public
-// half was registered as an API key on the remote under id keyID. Callers
-// always pass this server's own persistent serverUUID (see
-// internal/serverid.EnsureServerUUID) as keyID — the same identity for every
-// remote this server pulls from, just as privateKey is the same key pair for
-// every remote; there is no per-remote identity or key pair to store.
+// NewClient signs every request with a fresh RS256 JWT whose `kid` is keyID.
+// Callers pass this server's UUID and key pair, registered as an API key on the
+// remote: one identity for all remotes.
 func NewClient(baseURL string, keyID uuid.UUID, privateKey *rsa.PrivateKey) *Client {
 	return &Client{
 		baseURL:    strings.TrimSuffix(baseURL, "/"),
@@ -70,10 +53,8 @@ func NewClient(baseURL string, keyID uuid.UUID, privateKey *rsa.PrivateKey) *Cli
 	}
 }
 
-// signToken mints a fresh, short-lived RS256 JWT identifying this client's
-// registered API key via the `kid` header. The `sub` claim is deliberately
-// left unset: the remote never trusts it (identity comes from kid -> DB
-// lookup, see handler.parseBearerToken), so setting it would only mislead.
+// signToken leaves `sub` unset: the remote takes the identity from `kid` and
+// never trusts it.
 func (c *Client) signToken() (string, error) {
 	now := time.Now()
 	claims := jwt.RegisteredClaims{
@@ -87,8 +68,6 @@ func (c *Client) signToken() (string, error) {
 	return token.SignedString(c.privateKey)
 }
 
-// newRequest builds an authenticated request for path (relative to
-// baseURL).
 func (c *Client) newRequest(ctx context.Context, path string) (*http.Request, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
 	if err != nil {
@@ -105,12 +84,8 @@ func (c *Client) newRequest(ctx context.Context, path string) (*http.Request, er
 	return req, nil
 }
 
-// DialEvents opens the remote's realtime change-event stream (see
-// internal/webserver.WebSocketHandler), authenticated the same way as every
-// other request this Client makes. The caller must close the returned
-// connection. The remote's own permission filtering (mayReceive) applies
-// exactly as it does to this Client's REST calls, since both authenticate
-// as the same API key.
+// DialEvents opens the remote's /ws change stream; the caller must close it.
+// The remote filters events by the same API key's permissions as REST calls.
 func (c *Client) DialEvents(ctx context.Context) (*websocket.Conn, error) {
 	token, err := c.signToken()
 	if err != nil {
@@ -119,8 +94,7 @@ func (c *Client) DialEvents(ctx context.Context) (*websocket.Conn, error) {
 
 	header := http.Header{"Authorization": []string{"Bearer " + token}}
 
-	// Dial accepts an http(s):// URL directly, mapping it to ws(s)://
-	// itself, so baseURL needs no scheme rewriting.
+	// Dial maps http(s):// to ws(s):// itself.
 	conn, resp, err := websocket.Dial(ctx, c.baseURL+"/ws", &websocket.DialOptions{HTTPClient: c.http, HTTPHeader: header})
 	if err != nil {
 		return nil, fmt.Errorf("dial %s/ws: %w", c.baseURL, err)
@@ -133,8 +107,7 @@ func (c *Client) DialEvents(ctx context.Context) (*websocket.Conn, error) {
 	return conn, nil
 }
 
-// StatusError is returned when the remote answers a request with a status
-// other than 200 OK.
+// StatusError reports a remote answering other than 200 OK.
 type StatusError struct {
 	Path   string
 	Status int
@@ -144,8 +117,6 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("request %s: unexpected status %d", e.Path, e.Status)
 }
 
-// getJSON issues an authenticated GET to path and decodes the JSON response
-// body into v. A non-200 response is reported as a *StatusError.
 func (c *Client) getJSON(ctx context.Context, path string, v any) error {
 	req, err := c.newRequest(ctx, path)
 	if err != nil {
@@ -169,7 +140,7 @@ func (c *Client) getJSON(ctx context.Context, path string, v any) error {
 	return nil
 }
 
-// ListMaps returns every map visible to the client's API key on the remote.
+// ListMaps returns the maps the client's API key sees on the remote.
 func (c *Client) ListMaps(ctx context.Context) ([]store.MapRecord, error) {
 	var maps []store.MapRecord
 	if err := c.getJSON(ctx, "/maps", &maps); err != nil {
@@ -179,7 +150,7 @@ func (c *Client) ListMaps(ctx context.Context) ([]store.MapRecord, error) {
 	return maps, nil
 }
 
-// ListVersions returns mapID's version history on the remote.
+// ListVersions returns mapID's versions on the remote.
 func (c *Client) ListVersions(ctx context.Context, mapID uuid.UUID) ([]store.MapVersionRecord, error) {
 	var versions []store.MapVersionRecord
 	if err := c.getJSON(ctx, "/maps/"+mapID.String()+"/versions", &versions); err != nil {
@@ -189,7 +160,7 @@ func (c *Client) ListVersions(ctx context.Context, mapID uuid.UUID) ([]store.Map
 	return versions, nil
 }
 
-// ListAliases returns mapID's version aliases on the remote.
+// ListAliases returns mapID's aliases on the remote.
 func (c *Client) ListAliases(ctx context.Context, mapID uuid.UUID) ([]store.MapVersionAlias, error) {
 	var aliases []store.MapVersionAlias
 	if err := c.getJSON(ctx, "/maps/"+mapID.String()+"/aliases", &aliases); err != nil {
@@ -199,8 +170,7 @@ func (c *Client) ListAliases(ctx context.Context, mapID uuid.UUID) ([]store.MapV
 	return aliases, nil
 }
 
-// ListGeoObjects returns every geo object tied to mapID's version on the
-// remote.
+// ListGeoObjects returns the geo objects of mapID's version on the remote.
 func (c *Client) ListGeoObjects(ctx context.Context, mapID uuid.UUID, version string) ([]store.GeoObjectRecord, error) {
 	var objs []store.GeoObjectRecord
 
@@ -212,9 +182,8 @@ func (c *Client) ListGeoObjects(ctx context.Context, mapID uuid.UUID, version st
 	return objs, nil
 }
 
-// ListMapLayers returns the GeoJSON layers (without their data) of mapID's
-// version on the remote. A remote that predates layers answers 404, which
-// callers see as a *StatusError.
+// ListMapLayers returns layer metadata without data. A remote predating layers
+// answers 404 as a *StatusError.
 func (c *Client) ListMapLayers(ctx context.Context, mapID uuid.UUID, version string) ([]store.MapLayerInfo, error) {
 	var layers []store.MapLayerInfo
 	if err := c.getJSON(ctx, layersPath(mapID, version), &layers); err != nil {
@@ -224,8 +193,7 @@ func (c *Client) ListMapLayers(ctx context.Context, mapID uuid.UUID, version str
 	return layers, nil
 }
 
-// GetMapLayer returns the GeoJSON document of one layer of mapID's version on
-// the remote.
+// GetMapLayer returns one layer's GeoJSON document from the remote.
 func (c *Client) GetMapLayer(ctx context.Context, mapID uuid.UUID, version, name string) (json.RawMessage, error) {
 	var data json.RawMessage
 	if err := c.getJSON(ctx, layersPath(mapID, version)+"/"+url.PathEscape(name), &data); err != nil {
@@ -239,9 +207,8 @@ func layersPath(mapID uuid.UUID, version string) string {
 	return "/maps/" + mapID.String() + "/version/" + url.PathEscape(version) + "/layers"
 }
 
-// ListGeoObjectGroups returns the geo object groups of mapID's version on
-// the remote. A remote that predates groups answers 404, which callers see
-// as a *StatusError.
+// ListGeoObjectGroups returns the groups of mapID's version. A remote predating
+// groups answers 404 as a *StatusError.
 func (c *Client) ListGeoObjectGroups(ctx context.Context, mapID uuid.UUID, version string) ([]store.GeoObjectGroupInfo, error) {
 	var groups []store.GeoObjectGroupInfo
 	if err := c.getJSON(ctx, geoObjectGroupsPath(mapID, version), &groups); err != nil {
@@ -255,11 +222,8 @@ func geoObjectGroupsPath(mapID uuid.UUID, version string) string {
 	return "/maps/" + mapID.String() + "/version/" + url.PathEscape(version) + "/geo-object-groups"
 }
 
-// DownloadArchive streams mapID's version archive
-// (GET .../version/{version}/archive) from the remote to a fresh temp file,
-// returning its path. On success the caller is responsible for removing it.
-// The download is capped at maxArchiveSize, mirroring the inbound upload
-// cap on the server side.
+// DownloadArchive downloads a version archive, capped at maxArchiveSize, to a
+// temp file the caller must remove.
 func (c *Client) DownloadArchive(ctx context.Context, mapID uuid.UUID, version string) (tmpPath string, err error) {
 	path := "/maps/" + mapID.String() + "/version/" + url.PathEscape(version) + "/archive"
 
@@ -281,10 +245,8 @@ func (c *Client) DownloadArchive(ctx context.Context, mapID uuid.UUID, version s
 	return writeArchiveToTemp(resp.Body)
 }
 
-// writeArchiveToTemp copies r to a fresh temp file, capped at
-// maxArchiveSize+1 (so exceeding the cap is detected without reading an
-// unbounded amount of attacker/misbehaving-remote-controlled data). On
-// success the caller is responsible for removing the returned path.
+// writeArchiveToTemp reads at most maxArchiveSize+1 bytes, so exceeding the cap
+// is detected without reading unbounded remote data.
 func writeArchiveToTemp(r io.Reader) (tmpPath string, err error) {
 	tmpFile, err := os.CreateTemp("", "tileserve-sync-*")
 	if err != nil {

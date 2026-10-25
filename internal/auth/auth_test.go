@@ -18,14 +18,10 @@ import (
 	authjwt "nilswitt.dev/tileserve-go/internal/auth/jwt"
 )
 
-// testUsername is the JWT subject used throughout this file's test tokens.
 const testUsername = "alice"
 
-// testAPIKeyUsername is the username an API-key-authenticated test request
-// resolves to.
 const testAPIKeyUsername = "sync-bot"
 
-// signToken returns a signed HS256 JWT for subject, valid for ttl, using secret.
 func signToken(t *testing.T, secret []byte, subject string, ttl time.Duration) string {
 	t.Helper()
 
@@ -43,7 +39,6 @@ func signToken(t *testing.T, secret []byte, subject string, ttl time.Duration) s
 	return token
 }
 
-// testRSAKeyPair generates a fresh 2048-bit RSA key pair for tests.
 func testRSAKeyPair(t *testing.T) *rsa.PrivateKey {
 	t.Helper()
 
@@ -55,9 +50,8 @@ func testRSAKeyPair(t *testing.T) *rsa.PrivateKey {
 	return key
 }
 
-// signAPIKeyToken returns a signed RS256 JWT naming keyID as its `kid`
-// header, with the given subject (which a correct server implementation
-// must ignore in favor of the DB-resolved username) and lifetime.
+// signAPIKeyToken sets subject, which the server must ignore in favor of the
+// key's registered username.
 func signAPIKeyToken(t *testing.T, key *rsa.PrivateKey, keyID uuid.UUID, subject string, iat time.Time, ttl time.Duration) string {
 	t.Helper()
 
@@ -78,11 +72,6 @@ func signAPIKeyToken(t *testing.T, key *rsa.PrivateKey, keyID uuid.UUID, subject
 	return signed
 }
 
-// fakeCredentialStore is a minimal authjwt.CredentialStore implementation
-// for tests that don't need a live Postgres connection: it resolves exactly
-// one key id to one username/public key, and treats exactly the login
-// sessions in activeSessions as active (failing every lookup with
-// sessionErr instead, if set).
 type fakeCredentialStore struct {
 	keyID          uuid.UUID
 	username       string
@@ -109,8 +98,6 @@ func (f fakeCredentialStore) LoginSessionActive(_ context.Context, id uuid.UUID)
 
 var errInvalidAPIKeyForTest = errors.New("invalid or revoked api key")
 
-// pemEncodePublicKey PKIX-PEM-encodes key's public half, mirroring what
-// GenerateKeyPairHandler and store.CreateAPIKey deal in.
 func pemEncodePublicKey(t *testing.T, key *rsa.PrivateKey) string {
 	t.Helper()
 
@@ -122,8 +109,6 @@ func pemEncodePublicKey(t *testing.T, key *rsa.PrivateKey) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
 }
 
-// parseBearerTokenCase is one table entry shared by TestParseBearerToken and
-// TestParseBearerTokenAPIKey.
 type parseBearerTokenCase struct {
 	name         string
 	authHeader   string
@@ -134,8 +119,6 @@ type parseBearerTokenCase struct {
 	wantValid    bool
 }
 
-// runParseBearerTokenCases runs tests against secret/resolver, one subtest
-// per case.
 func runParseBearerTokenCases(t *testing.T, secret []byte, resolver authjwt.CredentialStore, tests []parseBearerTokenCase) {
 	t.Helper()
 
@@ -224,8 +207,6 @@ func TestParseBearerToken(t *testing.T) {
 	})
 }
 
-// signSessionToken returns a signed HS256 login JWT for testUsername whose
-// "sid" claim is sid, valid for an hour.
 func signSessionToken(t *testing.T, secret []byte, sid string) string {
 	t.Helper()
 
@@ -244,9 +225,6 @@ func signSessionToken(t *testing.T, secret []byte, sid string) string {
 	return token
 }
 
-// TestParseBearerTokenLoginSession covers rejecting a login JWT once its
-// login session ("sid" claim) is revoked, e.g. by an OIDC back-channel
-// logout.
 func TestParseBearerTokenLoginSession(t *testing.T) {
 	t.Parallel()
 
@@ -307,8 +285,6 @@ func TestParseBearerTokenLoginSession(t *testing.T) {
 	})
 }
 
-// TestParseBearerTokenAPIKey covers the RS256/kid dispatch path — split out
-// from TestParseBearerToken to keep each test function a manageable length.
 func TestParseBearerTokenAPIKey(t *testing.T) {
 	t.Parallel()
 
@@ -375,9 +351,6 @@ func TestParseBearerTokenAPIKey(t *testing.T) {
 	})
 }
 
-// requireAuth and optionalAuth adapt Middleware's requireToken bool into
-// the two-arg-plus-next shape the old RequireAuth/OptionalAuth middlewares
-// had, which the rest of this file's tests are written against.
 func requireAuth(secret []byte, resolver authjwt.CredentialStore, next http.Handler) http.Handler {
 	return Middleware(secret, resolver, nil, next, true)
 }
@@ -386,8 +359,6 @@ func optionalAuth(secret []byte, resolver authjwt.CredentialStore, next http.Han
 	return Middleware(secret, resolver, nil, next, false)
 }
 
-// authProbe wraps an http.HandlerFunc with an isolated record of whether it
-// was invoked, and with which context username, for one subtest.
 type authProbe struct {
 	called      bool
 	username    string
@@ -405,10 +376,6 @@ func (p *authProbe) handler() http.Handler {
 	})
 }
 
-// assertInvalidTokenRejected checks that wrap(secret, resolver, next) rejects
-// a garbage bearer token with a 401 without ever calling next. Shared by
-// TestRequireAuth and TestOptionalAuth, since both middlewares reject an
-// invalid token identically.
 func assertInvalidTokenRejected(t *testing.T, secret []byte, resolver authjwt.CredentialStore, wrap func([]byte, authjwt.CredentialStore, http.Handler) http.Handler) {
 	t.Helper()
 
@@ -566,12 +533,8 @@ func TestOptionalAuth(t *testing.T) {
 	})
 }
 
-// testOIDCToken is the raw bearer value fakeAccessTokens handles in
-// TestMiddlewareAccessTokens.
 const testOIDCToken = "oidc-token"
 
-// fakeAccessTokens is an AccessTokenAuthenticator that handles exactly one
-// token value, accepting it as username unless rejected is set.
 type fakeAccessTokens struct {
 	token    string
 	username string

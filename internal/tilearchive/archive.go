@@ -6,25 +6,18 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 )
 
-// WriteVersionArchive zips every regular file under versionDir (the tile
-// pyramid plus index.json) into archivePath, with entry names relative to
-// versionDir. It's built once when a version is stored so the archive and
-// download endpoints can serve a finished file (with Range support) instead
-// of re-zipping thousands of tiles on every request.
-//
-// archivePath's directory is created if needed. The zip is written to a
-// temporary file next to archivePath and renamed into place only once
-// complete, so a reader never sees a truncated archive and a crash
-// mid-write leaves archivePath absent (and the startup backfill,
-// EnsureTileIndexes, rebuilds it) rather than corrupt. The archive gets
-// mode (see ArchivePerms.File) before that rename, so it never appears with
-// different permissions.
+// WriteVersionArchive zips versionDir's regular files into archivePath, built
+// once per version so the download endpoints serve a finished file with Range
+// support instead of re-zipping thousands of tiles. It is written to a
+// temporary file with mode set and renamed into place, so a reader never sees a
+// truncated archive or other permissions, and a crash leaves no archive for
+// EnsureTileIndexes to rebuild.
 func WriteVersionArchive(versionDir, archivePath string, mode fs.FileMode) (err error) {
 	if err := os.MkdirAll(filepath.Dir(archivePath), 0o750); err != nil {
 		return fmt.Errorf("create archive dir: %w", err)
@@ -67,10 +60,8 @@ func WriteVersionArchive(versionDir, archivePath string, mode fs.FileMode) (err 
 	return nil
 }
 
-// addDirToZip adds every regular file under dir to zw. Symlinks and other
-// special files are skipped, as in CopyDir. PNG tiles are stored rather than
-// deflated: they're already compressed, so deflating them again only costs
-// CPU for no size gain.
+// addDirToZip skips symlinks and other special files, as CopyDir does. PNGs are
+// stored rather than deflated, since they're already compressed.
 func addDirToZip(zw *zip.Writer, dir string) error {
 	return filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || !d.Type().IsRegular() {
@@ -104,10 +95,8 @@ func addDirToZip(zw *zip.Writer, dir string) error {
 	})
 }
 
-// CopyArchive copies the version archive src to dst, which must not exist
-// yet, and gives the copy mode (see ArchivePerms.File). It's CopyFile for
-// archives: CopyFile itself always creates 0600, which is right for the
-// tiles it copies too.
+// CopyArchive copies src to dst, which must not exist, with mode. CopyFile
+// always creates 0600, which suits tiles.
 func CopyArchive(src, dst string, mode fs.FileMode) error {
 	if err := CopyFile(src, dst); err != nil {
 		return err
@@ -120,10 +109,8 @@ func CopyArchive(src, dst string, mode fs.FileMode) error {
 	return nil
 }
 
-// ensureVersionArchive builds versionDir's archive at archivePath if it
-// doesn't exist yet, or gives an existing one mode if it has other
-// permissions, so a changed ArchivePerms.File also reaches the archives
-// stored before the change. See EnsureTileIndexes.
+// ensureVersionArchive also fixes an existing archive's mode, so a changed
+// ArchivePerms.File reaches older archives.
 func ensureVersionArchive(versionDir, archivePath string, mode fs.FileMode) error {
 	info, err := os.Stat(archivePath)
 	if err == nil {
@@ -131,7 +118,7 @@ func ensureVersionArchive(versionDir, archivePath string, mode fs.FileMode) erro
 			return nil
 		}
 
-		log.Printf("setting mode of version archive %s to %#o", archivePath, mode)
+		slog.Info("setting mode of version archive", "path", archivePath, "mode", fmt.Sprintf("%#o", mode))
 
 		if err := os.Chmod(archivePath, mode); err != nil {
 			return fmt.Errorf("set mode of %s: %w", archivePath, err)
@@ -144,7 +131,7 @@ func ensureVersionArchive(versionDir, archivePath string, mode fs.FileMode) erro
 		return fmt.Errorf("stat %s: %w", archivePath, err)
 	}
 
-	log.Printf("backfilling missing version archive %s", archivePath)
+	slog.Info("backfilling missing version archive", "path", archivePath)
 
 	return WriteVersionArchive(versionDir, archivePath, mode)
 }

@@ -39,10 +39,8 @@ func TestValidateSyncRemoteRequest(t *testing.T) {
 			want: false,
 		},
 		{
-			// No remoteApiKeyId field exists any more: every sync remote
-			// authenticates as this server's own persistent serverUuid (see
-			// internal/sync), not a per-remote configured id, so a request
-			// naming only name/baseUrl/pollIntervalSec is already complete.
+			// Every remote authenticates as this server's own UUID, so no
+			// per-remote key id is needed.
 			name: "no remote api key id required",
 			req:  syncRemoteRequest{Name: testName, BaseURL: testBaseURL, PollIntervalSec: 60},
 			want: true,

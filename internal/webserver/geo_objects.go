@@ -24,16 +24,12 @@ type geoObjectRequest struct {
 	Postcode     string   `json:"postcode"`
 	City         string   `json:"city"`
 	CityDistrict string   `json:"cityDistrict"`
-	// Groups are the names of the geo object groups (see
-	// GeoObjectGroupsListHandler) this object should belong to; omitted or
-	// empty means none. Unknown names are rejected with 400.
+	// Unknown group names are rejected with 400.
 	Groups []string `json:"groups"`
 }
 
-// decodeGeoObjectRequest decodes and validates req's body, writing a 400
-// response and returning ok=false if the name is empty or latitude/longitude
-// are missing. Latitude/longitude are pointers specifically so an omitted
-// value (nil) can be distinguished from an explicit 0.0 (a valid coordinate).
+// Latitude and longitude are pointers so a missing value is distinguishable
+// from 0.
 func decodeGeoObjectRequest(w http.ResponseWriter, r *http.Request) (req geoObjectRequest, ok bool) {
 	if !httputil.DecodeJSON(w, r, &req) {
 		return geoObjectRequest{}, false
@@ -52,10 +48,8 @@ func decodeGeoObjectRequest(w http.ResponseWriter, r *http.Request) (req geoObje
 	return req, true
 }
 
-// geoObjectFilterFromQuery builds a store.GeoObjectFilter from r's query
-// parameters, writing a 400 response and returning ok=false if a numeric
-// bbox parameter is malformed, or if only some of minLat/maxLat/minLon/
-// maxLon are given (they scope one bounding box and must be given together).
+// geoObjectFilterFromQuery answers 400 unless minLat/maxLat/minLon/maxLon are
+// all given or none.
 func geoObjectFilterFromQuery(w http.ResponseWriter, r *http.Request) (filter store.GeoObjectFilter, ok bool) {
 	minLat, ok := httputil.QueryFloatParam(w, r, "minLat")
 	if !ok {
@@ -105,9 +99,7 @@ func geoObjectFilterFromQuery(w http.ResponseWriter, r *http.Request) (filter st
 	}, true
 }
 
-// GeoObjectsListHandler serves GET /maps/{id}/version/{version}/geo-objects:
-// lists the geo objects tied to this map version (requires view access to
-// the map).
+// GeoObjectsListHandler serves GET /maps/{id}/version/{version}/geo-objects.
 func GeoObjectsListHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		mapID, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -139,13 +131,9 @@ func GeoObjectsListHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// GeoObjectCreateHandler serves POST /maps/{id}/version/{version}/geo-objects:
-// creates a new geo object (requires the can_edit_geo_objects permission,
-// global or per-map — a permission separate from the map's own can_edit, so
-// it can be granted without also granting the ability to edit the map
-// itself. It implies view access, so no separate check is needed). Geo
-// objects of synced maps are refused with 409, as by the update and delete
-// handlers below (see requireNotSynced).
+// GeoObjectCreateHandler serves POST /maps/{id}/version/{version}/geo-objects.
+// It requires can_edit_geo_objects, which is separate from can_edit so it can
+// be granted without editing the map itself.
 func GeoObjectCreateHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		mapID, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -189,12 +177,9 @@ func GeoObjectCreateHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// getScopedGeoObject fetches id and checks it actually belongs to mapID's
-// version, writing a 404 if it doesn't (whether because the id is unknown or
-// because it belongs to a different map/version). This keeps the URL's
-// map/version scoping honest even though uuid alone is geo_objects' real
-// primary key. Only used by the read path; PUT/DELETE scope their single
-// write query directly (see UpdateGeoObject/DeleteGeoObject).
+// getScopedGeoObject answers 404 for an object of another map or version,
+// keeping the URL's scoping honest even though the uuid alone is the primary
+// key.
 func getScopedGeoObject(w http.ResponseWriter, r *http.Request, st *store.Store, mapID uuid.UUID, version string, id uuid.UUID) (g store.GeoObjectRecord, ok bool) {
 	g, err := st.GetGeoObject(r.Context(), id)
 	if err != nil {
@@ -211,8 +196,7 @@ func getScopedGeoObject(w http.ResponseWriter, r *http.Request, st *store.Store,
 }
 
 // GeoObjectGetHandler serves GET
-// /maps/{id}/version/{version}/geo-objects/{objectId}: fetches a geo object
-// (requires view access to the map).
+// /maps/{id}/version/{version}/geo-objects/{objectId}.
 func GeoObjectGetHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		mapID, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -242,10 +226,7 @@ func GeoObjectGetHandler(st *store.Store) http.HandlerFunc {
 }
 
 // GeoObjectUpdateHandler serves PUT
-// /maps/{id}/version/{version}/geo-objects/{objectId}: replaces a geo
-// object's fields (requires can_edit_geo_objects — separate from the map's
-// own can_edit, see GeoObjectCreateHandler, and implies view access, so no
-// separate check is needed).
+// /maps/{id}/version/{version}/geo-objects/{objectId}.
 func GeoObjectUpdateHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		mapID, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -295,10 +276,7 @@ func GeoObjectUpdateHandler(st *store.Store) http.HandlerFunc {
 }
 
 // GeoObjectDeleteHandler serves DELETE
-// /maps/{id}/version/{version}/geo-objects/{objectId}: removes a geo object
-// (requires can_delete_geo_objects — separate from the map's own
-// can_delete, see GeoObjectCreateHandler, and implies view access, so no
-// separate check is needed).
+// /maps/{id}/version/{version}/geo-objects/{objectId}.
 func GeoObjectDeleteHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		mapID, ok := httputil.PathUUID(w, r, "id", "map id")

@@ -24,7 +24,6 @@ const (
 	wsTestUpdate = "update"
 )
 
-// fakeAccess is an eventAccess with fixed answers.
 type fakeAccess struct {
 	admins  map[string]bool
 	viewers map[string]bool // "user|mapID"
@@ -138,8 +137,8 @@ func TestMayReceiveFailsClosedOnLookupError(t *testing.T) {
 	}
 }
 
-// wsTestServer serves the handler with the caller identified as username
-// ("" simulates a request that got past no authentication).
+// wsTestServer's empty username simulates a request that got past no
+// authentication.
 func wsTestServer(t *testing.T, access eventAccess, hub *events.Hub, username string, allowedOrigins ...string) *httptest.Server {
 	t.Helper()
 
@@ -157,8 +156,7 @@ func wsTestServer(t *testing.T, access eventAccess, hub *events.Hub, username st
 	return srv
 }
 
-// closeBody closes resp's body if there is one: a completed WebSocket
-// handshake leaves none to close.
+// A completed WebSocket handshake leaves no body to close.
 func closeBody(resp *http.Response) {
 	if resp != nil && resp.Body != nil {
 		_ = resp.Body.Close()
@@ -197,8 +195,7 @@ func readEvent(t *testing.T, c *websocket.Conn) events.Event {
 	return ev
 }
 
-// waitForSubscriber blocks until the handler has subscribed, so events
-// published afterwards can't be missed.
+// waitForSubscriber ensures events published afterwards can't be missed.
 func waitForSubscriber(t *testing.T, hub *events.Hub) {
 	t.Helper()
 

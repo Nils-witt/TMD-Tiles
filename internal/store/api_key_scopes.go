@@ -14,17 +14,14 @@ import (
 	"gorm.io/gorm"
 )
 
-// ErrAPIKeyScopeInvalid is returned when granting a scope references a map that does not exist.
+// ErrAPIKeyScopeInvalid reports a scope naming a map that doesn't exist.
 var ErrAPIKeyScopeInvalid = errors.New("map does not exist")
 
-// stringArray maps a Postgres TEXT[] column to/from []string, hand-rolled
-// rather than pulling in github.com/lib/pq (an otherwise-unused dependency)
-// purely for this one field — api_key_scopes.versions is the only array
-// column in this schema.
+// stringArray maps a Postgres TEXT[] column, hand-rolled to avoid depending on
+// github.com/lib/pq for the schema's only array column.
 type stringArray []string
 
-// Scan implements sql.Scanner, parsing a Postgres array literal like
-// `{a,"b,c",d}` (NULL scans as a nil slice).
+// Scan parses a Postgres array literal like `{a,"b,c",d}`. NULL scans as nil.
 func (a *stringArray) Scan(src any) error {
 	if src == nil {
 		*a = nil
@@ -79,8 +76,7 @@ func (a *stringArray) Scan(src any) error {
 	return nil
 }
 
-// Value implements driver.Valuer, producing a Postgres array literal (nil
-// slice becomes SQL NULL).
+// Value produces a Postgres array literal; nil becomes NULL.
 func (a stringArray) Value() (driver.Value, error) {
 	if a == nil {
 		return nil, nil
@@ -113,9 +109,6 @@ func (a stringArray) Value() (driver.Value, error) {
 	return b.String(), nil
 }
 
-// apiKeyScopeModel is the GORM-mapped form of one row in api_key_scopes;
-// APIKeyScopeRecord (the public type) omits APIKeyID since every caller
-// already knows it from context.
 type apiKeyScopeModel struct {
 	APIKeyID  uuid.UUID   `gorm:"column:api_key_id;type:uuid;primaryKey"`
 	MapUUID   uuid.UUID   `gorm:"column:map_uuid;type:uuid;primaryKey"`
@@ -125,26 +118,24 @@ type apiKeyScopeModel struct {
 
 func (apiKeyScopeModel) TableName() string { return "api_key_scopes" }
 
-// APIKeyScopeRecord is the persisted form of one map's scope grant for an
-// API key. An empty Versions means every version of MapUUID is in scope.
+// APIKeyScopeRecord is one map in an API key's scope. Empty Versions means
+// every version.
 type APIKeyScopeRecord struct {
 	MapUUID   uuid.UUID `json:"mapUuid"`
 	Versions  []string  `json:"versions,omitempty"`
 	GrantedAt time.Time `json:"grantedAt"`
 }
 
-// apiKeyScopeEntry is the cached form of one map's scope entry for a key
-// that is known to be scoped (see apiKeyScopedFlag) — resolveAPIKeyMapScope
-// only ever populates this once the key's scoped flag is true.
+// apiKeyScopeEntry is only cached for keys whose scoped flag is true.
 type apiKeyScopeEntry struct {
 	inScope  bool
 	versions []string // empty = every version of this map is allowed
 }
 
-// SetAPIKeyScope grants apiKeyID access to mapUUID, restricted to versions
-// (empty means every version), and marks the key as scoped. It verifies
-// apiKeyID belongs to username and isn't revoked, returning ErrAPIKeyNotFound
-// otherwise, or ErrAPIKeyScopeInvalid if mapUUID doesn't exist.
+// SetAPIKeyScope adds mapUUID to the scope of username's key, limited to
+// versions (empty: every version), and marks the key as scoped. It returns
+// ErrAPIKeyNotFound for a revoked or foreign key and ErrAPIKeyScopeInvalid for
+// an unknown map.
 func (s *Store) SetAPIKeyScope(ctx context.Context, username string, apiKeyID, mapUUID uuid.UUID, versions []string) (APIKeyScopeRecord, error) {
 	rec := APIKeyScopeRecord{MapUUID: mapUUID, Versions: versions}
 
@@ -185,11 +176,9 @@ func (s *Store) SetAPIKeyScope(ctx context.Context, username string, apiKeyID, m
 	return rec, nil
 }
 
-// DeleteAPIKeyScope removes mapUUID from apiKeyID's scope, if apiKeyID
-// belongs to username. It leaves the key's scoped flag untouched — removing
-// one map only ever narrows access further, never restores unrestricted
-// access. It returns ErrAPIKeyNotFound if the key doesn't belong to username
-// or there was no such scope entry.
+// DeleteAPIKeyScope leaves the key's scoped flag set, so removing a map only
+// narrows access, never restores unrestricted access. It returns
+// ErrAPIKeyNotFound for a foreign key or a missing entry.
 func (s *Store) DeleteAPIKeyScope(ctx context.Context, username string, apiKeyID, mapUUID uuid.UUID) error {
 	res := s.db.WithContext(ctx).
 		Where("api_key_id = ? AND map_uuid = ? AND EXISTS (SELECT 1 FROM api_keys WHERE id = ? AND username = ? AND revoked_at IS NULL)",
@@ -208,10 +197,9 @@ func (s *Store) DeleteAPIKeyScope(ctx context.Context, username string, apiKeyID
 	return nil
 }
 
-// ClearAPIKeyScope removes every scope entry for apiKeyID and resets its
-// scoped flag to false, restoring unrestricted access — the explicit
-// counterpart to DeleteAPIKeyScope's per-map narrowing. It returns
-// ErrAPIKeyNotFound if apiKeyID doesn't belong to username.
+// ClearAPIKeyScope removes every scope entry and resets the scoped flag,
+// restoring unrestricted access. It returns ErrAPIKeyNotFound for a foreign
+// key.
 func (s *Store) ClearAPIKeyScope(ctx context.Context, username string, apiKeyID uuid.UUID) error {
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		res := tx.Model(&APIKeyRecord{}).
@@ -231,23 +219,16 @@ func (s *Store) ClearAPIKeyScope(ctx context.Context, username string, apiKeyID 
 		return fmt.Errorf("clear api key scope: %w", err)
 	}
 
-	// Per-map apiKeyScopeCache entries for this key are left to expire
-	// naturally within cacheTTL: resolveAPIKeyMapScope always checks the
-	// (now-invalidated) scoped flag first and short-circuits to
-	// unrestricted before ever consulting them.
+	// Per-map entries are left to expire: resolveAPIKeyMapScope checks the
+	// invalidated scoped flag first.
 	s.apiKeyCache.invalidate(apiKeyID)
 
 	return nil
 }
 
-// ListAPIKeyScopes returns every scope entry for apiKeyID, oldest first. It
-// returns an empty slice if apiKeyID doesn't belong to username or has no
-// scope entries.
+// ListAPIKeyScopes returns an empty slice for a foreign key.
 func (s *Store) ListAPIKeyScopes(ctx context.Context, username string, apiKeyID uuid.UUID) ([]APIKeyScopeRecord, error) {
-	// Scanned into apiKeyScopeModel rather than the public APIKeyScopeRecord
-	// directly: Versions needs the stringArray type to correctly parse the
-	// underlying text[] column, which the public type (plain []string, for
-	// a clean JSON shape) doesn't carry.
+	// Only the model's stringArray can scan the text[] column.
 	var rows []apiKeyScopeModel
 
 	err := s.db.WithContext(ctx).Table("api_key_scopes s").
@@ -268,10 +249,7 @@ func (s *Store) ListAPIKeyScopes(ctx context.Context, username string, apiKeyID 
 	return scopes, nil
 }
 
-// resolveAPIKeyMapScope reports whether apiKeyID is scope-restricted at all
-// (scoped), and if so, its cached or freshly queried scope entry for mapID.
-// When scoped is false, entry is meaningless — callers must treat an
-// unscoped key as unrestricted before looking at entry.
+// resolveAPIKeyMapScope's entry is meaningless when scoped is false.
 func (s *Store) resolveAPIKeyMapScope(ctx context.Context, apiKeyID, mapID uuid.UUID) (scoped bool, entry apiKeyScopeEntry, err error) {
 	scoped, err = s.apiKeyScopedFlag(ctx, apiKeyID)
 	if err != nil || !scoped {
@@ -303,8 +281,8 @@ func (s *Store) resolveAPIKeyMapScope(ctx context.Context, apiKeyID, mapID uuid.
 	return true, entry, nil
 }
 
-// APIKeyCanAccessMap reports whether apiKeyID may access mapID at all: true
-// if the key is unscoped, or if it's scoped and mapID is in its scope.
+// APIKeyCanAccessMap reports whether apiKeyID is unscoped or has mapID in its
+// scope.
 func (s *Store) APIKeyCanAccessMap(ctx context.Context, apiKeyID, mapID uuid.UUID) (bool, error) {
 	scoped, entry, err := s.resolveAPIKeyMapScope(ctx, apiKeyID, mapID)
 	if err != nil {
@@ -314,10 +292,8 @@ func (s *Store) APIKeyCanAccessMap(ctx context.Context, apiKeyID, mapID uuid.UUI
 	return !scoped || entry.inScope, nil
 }
 
-// APIKeyCanAccessMapVersion reports whether apiKeyID may access version of
-// mapID: true if the key is unscoped, or if it's scoped, mapID is in its
-// scope, and either the scope entry has no version whitelist or version is
-// in it.
+// APIKeyCanAccessMapVersion reports whether apiKeyID is unscoped, or has mapID
+// in scope with no version whitelist or version in it.
 func (s *Store) APIKeyCanAccessMapVersion(ctx context.Context, apiKeyID, mapID uuid.UUID, version string) (bool, error) {
 	scoped, entry, err := s.resolveAPIKeyMapScope(ctx, apiKeyID, mapID)
 	if err != nil {
@@ -339,11 +315,9 @@ func (s *Store) APIKeyCanAccessMapVersion(ctx context.Context, apiKeyID, mapID u
 	return slices.Contains(entry.versions, version), nil
 }
 
-// APIKeyScopedVersions returns apiKeyID's version whitelist for mapID, for
-// filtering a version listing. restricted is false (versions nil) when
-// every version should be shown: the key is unscoped, mapID isn't in its
-// scope (the caller shouldn't be listing it at all), or the scope entry for
-// mapID carries no version whitelist.
+// APIKeyScopedVersions returns apiKeyID's version whitelist for mapID.
+// restricted is false when every version should be shown: the key is unscoped,
+// mapID isn't in its scope, or the entry has no whitelist.
 func (s *Store) APIKeyScopedVersions(ctx context.Context, apiKeyID, mapID uuid.UUID) (versions []string, restricted bool, err error) {
 	scoped, entry, err := s.resolveAPIKeyMapScope(ctx, apiKeyID, mapID)
 	if err != nil {

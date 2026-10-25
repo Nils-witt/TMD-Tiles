@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// readZip returns archivePath's entries as name -> content.
 func readZip(t *testing.T, archivePath string) map[string]string {
 	t.Helper()
 
@@ -86,7 +85,6 @@ func TestWriteVersionArchive(t *testing.T) {
 	}
 }
 
-// assertMode fails t unless path's permission bits are want.
 func assertMode(t *testing.T, path string, want fs.FileMode) {
 	t.Helper()
 

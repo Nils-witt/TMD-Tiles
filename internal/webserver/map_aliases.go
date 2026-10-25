@@ -12,14 +12,12 @@ import (
 	"nilswitt.dev/tileserve-go/internal/tilearchive"
 )
 
-// mapAliasRequest is the PUT body for creating/updating an alias.
 type mapAliasRequest struct {
 	Version string `json:"version"`
 }
 
-// validateAliasName rejects an alias name that would collide with the
-// reserved "current" keyword or be ambiguous with a real (always-numeric)
-// version identifier. It writes a 400 and returns false if invalid.
+// validateAliasName rejects "current" and numeric names, which would be
+// ambiguous with real versions.
 func validateAliasName(w http.ResponseWriter, alias string) bool {
 	if alias == "" {
 		http.Error(w, "alias is required", http.StatusBadRequest)
@@ -39,12 +37,8 @@ func validateAliasName(w http.ResponseWriter, alias string) bool {
 	return true
 }
 
-// MapAliasesListHandler serves GET /maps/{id}/aliases: a map's version
-// aliases. Unlike permissions, alias management is NOT admin-only: viewing
-// follows the same rule as other map-scoped reads (getViewableMap), and
-// creating/updating/deleting an alias follows the same
-// requireMapPermission(CanEdit) rule as updateMapItem, since editing
-// currentVersion itself only requires can_edit.
+// MapAliasesListHandler serves GET /maps/{id}/aliases. Aliases aren't
+// admin-only: changing one requires can_edit, like editing currentVersion.
 func MapAliasesListHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -66,8 +60,7 @@ func MapAliasesListHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// MapAliasGetHandler serves GET /maps/{id}/aliases/{alias}: fetches a single
-// named alias (requires view access).
+// MapAliasGetHandler serves GET /maps/{id}/aliases/{alias}.
 func MapAliasGetHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -91,8 +84,7 @@ func MapAliasGetHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// MapAliasSetHandler serves PUT /maps/{id}/aliases/{alias}: creates or
-// replaces a single named alias (requires can_edit).
+// MapAliasSetHandler serves PUT /maps/{id}/aliases/{alias}.
 func MapAliasSetHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -135,8 +127,7 @@ func MapAliasSetHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// MapAliasDeleteHandler serves DELETE /maps/{id}/aliases/{alias}: deletes a
-// single named alias (requires can_edit).
+// MapAliasDeleteHandler serves DELETE /maps/{id}/aliases/{alias}.
 func MapAliasDeleteHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")

@@ -9,13 +9,10 @@ import (
 	"path/filepath"
 )
 
-// CopyDir recursively copies the directory src to dst, which must not exist
-// yet. Only directories and regular files are copied: symlinks and other
-// special files are skipped, since a version directory only ever holds
-// extracted tiles and the tile index (see ExtractArchive), so anything else
-// has no business being duplicated. It checks ctx between files, so a large
-// copy stops early once the caller gives up. On error, whatever was copied
-// so far is left in place; removing it is the caller's job.
+// CopyDir copies src to dst, which must not exist. Only directories and regular
+// files are copied, since a version directory holds nothing else legitimately.
+// It checks ctx between files. On error, the partial copy is the caller's to
+// remove.
 func CopyDir(ctx context.Context, src, dst string) error {
 	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -44,7 +41,7 @@ func CopyDir(ctx context.Context, src, dst string) error {
 	})
 }
 
-// CopyFile copies the regular file src to dst, which must not exist yet.
+// CopyFile copies src to dst, which must not exist, creating it 0600.
 func CopyFile(src, dst string) (err error) {
 	in, err := os.Open(src) //nolint:gosec // G304: src is inside a map version directory under the server data root, never request input
 	if err != nil {

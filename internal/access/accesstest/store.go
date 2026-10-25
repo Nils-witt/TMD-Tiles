@@ -13,7 +13,7 @@ import (
 	"nilswitt.dev/tileserve-go/internal/store"
 )
 
-// MapUser keys a per-map grant: username's grant on MapID.
+// MapUser keys a per-map grant.
 type MapUser struct {
 	MapID    uuid.UUID
 	Username string
@@ -25,19 +25,14 @@ type MapUser struct {
 // key with no scope may access everything. The zero value is a store with no
 // maps and no users.
 type Store struct {
-	// Maps holds the maps that exist; GetCurrentVersion reads its
-	// CurrentVersion.
 	Maps map[uuid.UUID]store.MapRecord
 
-	// Permissions holds each existing user's effective global permissions.
 	Permissions map[string]store.Permissions
 
-	// MapPermissions holds each user's effective per-map grants.
 	MapPermissions map[MapUser]store.MapPermission
 
-	// APIKeyScopes holds, per scoped API key, the maps in its scope, each
-	// with its version whitelist (empty: every version). A key absent here
-	// is unscoped.
+	// APIKeyScopes maps a scoped key to its maps and their version whitelists
+	// (empty: every version). A key absent here is unscoped.
 	APIKeyScopes map[uuid.UUID]map[uuid.UUID][]string
 
 	// Err, when set, fails every lookup.

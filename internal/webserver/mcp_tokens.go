@@ -19,32 +19,28 @@ import (
 )
 
 const (
-	// maxMCPTokenNameLen caps an MCP token's name, in characters.
 	maxMCPTokenNameLen = 100
-	// maxMCPTokenMaps caps the maps a token's map list may name on
-	// creation, since each one is looked up and permission-checked.
+	// maxMCPTokenMaps bounds the lookups and permission checks one creation
+	// makes.
 	maxMCPTokenMaps = 1000
 )
 
-// mcpTokenRequest is the body of POST /mcp-tokens. ExpiresAt is optional:
-// omitted or null, the token is valid until revoked. Grants is what the
-// token may do; whatever it leaves out, the token can't do, reading
-// included.
+// mcpTokenRequest's nil ExpiresAt means valid until revoked. Whatever Grants
+// leave out, reading included, the token can't do.
 type mcpTokenRequest struct {
 	Name      string               `json:"name"`
 	ExpiresAt *time.Time           `json:"expiresAt"`
 	Grants    store.MCPTokenGrants `json:"grants"`
 }
 
-// createdMCPToken is the response to POST /mcp-tokens: the stored record
-// plus the token itself, which is never returned again.
+// createdMCPToken carries the token itself, which is never returned again.
 type createdMCPToken struct {
 	store.MCPTokenRecord
 
 	Token string `json:"token"`
 }
 
-// Errors returned by validateMCPTokenRequest; their text is the 400 response body.
+// The errors' text is the 400 response body.
 var (
 	errMCPTokenNameRequired = errors.New("name is required")
 	errMCPTokenNameTooLong  = fmt.Errorf("name must be at most %d characters", maxMCPTokenNameLen)
@@ -52,8 +48,6 @@ var (
 	errMCPTokenTooManyMaps  = fmt.Errorf("grants.mapIds may name at most %d maps", maxMCPTokenMaps)
 )
 
-// validateMCPTokenRequest trims req's name and checks it and the expiry
-// against now.
 func validateMCPTokenRequest(req mcpTokenRequest, now time.Time) (mcpTokenRequest, error) {
 	req.Name = strings.TrimSpace(req.Name)
 
@@ -71,10 +65,8 @@ func validateMCPTokenRequest(req mcpTokenRequest, now time.Time) (mcpTokenReques
 	return req, nil
 }
 
-// requireInteractiveCaller rejects a request authenticated by an API key
-// with a 403. An API key is short-lived and may be scoped to some maps; one
-// that could mint itself a long-lived, unscoped MCP token would escape both
-// limits. It returns true when the caller may continue.
+// requireInteractiveCaller answers 403 for an API key: one that could mint a
+// long-lived, unscoped MCP token would escape both its lifetime and its scope.
 func requireInteractiveCaller(w http.ResponseWriter, r *http.Request) bool {
 	if _, ok := auth.APIKeyIDFromContext(r.Context()); ok {
 		http.Error(w, "api keys can't manage mcp tokens", http.StatusForbidden)
@@ -84,8 +76,7 @@ func requireInteractiveCaller(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// MCPTokensListHandler serves GET /mcp-tokens: the caller's own active MCP
-// tokens, without their secrets.
+// MCPTokensListHandler serves GET /mcp-tokens: the caller's own active tokens.
 func MCPTokensListHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !requireInteractiveCaller(w, r) {
@@ -96,13 +87,10 @@ func MCPTokensListHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// MCPTokenCreateHandler serves POST /mcp-tokens: issues the caller a new
-// MCP token, for use on /mcp only, limited to the request's grants. The
-// token is in the response and nowhere else; it can't be shown again.
-// Tokens are always issued to the caller themselves, never on someone
-// else's behalf, so even an admin can't mint a token that acts as another
-// user. A token's map list may only name maps the caller can see (see
-// requireVisibleMaps). Grants can't be changed after creation.
+// MCPTokenCreateHandler serves POST /mcp-tokens. The token is shown only in the
+// response. Tokens are only ever issued to the caller, so not even an admin can
+// mint one acting as another user, and its map list may only name maps the
+// caller can see.
 func MCPTokenCreateHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !requireInteractiveCaller(w, r) {
@@ -147,12 +135,9 @@ func MCPTokenCreateHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// requireVisibleMaps checks that username may see every map in mapIDs,
-// writing a 400 naming the first one they can't and returning false
-// otherwise. Listing a map its owner can't see would grant the token
-// nothing, so it can only be a mistake; and without this check, the
-// foreign key on the map list would tell a caller which map ids exist. A
-// map that doesn't exist therefore gets the same response as a hidden one.
+// requireVisibleMaps answers 400 naming the first map username can't see. Such
+// a map would grant nothing, and without the check the foreign key would reveal
+// which ids exist, so a missing map gets the same answer as a hidden one.
 func requireVisibleMaps(w http.ResponseWriter, r *http.Request, st *store.Store, username string, mapIDs []uuid.UUID) bool {
 	for _, id := range mapIDs {
 		visible, err := mapVisibleTo(r.Context(), st, id, username)
@@ -170,7 +155,6 @@ func requireVisibleMaps(w http.ResponseWriter, r *http.Request, st *store.Store,
 	return true
 }
 
-// mapVisibleTo reports whether id exists and username may see it.
 func mapVisibleTo(ctx context.Context, st *store.Store, id uuid.UUID, username string) (bool, error) {
 	m, err := st.GetMap(ctx, id)
 	if errors.Is(err, store.ErrMapNotFound) {
@@ -184,17 +168,14 @@ func mapVisibleTo(ctx context.Context, st *store.Store, id uuid.UUID, username s
 	return access.New(st).UserCanViewMap(ctx, username, m)
 }
 
-// describeMCPTokenGrants renders g for an audit log entry, e.g.
-// "maps=rw- layers=r-- geoObjects=--- createMaps=false allMaps=false
-// mapIds=2".
+// describeMCPTokenGrants renders e.g. "maps=rw- layers=r-- geoObjects=---
+// createMaps=false allMaps=false mapIds=2".
 func describeMCPTokenGrants(g store.MCPTokenGrants) string {
 	return fmt.Sprintf("maps=%s layers=%s geoObjects=%s createMaps=%v allMaps=%v mapIds=%d",
 		describeMCPTokenAccess(g.Maps), describeMCPTokenAccess(g.Layers), describeMCPTokenAccess(g.GeoObjects),
 		g.CreateMaps, g.AllMaps, len(g.MapIDs))
 }
 
-// describeMCPTokenAccess renders a as three flags: r(ead), w(rite) and
-// d(elete), with "-" for each one not granted.
 func describeMCPTokenAccess(a store.MCPTokenAccess) string {
 	flag := func(set bool, c byte) byte {
 		if set {
@@ -207,8 +188,8 @@ func describeMCPTokenAccess(a store.MCPTokenAccess) string {
 	return string([]byte{flag(a.Read, 'r'), flag(a.Write, 'w'), flag(a.Delete, 'd')})
 }
 
-// MCPTokenDeleteHandler serves DELETE /mcp-tokens/{id}: revokes one of the
-// caller's own MCP tokens.
+// MCPTokenDeleteHandler serves DELETE /mcp-tokens/{id} for the caller's own
+// tokens.
 func MCPTokenDeleteHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !requireInteractiveCaller(w, r) {
@@ -220,7 +201,7 @@ func MCPTokenDeleteHandler(st *store.Store) http.HandlerFunc {
 }
 
 // UserMCPTokensListHandler serves GET /users/{username}/mcp-tokens
-// (admin-only): username's active MCP tokens.
+// (admin-only).
 func UserMCPTokensListHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		listMCPTokens(w, r, st, r.PathValue("username"))
@@ -228,14 +209,13 @@ func UserMCPTokensListHandler(st *store.Store) http.HandlerFunc {
 }
 
 // UserMCPTokenDeleteHandler serves DELETE /users/{username}/mcp-tokens/{id}
-// (admin-only): revokes one of username's MCP tokens, e.g. one that leaked.
+// (admin-only), e.g. for a leaked token.
 func UserMCPTokenDeleteHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		revokeMCPToken(w, r, st, r.PathValue("username"))
 	}
 }
 
-// listMCPTokens writes username's active MCP tokens.
 func listMCPTokens(w http.ResponseWriter, r *http.Request, st *store.Store, username string) {
 	tokens, err := st.ListMCPTokens(r.Context(), username)
 	if err != nil {
@@ -246,8 +226,6 @@ func listMCPTokens(w http.ResponseWriter, r *http.Request, st *store.Store, user
 	httputil.WriteJSON(w, http.StatusOK, tokens)
 }
 
-// revokeMCPToken revokes the token named by the {id} path value, if it
-// belongs to username.
 func revokeMCPToken(w http.ResponseWriter, r *http.Request, st *store.Store, username string) {
 	id, ok := httputil.PathUUID(w, r, "id", "mcp token id")
 	if !ok {
@@ -264,12 +242,8 @@ func revokeMCPToken(w http.ResponseWriter, r *http.Request, st *store.Store, use
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// addCreatedMapToMCPToken adds mapID, which the request has just created, to
-// the map list of the MCP token (if any) that authenticated it: a token
-// limited to a list of maps could otherwise not touch the map it made. A
-// token with AllMaps already reaches it. A failure is logged rather than
-// returned, since the map exists either way and the response has to say
-// so; the token then just can't reach it.
+// addCreatedMapToMCPToken lets a token limited to a map list reach the map it
+// just created. A failure is only logged, since the map exists either way.
 func addCreatedMapToMCPToken(r *http.Request, st *store.Store, mapID uuid.UUID) {
 	token, ok := auth.MCPTokenFromContext(r.Context())
 	if !ok || token.Grants.AllMaps {

@@ -12,21 +12,14 @@ import (
 	"nilswitt.dev/tileserve-go/internal/tilearchive"
 )
 
-// defaultPollInterval is used if a remote's configured poll interval is
-// non-positive (shouldn't happen — the admin API validates it — but a
-// worker must never busy-loop on a zero-duration ticker).
+// defaultPollInterval keeps a worker from busy-looping if the interval is
+// somehow non-positive.
 const defaultPollInterval = 5 * time.Minute
 
-// runRemote runs remote's periodic sync loop until ctx is canceled: an
-// immediate sync on start, then one every remote.PollIntervalSec, or
-// whenever a signal arrives on trigger — from Manager.Trigger (an
-// admin-requested sync) or from runListener, which also runs for the
-// duration of this call and sends to trigger whenever the remote pushes a
-// change over its own /ws that this worker mirrors, so a synced change
-// usually arrives well before the next poll tick. Each run's outcome is
-// persisted via st.SetSyncRemoteStatus for observability, and its log lines
-// are recorded in logs for the admin UI's log view (see Manager.Logs).
-// Meant to be launched in its own goroutine by Manager.
+// runRemote syncs immediately, then every PollIntervalSec or whenever trigger
+// fires: from Manager.Trigger or from runListener, which forwards the remote's
+// pushed changes so they usually arrive well before the next poll. Outcomes go
+// to SetSyncRemoteStatus and logs.
 func runRemote(ctx context.Context, st *store.Store, dataRoot string, perms tilearchive.ArchivePerms, remote store.SyncRemote, privateKey *rsa.PrivateKey, serverUUID uuid.UUID, trigger chan struct{}, logs *LogStore) {
 	interval := time.Duration(remote.PollIntervalSec) * time.Second
 	if interval <= 0 {
@@ -63,9 +56,7 @@ func runRemote(ctx context.Context, st *store.Store, dataRoot string, perms tile
 	}
 }
 
-// runOnce performs a single sync pass for remote and records its outcome.
-// Errors are logged, not propagated — a failed sync tick is retried on the
-// next tick/trigger, not treated as fatal to the worker loop.
+// runOnce logs errors instead of returning them: the next tick retries.
 func runOnce(ctx context.Context, st *store.Store, dataRoot string, perms tilearchive.ArchivePerms, remote store.SyncRemote, privateKey *rsa.PrivateKey, serverUUID uuid.UUID, logs *LogStore) {
 	start := time.Now()
 	status, errMsg := "ok", ""

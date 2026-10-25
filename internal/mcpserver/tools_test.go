@@ -14,16 +14,15 @@ const (
 	argLatitude  = "latitude"
 	argLongitude = "longitude"
 
-	// Names of the alias, layer and group the calls address.
 	testAlias = "stable"
 	testLayer = "roads"
 	testGroup = "public"
 	testCity  = "Bonn"
 )
 
-// toolCalls is a call of every tool, at least once, with the request
-// echoHandler sees for it: pattern|path|query|{name}|user|content type|body.
-// TestToolGrants reuses each tool's first entry as a valid call.
+// toolCalls holds the request echoHandler sees for each tool:
+// pattern|path|query|{name}|user|content type|body. TestToolGrants reuses each
+// tool's first entry as a valid call.
 var toolCalls = []struct {
 	name string
 	tool string
@@ -262,7 +261,6 @@ var toolCalls = []struct {
 	},
 }
 
-// sampleArgs returns the arguments of tool's first entry in toolCalls.
 func sampleArgs(t *testing.T, tool string) map[string]any {
 	t.Helper()
 

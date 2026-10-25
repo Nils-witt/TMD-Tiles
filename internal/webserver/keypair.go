@@ -14,9 +14,7 @@ import (
 	"nilswitt.dev/tileserve-go/internal/store"
 )
 
-// generatedKeyBits is the RSA modulus size used for keys this server
-// generates on an admin's behalf, matching the minimum this server itself
-// requires when registering a public key (see store.minRSAKeyBits).
+// generatedKeyBits matches store.minRSAKeyBits.
 const generatedKeyBits = 2048
 
 type keyPairResponse struct {
@@ -24,15 +22,9 @@ type keyPairResponse struct {
 	PublicKeyPEM  string `json:"publicKeyPem"`
 }
 
-// GenerateKeyPairHandler serves POST /keys/generate (admin-only): generates
-// a fresh RSA key pair server-side and returns both halves PEM-encoded,
-// without persisting anything. It exists purely as a convenience so the
-// vanilla-JS admin UI doesn't require external tooling (e.g. openssl) to
-// bootstrap a key pair when registering a user's API key — the caller is
-// responsible for keeping the private key and submitting only the public
-// half wherever a key gets registered; this server never stores it. Sync
-// remotes don't use this: they all authenticate with this server's own
-// persistent key pair instead (see ServerPublicKeyHandler).
+// GenerateKeyPairHandler serves POST /keys/generate (admin-only): a fresh RSA
+// key pair, PEM-encoded and never stored, so registering an API key needs no
+// external tooling.
 func GenerateKeyPairHandler(_ *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		key, err := rsa.GenerateKey(rand.Reader, generatedKeyBits)
@@ -64,16 +56,9 @@ type serverPublicKeyResponse struct {
 	PublicKeyPEM string `json:"publicKeyPem"`
 }
 
-// ServerPublicKeyHandler serves GET /server/public-key (admin-only): returns
-// this server's own persistent RSA public key (see internal/serverkey,
-// generated once on first startup and reused thereafter), PEM-encoded. An
-// admin copies this, together with this server's own serverUuid (see
-// GET /version), into another tileserve-go instance's "API keys" form to
-// register this server as a sync client there — the key must be registered
-// under id = this server's serverUuid, since that's the value this server
-// signs its JWTs' `kid` with. Every sync remote this server pulls from is
-// authenticated with this same key and identity (see internal/sync.Manager),
-// not a key pair or id generated per remote.
+// ServerPublicKeyHandler serves GET /server/public-key (admin-only). An admin
+// registers it on another instance as an API key with this server's UUID as id,
+// since that is the `kid` this server signs with for every remote.
 func ServerPublicKeyHandler(_ *store.Store, keysDir string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		pemBytes, err := os.ReadFile(filepath.Join(keysDir, serverkey.PublicKeyFileName)) //nolint:gosec // G304: keysDir is a server-operator-supplied startup flag, not request input

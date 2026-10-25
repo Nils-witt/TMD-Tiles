@@ -14,12 +14,9 @@ import (
 	"testing"
 )
 
-// testTileData is the placeholder file content used for fixture tile entries
-// throughout this file.
 const testTileData = "tile-data"
 
-// buildZip writes a zip archive to path containing the given entries. A
-// trailing "/" in name marks a directory entry.
+// buildZip treats a trailing "/" in a name as a directory entry.
 func buildZip(t *testing.T, path string, entries map[string]string) {
 	t.Helper()
 
@@ -47,8 +44,6 @@ func buildZip(t *testing.T, path string, entries map[string]string) {
 	}
 }
 
-// buildTar writes a tar archive (optionally gzip-compressed) to path
-// containing the given regular-file entries.
 func buildTar(t *testing.T, path string, gzipped bool, entries map[string]string) {
 	t.Helper()
 
@@ -244,7 +239,6 @@ func TestExtractBudgetCharge(t *testing.T) {
 	}
 }
 
-// Entry names used by TestExtractEnforcesBudget.
 const (
 	budgetTile1 = "1/1/1.png"
 	budgetTile2 = "1/1/2.png"
@@ -427,7 +421,6 @@ func TestWriteTileIndex(t *testing.T) {
 	}
 }
 
-// mustMkdirAll is os.MkdirAll, failing the test on error.
 func mustMkdirAll(t *testing.T, path string) {
 	t.Helper()
 
@@ -436,7 +429,6 @@ func mustMkdirAll(t *testing.T, path string) {
 	}
 }
 
-// mustWriteFile is os.WriteFile, failing the test on error.
 func mustWriteFile(t *testing.T, path string, content []byte) {
 	t.Helper()
 
@@ -450,22 +442,20 @@ func TestEnsureTileIndexes(t *testing.T) {
 
 	dataRoot := t.TempDir()
 
-	// overlay "a": version "1" already has an (arbitrary, pre-existing)
-	// index.json that must be left untouched.
+	// a/1 already has an index.json that must be left untouched.
 	v1Dir := filepath.Join(dataRoot, "a", "1")
 	mustMkdirAll(t, v1Dir)
 	mustWriteFile(t, filepath.Join(v1Dir, "index.json"), []byte("existing"))
 
-	// overlay "a": version "2" is missing index.json and has tiles.
+	// a/2 has tiles but no index.json.
 	v2Dir := filepath.Join(dataRoot, "a", "2")
 	mustMkdirAll(t, filepath.Join(v2Dir, "4", "8"))
 	mustWriteFile(t, filepath.Join(v2Dir, "4", "8", "16.png"), []byte("tile"))
 
-	// overlay "a": an in-progress upload staging dir, which must be skipped
-	// (non-numeric name).
+	// An in-progress upload's staging dir must be skipped.
 	mustMkdirAll(t, filepath.Join(dataRoot, "a", ".upload-123"))
 
-	// overlay "b": version "1" missing index.json, no tiles at all.
+	// b/1 has neither index.json nor tiles.
 	v3Dir := filepath.Join(dataRoot, "b", "1")
 	mustMkdirAll(t, v3Dir)
 
@@ -476,10 +466,6 @@ func TestEnsureTileIndexes(t *testing.T) {
 	assertTileIndexesBackfilled(t, dataRoot, v1Dir, v2Dir, v3Dir)
 }
 
-// assertTileIndexesBackfilled checks the postconditions of the
-// TestEnsureTileIndexes scenario above: a's pre-existing index.json is
-// untouched, a/2 and b/1 got backfilled with the right tile lists, and the
-// in-progress upload staging dir was left alone.
 func assertTileIndexesBackfilled(t *testing.T, dataRoot, v1Dir, v2Dir, v3Dir string) {
 	t.Helper()
 

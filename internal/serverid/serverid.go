@@ -1,7 +1,5 @@
-// Package serverid ensures this tileserve-go instance has a persistent
-// identifier of its own, generated once on first startup and stored under
-// the configured keys directory — mirroring internal/serverkey, which
-// persists this same instance's RSA key pair the same way.
+// Package serverid gives this instance a persistent UUID, stored in the keys
+// directory next to serverkey's key pair.
 package serverid
 
 import (
@@ -13,23 +11,17 @@ import (
 	"github.com/google/uuid"
 )
 
-// FileName is the file EnsureServerUUID reads and writes within the keys
-// directory.
+// FileName is the server UUID file within the keys directory.
 const FileName = "server.uuid"
 
-// EnsureServerUUID makes sure dir contains a server.uuid file holding a
-// UUIDv7, generating one and writing it if the file doesn't already exist,
-// and returns it. An existing UUIDv7 is left untouched and returned as-is,
-// so this is safe — and returns the same value — on every startup.
+// EnsureServerUUID returns the UUIDv7 in dir's server.uuid, creating it on
+// first startup.
 //
-// An existing server.uuid of any other version (instances first started
-// before IDs became UUIDv7 got a random v4) is replaced by a fresh UUIDv7,
-// and the old value is returned as replaced; replaced is uuid.Nil
-// otherwise. The replacement is needed because the server UUID doubles as
-// this instance's API key id on its sync remotes, and API keys may only be
-// registered under a UUIDv7. It does break sync with every remote this
-// instance is already registered on, until an admin there re-registers it
-// under the new id, so the caller must tell the operator about it.
+// An existing UUID of another version (instances started before IDs became
+// UUIDv7 got a v4) is replaced and returned as replaced, otherwise uuid.Nil.
+// The server UUID doubles as this instance's API key id on its sync remotes,
+// which only accept UUIDv7, but replacing it breaks sync until each remote
+// re-registers it, so the caller must tell the operator.
 func EnsureServerUUID(dir string) (id, replaced uuid.UUID, err error) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return uuid.UUID{}, uuid.UUID{}, fmt.Errorf("create keys dir: %w", err)
@@ -62,10 +54,8 @@ func EnsureServerUUID(dir string) (id, replaced uuid.UUID, err error) {
 	return id, replaced, nil
 }
 
-// writeFileAtomic writes data to a temporary file next to path and renames
-// it into place, so a crash mid-write can never leave path empty or
-// truncated — which would make the next startup fail to parse it (or, when
-// replacing a legacy ID, lose both the old and the new one).
+// writeFileAtomic renames a temporary file into place, so a crash can't leave
+// path empty or truncated.
 func writeFileAtomic(path string, data []byte) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
 	if err != nil {
@@ -83,8 +73,7 @@ func writeFileAtomic(path string, data []byte) error {
 		return err
 	}
 
-	// CreateTemp creates the file 0600; an instance identifier is meant to be
-	// readable, not a secret.
+	// An instance identifier is meant to be readable, not a secret.
 	if err := os.Chmod(tmp.Name(), 0o644); err != nil { //nolint:gosec // G302: see above
 		return err
 	}

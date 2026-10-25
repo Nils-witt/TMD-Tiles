@@ -1,8 +1,6 @@
-// Package oidc implements the OpenID Connect authorization code flow for
-// tileserve-go: starting sign-in at GET /login/oidc, handling the provider's
-// callback, resolving/provisioning the local account that a verified ID
-// token authenticates as, and ending its sessions again when the provider
-// sends a back-channel logout (see BackchannelLogoutHandler).
+// Package oidc implements OpenID Connect login (authorization code flow),
+// provisions local accounts for verified subjects, accepts provider access
+// tokens as bearer tokens and handles back-channel logout.
 package oidc
 
 import (
@@ -12,7 +10,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -26,12 +24,8 @@ import (
 	"nilswitt.dev/tileserve-go/internal/store"
 )
 
-// Authenticator holds the state needed to run the OpenID Connect
-// authorization code flow against one configured provider: discovery
-// document, ID token verifier, and OAuth2 client config. Construct one with
-// NewAuthenticator at startup; a nil *Authenticator means OIDC login
-// isn't configured, and /login/oidc[/callback] aren't registered at all (see
-// cmd/tileserve-go/main.go).
+// Authenticator runs the authorization code flow against one provider. A nil
+// *Authenticator means OIDC login isn't configured.
 type Authenticator struct {
 	issuer       string
 	provider     *oidc.Provider
@@ -39,9 +33,8 @@ type Authenticator struct {
 	oauth2Config oauth2.Config
 }
 
-// NewAuthenticator discovers the OIDC provider at issuerURL (via its
-// /.well-known/openid-configuration document) and builds an authenticator
-// for the given client, redirecting back to redirectURL after login.
+// NewAuthenticator discovers the provider at issuerURL via its
+// /.well-known/openid-configuration.
 func NewAuthenticator(ctx context.Context, issuerURL, clientID, clientSecret, redirectURL string) (*Authenticator, error) {
 	provider, err := oidc.NewProvider(ctx, issuerURL)
 	if err != nil {
@@ -62,8 +55,8 @@ func NewAuthenticator(ctx context.Context, issuerURL, clientID, clientSecret, re
 	}, nil
 }
 
-// AuthMethodsHandler serves GET /auth/methods, letting a client discover
-// whether OIDC login is enabled before showing that option in the UI.
+// AuthMethodsHandler serves GET /auth/methods, telling the UI whether to offer
+// OIDC login.
 func AuthMethodsHandler(oidcEnabled bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !httputil.RequireMethod(w, r, http.MethodGet) {
@@ -78,22 +71,14 @@ const (
 	oidcStateCookie    = "tileserve_oidc_state"
 	oidcNonceCookie    = "tileserve_oidc_nonce"
 	oidcRedirectCookie = "tileserve_oidc_redirect" //nolint:gosec // G101 false positive: a cookie name constant, not a credential
-	// oidcCookiePath scopes the state/nonce/redirect cookies to the OIDC
-	// routes alone (a browser sends a cookie with this Path for any request
-	// path that path or one nested under it, so it covers both
-	// /login/oidc and /login/oidc/callback below).
+	// oidcCookiePath covers both /login/oidc and /login/oidc/callback.
 	oidcCookiePath = "/login/oidc"
-	// oidcFlowTTL bounds how long a caller has to complete the redirect to
-	// the provider and back before its state/nonce cookies expire.
-	oidcFlowTTL = 5 * time.Minute
+	oidcFlowTTL    = 5 * time.Minute
 )
 
-// LoginHandler serves GET /login/oidc: it starts the authorization code
-// flow by generating a fresh CSRF state value and replay-resistant nonce,
-// stashing both (plus the post-login redirect target) in short-lived
-// cookies, and redirecting the browser to the provider's authorization
-// endpoint. CallbackHandler verifies the state and nonce against these
-// same cookies when the provider redirects back.
+// LoginHandler serves GET /login/oidc: it stores a fresh state, nonce and
+// post-login redirect target in short-lived cookies and redirects to the
+// provider. CallbackHandler checks them on the way back.
 func LoginHandler(auth *Authenticator) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !httputil.RequireMethod(w, r, http.MethodGet) {
@@ -122,14 +107,11 @@ func LoginHandler(auth *Authenticator) http.HandlerFunc {
 	}
 }
 
-// CallbackHandler serves GET /login/oidc/callback: it validates the
-// state/nonce round-tripped via cookies (see LoginHandler), exchanges
-// the authorization code for an ID token, resolves the token's subject
-// to a local account — auto-provisioning one on first login — and
-// issues that account a normal login JWT and refresh token exactly like
-// LoginHandler, handing them to the browser via the redirect target's URL
-// fragment (never a query parameter, so they don't end up in server logs or
-// Referer headers).
+// CallbackHandler serves GET /login/oidc/callback: it checks state and nonce,
+// exchanges the code for an ID token, resolves or provisions the local account
+// and issues a login JWT and refresh token. They are handed over in the
+// redirect's URL fragment, never a query parameter, so they stay out of server
+// logs and Referer headers.
 func CallbackHandler(auth *Authenticator, secret []byte, st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !httputil.RequireMethod(w, r, http.MethodGet) {
@@ -185,10 +167,7 @@ func CallbackHandler(auth *Authenticator, secret []byte, st *store.Store) http.H
 	}
 }
 
-// consumeOIDCFlowCookies reads and clears the state/nonce/redirect cookies
-// set by LoginHandler, returning a safe redirect target (see
-// sanitizeRedirectPath) alongside the expected state and nonce — either may
-// be "" if its cookie was missing or had already expired.
+// consumeOIDCFlowCookies returns "" for a cookie that was missing or expired.
 func consumeOIDCFlowCookies(w http.ResponseWriter, r *http.Request) (redirectTo, state, nonce string) {
 	state, _ = readAndClearOIDCCookie(w, r, oidcStateCookie)
 	nonce, _ = readAndClearOIDCCookie(w, r, oidcNonceCookie)
@@ -202,23 +181,17 @@ func consumeOIDCFlowCookies(w http.ResponseWriter, r *http.Request) (redirectTo,
 type oidcClaims struct {
 	PreferredUsername string `json:"preferred_username"`
 	Email             string `json:"email"`
-	// Groups is the "groups" claim (a fixed name — the common convention
-	// for Keycloak/Okta/Azure AD v2), matched against groups.oidc_group_claim
-	// to sync membership on every login (see syncOIDCGroups). Absent on a
-	// provider that doesn't send it, which is simply empty, not an error.
+	// Groups is matched against groups.oidc_group_claim on every login.
+	// Providers that don't send it simply have no groups.
 	Groups []string `json:"groups"`
-	// SID is the provider's session id, recorded on the login session so a
-	// back-channel logout naming it can end that session (see
-	// BackchannelLogoutHandler). Absent if the provider doesn't support
-	// session ids, in which case only a logout by subject reaches it.
+	// SID lets a back-channel logout by provider session id reach this login
+	// session. Without it, only a logout by subject does.
 	SID string `json:"sid"`
 }
 
-// exchangeAndVerify exchanges an authorization code for tokens, verifies the
-// returned ID token — including that its nonce matches expectedNonce, which
-// rules out a replayed token from a different sign-in attempt — and decodes
-// its profile claims. Every error is already a safe, generic message: it's
-// returned as-is for the caller to hand straight to http.Error.
+// exchangeAndVerify checks the ID token's nonce against expectedNonce, ruling
+// out a token replayed from another sign-in attempt. Its errors are generic and
+// safe to hand straight to http.Error.
 func (auth *Authenticator) exchangeAndVerify(ctx context.Context, code, expectedNonce string) (*oidc.IDToken, oidcClaims, error) {
 	oauth2Token, err := auth.oauth2Config.Exchange(ctx, code)
 	if err != nil {
@@ -247,11 +220,9 @@ func (auth *Authenticator) exchangeAndVerify(ctx context.Context, code, expected
 	return idToken, claims, nil
 }
 
-// resolveOIDCUsername resolves idToken's subject to a local account —
-// regardless of which trusted issuer it came from, see
-// store.FindUserByOIDCSubject — auto-provisioning one via
-// store.CreateOIDCUser on first login as that subject. Group membership is synced against claims only if syncGroups
-// is set (see AccessTokenAuthenticator, whose tokens may not carry groups).
+// resolveOIDCUsername matches the subject regardless of issuer (see
+// store.FindUserByOIDCSubject) and provisions an account on first login. Groups
+// are only synced if syncGroups is set, since access tokens may not carry them.
 func resolveOIDCUsername(ctx context.Context, st *store.Store, idToken *oidc.IDToken, claims oidcClaims, syncGroups bool) (string, error) {
 	username, err := st.FindUserByOIDCSubject(ctx, idToken.Subject)
 	if err == nil {
@@ -280,21 +251,14 @@ func resolveOIDCUsername(ctx context.Context, st *store.Store, idToken *oidc.IDT
 	return u.Username, nil
 }
 
-// syncOIDCGroups best-effort syncs username's group membership against
-// claims' "groups" claim on every login (see
-// store.SyncGroupMembershipByOIDCClaims) — a sync failure is logged, not
-// propagated as a login failure, so an IdP group that can't be linked
+// syncOIDCGroups only logs a failure, so an IdP group that can't be linked
 // doesn't lock its members out.
 func syncOIDCGroups(ctx context.Context, st *store.Store, username string, claims oidcClaims) {
 	if err := st.SyncGroupMembershipByOIDCClaims(ctx, username, claims.Groups); err != nil {
-		//nolint:gosec // G706 false positive: username here is always either an already-resolved local account name or one just assigned by CreateOIDCUser, never raw ID-token claim text; %q also quotes/escapes it against log-line forgery, matching this file's other log.Printf calls
-		log.Printf("oidc: %q: sync group membership failed: %v", username, err)
+		slog.Error("failed to sync oidc group membership", "user", username, "error", err)
 	}
 }
 
-// issueOIDCSession starts a login session for username under the
-// provider's session id sid (may be "") and issues its login JWT and refresh
-// token, same as a password login (see auth.LoginHandler).
 func issueOIDCSession(ctx context.Context, st *store.Store, secret []byte, username, sid string) (token, refreshToken string, err error) {
 	session, err := st.CreateLoginSession(ctx, username, sid, jwt.RefreshTokenTTL)
 	if err != nil {
@@ -309,8 +273,7 @@ func issueOIDCSession(ctx context.Context, st *store.Store, secret []byte, usern
 	return token, session.RefreshToken, nil
 }
 
-// FirstNonEmpty returns the first non-empty string among values, or "" if
-// all are empty.
+// FirstNonEmpty returns the first non-empty value, or "".
 func FirstNonEmpty(values ...string) string {
 	for _, v := range values {
 		if v != "" {
@@ -321,11 +284,9 @@ func FirstNonEmpty(values ...string) string {
 	return ""
 }
 
-// sanitizeRedirectPath returns path if it's a safe same-origin redirect
-// target (an absolute path, no scheme or host smuggled in), otherwise the
-// UI's own default. This is what stands between /login/oidc?redirect=... and
-// an open redirect that walks off with the freshly issued token handed to
-// the callback's own redirect target via a URL fragment.
+// sanitizeRedirectPath allows only same-origin absolute paths, falling back to
+// the UI. It stops /login/oidc?redirect=... from becoming an open redirect that
+// walks off with the freshly issued token.
 func sanitizeRedirectPath(path string) string {
 	if path == "" || path[0] != '/' || strings.HasPrefix(path, "//") || strings.ContainsAny(path, "\\") {
 		return "/ui/"
@@ -334,8 +295,6 @@ func sanitizeRedirectPath(path string) string {
 	return path
 }
 
-// randomOIDCValue returns a random, URL-safe string suitable for an OAuth2
-// state or nonce value.
 func randomOIDCValue() (string, error) {
 	buf := make([]byte, 24)
 	if _, err := rand.Read(buf); err != nil {
@@ -345,16 +304,12 @@ func randomOIDCValue() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
-// requestIsHTTPS reports whether r arrived over HTTPS, directly or (per
-// convention) via a reverse proxy that terminated TLS and set
-// X-Forwarded-Proto — used to decide whether the OIDC flow cookies get the
-// Secure attribute.
+// requestIsHTTPS also trusts X-Forwarded-Proto from a TLS-terminating proxy. It
+// only decides the cookies' Secure attribute.
 func requestIsHTTPS(r *http.Request) bool {
 	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 }
 
-// setOIDCCookie sets one of the flow cookies (state/nonce/redirect),
-// scoped to oidcCookiePath and expiring after oidcFlowTTL.
 func setOIDCCookie(w http.ResponseWriter, r *http.Request, name, value string) {
 	//nolint:gosec // G124 false positive: Secure is set via requestIsHTTPS(r) below; gosec's checker only recognizes a literal bool
 	http.SetCookie(w, &http.Cookie{
@@ -368,10 +323,8 @@ func setOIDCCookie(w http.ResponseWriter, r *http.Request, name, value string) {
 	})
 }
 
-// readAndClearOIDCCookie reads one of the flow cookies and immediately
-// expires it (single-use, whether or not the caller ends up using the
-// value) — a stale state/nonce/redirect cookie from an abandoned sign-in
-// attempt must never be reusable by a later one.
+// readAndClearOIDCCookie expires the cookie whether or not the value is used,
+// so a cookie from an abandoned sign-in can't be reused by a later one.
 func readAndClearOIDCCookie(w http.ResponseWriter, r *http.Request, name string) (string, bool) {
 	//nolint:gosec // G124 false positive: Secure is set via requestIsHTTPS(r) below; gosec's checker only recognizes a literal bool
 	http.SetCookie(w, &http.Cookie{

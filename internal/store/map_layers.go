@@ -19,18 +19,16 @@ import (
 const MaxLayerNameRunes = 64
 
 var (
-	// ErrMapLayerNotFound is returned when a map layer lookup finds no matching row.
+	// ErrMapLayerNotFound reports a missing map layer.
 	ErrMapLayerNotFound = errors.New("map layer not found")
-	// ErrMapLayerColorInvalid is returned when a layer color isn't "#rrggbb".
+	// ErrMapLayerColorInvalid reports a color that isn't "#rrggbb".
 	ErrMapLayerColorInvalid = errors.New("layer color must be #rrggbb")
-	// ErrMapLayerInvalid is returned when saving a map layer references a map or version that does not exist.
+	// ErrMapLayerInvalid reports a map or version that doesn't exist.
 	ErrMapLayerInvalid = errors.New("map or version does not exist")
 )
 
-// mapLayerModel is the GORM-mapped form of one row in map_version_layers: a
-// named GeoJSON document attached to a specific map version. The composite
-// (map_uuid, version) foreign key to map_versions is added by Migrate (see
-// foreignKeys), so deleting a version drops its layers.
+// Deleting a version drops its layers through the foreign key Migrate adds (see
+// foreignKeys).
 type mapLayerModel struct {
 	MapUUID   uuid.UUID `gorm:"column:map_uuid;type:uuid;primaryKey"`
 	Version   string    `gorm:"column:version;primaryKey"`
@@ -43,15 +41,12 @@ type mapLayerModel struct {
 	UpdatedBy string    `gorm:"column:updated_by;not null"`
 }
 
-// TableName implements the gorm.Tabler interface.
 func (mapLayerModel) TableName() string { return "map_version_layers" }
 
-// MapLayerInfo describes one GeoJSON layer of a map version, without its
-// (potentially large) data.
+// MapLayerInfo describes a layer without its potentially large data.
 type MapLayerInfo struct {
 	Name string `json:"name"`
-	// Color is the "#rrggbb" color the layer is drawn in, or nil when the
-	// layer has none picked and the client chooses one.
+	// Color is nil when the client picks one.
 	Color     *string   `json:"color"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
@@ -66,17 +61,13 @@ type MapLayerRecord struct {
 	Data json.RawMessage `json:"-"`
 }
 
-// ValidLayerName reports whether name is usable as a layer name: 1 to
-// MaxLayerNameRunes characters without surrounding whitespace, control
-// characters or "/" (names are also URL path segments), and not "." or "..".
+// ValidLayerName allows 1 to MaxLayerNameRunes characters without surrounding
+// whitespace, control characters or "/" (names are URL path segments), and not
+// "." or "..".
 func ValidLayerName(name string) bool {
 	return validEntityName(name, MaxLayerNameRunes)
 }
 
-// validEntityName is the shared rule behind ValidLayerName and
-// ValidGeoObjectGroupName (see geo_object_groups.go): 1 to maxRunes
-// characters without surrounding whitespace, control characters or "/"
-// (both names are also used as URL path segments), and not "." or "..".
 func validEntityName(name string, maxRunes int) bool {
 	if name == "" || name == "." || name == ".." || name != strings.TrimSpace(name) {
 		return false
@@ -97,8 +88,8 @@ func validEntityName(name string, maxRunes int) bool {
 
 var layerColorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
-// NormalizeLayerColor returns color in its stored form (lower-case
-// "#rrggbb"), or ErrMapLayerColorInvalid if it isn't a color of that form.
+// NormalizeLayerColor lower-cases a "#rrggbb" color, or returns
+// ErrMapLayerColorInvalid.
 func NormalizeLayerColor(color string) (string, error) {
 	if !layerColorPattern.MatchString(color) {
 		return "", ErrMapLayerColorInvalid
@@ -109,9 +100,8 @@ func NormalizeLayerColor(color string) (string, error) {
 
 const mapLayerInfoColumns = "name, color, created_at, updated_at, created_by, updated_by"
 
-// ListMapLayers returns the layers of mapID's version ordered by name,
-// without their data. A version without layers (or an unknown one) yields an
-// empty list.
+// ListMapLayers returns the layers of mapID's version ordered by name, without
+// their data.
 func (s *Store) ListMapLayers(ctx context.Context, mapID uuid.UUID, version string) ([]MapLayerInfo, error) {
 	layers := []MapLayerInfo{}
 
@@ -134,7 +124,7 @@ func (s *Store) GetMapLayer(ctx context.Context, mapID uuid.UUID, version, name 
 		data string
 	)
 
-	// data is read as text so the driver hands back the JSON document verbatim.
+	// Read as text so the driver hands back the JSON verbatim.
 	res := s.db.WithContext(ctx).Raw(`
 		SELECT name, color, created_at, updated_at, created_by, updated_by, data::text
 		FROM map_version_layers
@@ -155,12 +145,9 @@ func (s *Store) GetMapLayer(ctx context.Context, mapID uuid.UUID, version, name 
 	return rec, nil
 }
 
-// SetMapLayer creates the layer name on mapID's version, or replaces its data
-// if it already exists (keeping its creation time and author). data must be a
-// valid JSON document. A non-nil color (see NormalizeLayerColor) is stored
-// with the layer; nil keeps the color of an existing layer. It returns
-// ErrMapLayerInvalid if that map/version combination doesn't exist in
-// map_versions.
+// SetMapLayer creates the layer or replaces its data, which must be valid JSON.
+// A nil color keeps an existing layer's color. It returns ErrMapLayerInvalid
+// for an unknown map version.
 func (s *Store) SetMapLayer(ctx context.Context, mapID uuid.UUID, version, name string, data []byte, color *string, actor string) (MapLayerInfo, error) {
 	var info MapLayerInfo
 
@@ -184,10 +171,8 @@ func (s *Store) SetMapLayer(ctx context.Context, mapID uuid.UUID, version, name 
 	return info, nil
 }
 
-// SetMapLayerColor changes the color of an existing layer (nil removes it) and
-// records the change as an update, so a sync notices it. color must come from
-// NormalizeLayerColor. It returns ErrMapLayerNotFound if the layer doesn't
-// exist.
+// SetMapLayerColor records the change as an update, so a sync notices it. color
+// must come from NormalizeLayerColor; nil removes it.
 func (s *Store) SetMapLayerColor(ctx context.Context, mapID uuid.UUID, version, name string, color *string, actor string) (MapLayerInfo, error) {
 	var info MapLayerInfo
 
@@ -208,8 +193,7 @@ func (s *Store) SetMapLayerColor(ctx context.Context, mapID uuid.UUID, version, 
 	return info, nil
 }
 
-// DeleteMapLayer removes one layer, or returns ErrMapLayerNotFound if it
-// doesn't exist.
+// DeleteMapLayer returns ErrMapLayerNotFound if the layer doesn't exist.
 func (s *Store) DeleteMapLayer(ctx context.Context, mapID uuid.UUID, version, name string) error {
 	res := s.db.WithContext(ctx).Exec(`DELETE FROM map_version_layers WHERE map_uuid = ? AND version = ? AND name = ?`, mapID, version, name)
 	if res.Error != nil {
@@ -223,11 +207,8 @@ func (s *Store) DeleteMapLayer(ctx context.Context, mapID uuid.UUID, version, na
 	return nil
 }
 
-// UpsertSyncedMapLayer creates or overwrites a locally-mirrored layer,
-// preserving the remote's CreatedAt/UpdatedAt/CreatedBy/UpdatedBy verbatim
-// (mirroring UpsertSyncedGeoObject) rather than resetting them to
-// now()/the sync actor. It returns ErrMapLayerInvalid if the version hasn't
-// been recorded locally.
+// UpsertSyncedMapLayer keeps the remote's timestamps and authors verbatim. It
+// returns ErrMapLayerInvalid if the version isn't recorded locally.
 func (s *Store) UpsertSyncedMapLayer(ctx context.Context, mapID uuid.UUID, version string, rec MapLayerRecord) error {
 	err := s.db.WithContext(ctx).Exec(`
 		INSERT INTO map_version_layers (map_uuid, version, name, data, color, created_at, updated_at, created_by, updated_by)

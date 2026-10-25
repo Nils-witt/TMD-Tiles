@@ -25,41 +25,28 @@ func TokenWithinLifetime(claims *jwt.RegisteredClaims, now time.Time) bool {
 		claims.ExpiresAt.Sub(now) <= maxAPIKeyTokenLifetime
 }
 
-// APIKeySigningKeyResolver resolves a registered API key's id — which IS
-// the JWT `kid` header a caller sets — to the username it authenticates as
-// and its registered RSA public key PEM. *store.Store satisfies this
-// automatically via ResolveAPIKeySigningKey; it's declared as its own
-// interface here (rather than depending on *store.Store directly) so tests
-// can substitute a fake without a live Postgres connection.
+// APIKeySigningKeyResolver resolves an API key id, which is the JWT `kid`, to
+// the username it authenticates as and its RSA public key PEM.
 type APIKeySigningKeyResolver interface {
 	ResolveAPIKeySigningKey(ctx context.Context, id uuid.UUID) (username, publicKeyPEM string, err error)
 }
 
-// LoginSessionChecker reports whether the login session a login JWT belongs
-// to (its "sid" claim) is still active, i.e. exists and hasn't been revoked,
-// e.g. by an OIDC back-channel logout. *store.Store satisfies this via
-// LoginSessionActive.
+// LoginSessionChecker reports whether a login session exists and hasn't been
+// revoked, e.g. by an OIDC back-channel logout.
 type LoginSessionChecker interface {
 	LoginSessionActive(ctx context.Context, id uuid.UUID) (bool, error)
 }
 
-// CredentialStore is the server-side state ParseBearerToken consults beyond
-// the shared secret: API keys' registered public keys and login sessions.
-// *store.Store satisfies it.
+// CredentialStore is what ParseBearerToken consults beyond the shared secret.
 type CredentialStore interface {
 	APIKeySigningKeyResolver
 	LoginSessionChecker
 }
 
-// resolveTokenKey returns the jwt.Keyfunc parseBearerToken parses with: a
-// token with no `kid` header is a human login/refresh JWT, verified against
-// secret; one WITH a `kid` header is an API-key JWT, verified against the
-// public key registered for that key id via resolver. A keyfunc has no way
-// to report anything beyond the signing key itself, so on a successful
-// API-key resolution it records the DB-resolved identity into
-// *resolvedUsername/*isAPIKeyToken/*resolvedAPIKeyID for parseBearerToken to
-// use afterward — that identity, not the token's own `sub` claim, is what a
-// caller ultimately authenticates as (see parseBearerToken's doc comment).
+// resolveTokenKey verifies a token without `kid` against secret and one with
+// `kid` against that API key's registered public key. A Keyfunc can only return
+// the key, so the database-resolved identity is written through the pointer
+// arguments.
 func resolveTokenKey(ctx context.Context, secret []byte, resolver APIKeySigningKeyResolver, resolvedUsername *string, isAPIKeyToken *bool, resolvedAPIKeyID *uuid.UUID) jwt.Keyfunc {
 	return func(t *jwt.Token) (any, error) {
 		kidRaw, hasKid := t.Header["kid"]
@@ -115,23 +102,12 @@ func BearerTokenFromRequest(r *http.Request) string {
 	return tokenString
 }
 
-// ParseBearerToken extracts and validates a bearer credential from the
-// request's Authorization header or ?token= query parameter. Every
-// credential is a JWT: one with no `kid` header is a human login/refresh
-// token (HS256, shared secret, subject trusted as claimed, and rejected once
-// the login session named by its "sid" claim is revoked — see
-// loginSessionActive); one WITH a
-// `kid` header is an API-key token (RS256, verified against the public key
-// registered for that key id via resolver) whose identity comes from that
-// DB lookup, never from the token's own `sub` claim — a caller can't claim
-// to be a different user than the one their key is registered under just by
-// setting a different subject. API-key tokens are additionally capped at
-// maxAPIKeyTokenLifetime regardless of what they claim (see
-// TokenWithinLifetime). hadToken is false if the request supplied no
-// token at all (distinct from supplying an invalid one), so callers can
-// tell "anonymous" apart from "bad credentials". apiKeyID is the zero UUID
-// for a human login/refresh token (which never carries one); it is only
-// ever non-zero alongside a successfully validated API-key token.
+// ParseBearerToken validates the request's bearer token (see
+// BearerTokenFromRequest). A token without `kid` is a login JWT, rejected once
+// its login session is revoked. A token with `kid` is an API-key JWT whose
+// identity comes from the database, never from `sub`, and whose lifetime is
+// capped (see TokenWithinLifetime). hadToken tells an anonymous request apart
+// from bad credentials; apiKeyID is only non-zero for a valid API-key token.
 func ParseBearerToken(secret []byte, creds CredentialStore, r *http.Request) (username string, apiKeyID uuid.UUID, hadToken, valid bool) {
 	tokenString := BearerTokenFromRequest(r)
 	if tokenString == "" {
@@ -167,11 +143,8 @@ func ParseBearerToken(secret []byte, creds CredentialStore, r *http.Request) (us
 	return resolvedUsername, resolvedAPIKeyID, true, true
 }
 
-// loginSessionActive reports whether a login JWT whose "sid" claim is
-// sessionID may still be used. It fails closed: a malformed sid, or a lookup
-// error, counts as inactive. A token with no sid at all was issued before
-// login sessions existed and is accepted until it expires (at most
-// defaultTokenTTL after the upgrade); every token issued since carries one.
+// loginSessionActive fails closed on a malformed sid or a lookup error. A token
+// without a sid predates login sessions and is accepted until it expires.
 func loginSessionActive(ctx context.Context, sessions LoginSessionChecker, sessionID string) bool {
 	if sessionID == "" {
 		return true

@@ -14,32 +14,24 @@ const (
 	// before being throttled.
 	loginBurst = 10
 
-	// loginRefill is how long it takes a throttled client to earn back one
-	// attempt: 5 a minute, 300 an hour per client, sustained.
+	// 5 attempts a minute, 300 an hour per client, sustained.
 	loginRefill = 12 * time.Second
 
-	// loginSweepInterval is how often take drops buckets that have refilled
-	// completely, which are indistinguishable from having none, so the map
-	// only holds clients that failed recently.
+	// Fully refilled buckets are indistinguishable from none, so sweeping them
+	// keeps only recently failing clients in the map.
 	loginSweepInterval = time.Minute
 
-	// ipv6PrefixBits groups IPv6 clients by /64, the smallest block a site is
-	// usually given, so rotating through one's own addresses doesn't reset
-	// the limit.
+	// ipv6PrefixBits groups IPv6 clients by /64, so rotating through one's own
+	// addresses doesn't reset the limit.
 	ipv6PrefixBits = 64
 )
 
-// LoginLimiter throttles failed password logins per client IP, as a brake on
-// online password guessing against local accounts. Each client gets a token
-// bucket of loginBurst attempts that refills one per loginRefill. Every
-// attempt spends a token up front, so concurrent requests
-// can't overrun the limit, and a successful login gives its token back, so
-// only failures count: many users behind one NAT logging in correctly are
-// never throttled.
-//
-// Clients are keyed by the trusted client IP (see httputil.ClientIP), never
-// by username, so an attacker can't lock a legitimate user out by failing
-// logins in their name. It is safe for concurrent use.
+// LoginLimiter throttles failed password logins per client IP with a token
+// bucket. Every attempt spends a token up front, so concurrent requests can't
+// overrun the limit, and a successful login refunds it, so many users behind
+// one NAT logging in correctly are never throttled. Clients are keyed by IP,
+// never username, so an attacker can't lock a user out by failing logins in
+// their name. It is safe for concurrent use.
 type LoginLimiter struct {
 	trustedProxies []*net.IPNet
 	now            func() time.Time
@@ -49,14 +41,12 @@ type LoginLimiter struct {
 	lastSweep time.Time
 }
 
-// loginBucket is one client's remaining attempts as of updated.
 type loginBucket struct {
 	tokens  float64
 	updated time.Time
 }
 
-// NewLoginLimiter returns a LoginLimiter that resolves client IPs believing
-// the forwarding headers of trustedProxies only.
+// NewLoginLimiter believes forwarding headers only from trustedProxies.
 func NewLoginLimiter(trustedProxies []*net.IPNet) *LoginLimiter {
 	return &LoginLimiter{
 		trustedProxies: trustedProxies,
@@ -65,7 +55,6 @@ func NewLoginLimiter(trustedProxies []*net.IPNet) *LoginLimiter {
 	}
 }
 
-// clientKey returns the bucket key for r's client.
 func (l *LoginLimiter) clientKey(r *http.Request) string {
 	ip := httputil.ClientIP(r, l.trustedProxies)
 	if ip == nil {
@@ -79,8 +68,8 @@ func (l *LoginLimiter) clientKey(r *http.Request) string {
 	return ip.String()
 }
 
-// take spends one attempt for key. If none is left it spends nothing and
-// returns false along with how long until the next attempt is available.
+// take spends nothing when no attempt is left and returns how long until the
+// next one is available.
 func (l *LoginLimiter) take(key string) (ok bool, retryAfter time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -105,7 +94,6 @@ func (l *LoginLimiter) take(key string) (ok bool, retryAfter time.Duration) {
 	return true, 0
 }
 
-// refund gives back an attempt spent by take, for a login that succeeded.
 func (l *LoginLimiter) refund(key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -119,8 +107,7 @@ func (l *LoginLimiter) refund(key string) {
 	b.tokens = min(loginBurst, b.tokens+1)
 }
 
-// sweep drops full buckets at most once per loginSweepInterval. The caller
-// must hold l.mu.
+// sweep must be called with l.mu held.
 func (l *LoginLimiter) sweep(now time.Time) {
 	if now.Sub(l.lastSweep) < loginSweepInterval {
 		return
@@ -135,7 +122,6 @@ func (l *LoginLimiter) sweep(now time.Time) {
 	}
 }
 
-// refill credits b with the attempts earned since it was last updated.
 func (b *loginBucket) refill(now time.Time) {
 	if elapsed := now.Sub(b.updated); elapsed > 0 {
 		b.tokens = min(loginBurst, b.tokens+float64(elapsed)/float64(loginRefill))

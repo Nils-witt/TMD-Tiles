@@ -19,7 +19,6 @@ const (
 	goodMCPToken   = store.MCPTokenPrefix + "good"
 	brokenMCPToken = store.MCPTokenPrefix + "broken"
 
-	// errMCPTokenRequired is the response to a request without an MCP token.
 	errMCPTokenRequired = "an mcp token is required\n" //nolint:gosec // G101: a response body, not a credential
 )
 
@@ -37,7 +36,6 @@ func (fakeMCPTokens) ResolveMCPToken(_ context.Context, token string) (store.Res
 func TestMCPTokenMiddleware(t *testing.T) {
 	t.Parallel()
 
-	// next reports who it served and whether the token's grants came along.
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, _ := MCPTokenFromContext(r.Context())
 		_, _ = fmt.Fprintf(w, "next:%s:%v", UsernameFromContext(r.Context()), token.Grants.CreateMaps)

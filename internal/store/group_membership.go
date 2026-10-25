@@ -11,10 +11,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// groupMemberModel is the GORM-mapped form of one row in group_members —
-// there's no public record type for it since membership is never read back
-// as a standalone entity (see GetPermissions/GetMapPermission's joins
-// instead).
 type groupMemberModel struct {
 	GroupID  uuid.UUID `gorm:"column:group_id;type:uuid;primaryKey"`
 	Username string    `gorm:"column:username;primaryKey"`
@@ -23,14 +19,9 @@ type groupMemberModel struct {
 
 func (groupMemberModel) TableName() string { return "group_members" }
 
-// SyncGroupMembershipByOIDCClaims replaces username's group memberships
-// with exactly the groups whose oidc_group_claim appears in claimValues (the
-// ID token's "groups" claim; deduplicated, blanks skipped), auto-creating a
-// group for any value that doesn't match one yet (see
-// getOrCreateGroupByOIDCClaim). Called on every successful OIDC login (see
-// the auth/oidc package) since a user's IdP group membership can change
-// between logins and must stay in sync — group membership is never
-// locally/manually managed.
+// SyncGroupMembershipByOIDCClaims sets username's groups to exactly those
+// linked to claimValues, creating groups for unknown values. It runs on every
+// OIDC login, since membership is only ever managed by the IdP.
 func (s *Store) SyncGroupMembershipByOIDCClaims(ctx context.Context, username string, claimValues []string) error {
 	ids := make([]uuid.UUID, 0, len(claimValues))
 	seen := make(map[string]bool, len(claimValues))
@@ -53,13 +44,8 @@ func (s *Store) SyncGroupMembershipByOIDCClaims(ctx context.Context, username st
 	return s.replaceGroupMembership(ctx, username, ids)
 }
 
-// replaceGroupMembership fully replaces username's group_members rows with
-// ids. ids may be empty — a user with no IdP groups ends up in no groups at
-// all, since this is a full resync, not an incremental add. Group
-// resolution/creation happens before this replacing transaction (rather
-// than inside it) so a name-collision retry (see
-// getOrCreateGroupByOIDCClaim) never has to unwind a partially-aborted
-// transaction.
+// replaceGroupMembership runs after groups are resolved, so a name-collision
+// retry in getOrCreateGroupByOIDCClaim never has to unwind this transaction.
 func (s *Store) replaceGroupMembership(ctx context.Context, username string, ids []uuid.UUID) error {
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("username = ?", username).Delete(&groupMemberModel{}).Error; err != nil {
@@ -79,17 +65,15 @@ func (s *Store) replaceGroupMembership(ctx context.Context, username string, ids
 	}
 
 	s.permsCache.invalidate(username)
-	// Which maps the old or new groups grant access to isn't known here, so
-	// drop every per-map entry for username rather than leaving a group
-	// they just left granting its per-map access until the entry expires.
+	// Which maps the groups grant isn't known here, so drop every per-map entry
+	// of username.
 	s.mapPermCache.invalidateWhere(func(k mapPermKey) bool { return k.username == username })
 
 	return nil
 }
 
-// IsGroupMember reports whether username currently belongs to group groupID.
-// Uncached: it's only consulted when deciding who to notify of a group's
-// permission change, which is rare.
+// IsGroupMember is uncached: it's only used to decide who to notify of a
+// group's permission change.
 func (s *Store) IsGroupMember(ctx context.Context, groupID uuid.UUID, username string) (bool, error) {
 	var count int64
 
@@ -103,17 +87,9 @@ func (s *Store) IsGroupMember(ctx context.Context, groupID uuid.UUID, username s
 	return count > 0, nil
 }
 
-// getOrCreateGroupByOIDCClaim resolves the group linked to claimValue via
-// oidc_group_claim, auto-creating one — named claimValue, with every
-// permission flag false and no per-map grants — the first time a login
-// references an IdP group this server hasn't seen before. This mirrors
-// CreateOIDCUser's "least privilege; an admin grants whatever access is
-// appropriate afterward" precedent: the group exists and its members are
-// tracked, but it grants nothing until an admin opts it into some
-// capability via PUT /groups/{id}. "oidc-sync" is recorded in
-// created_by/updated_by so an admin can tell an auto-created group apart
-// from one they made themselves — not a real username, same as
-// audit_logs.actor isn't constrained to be one.
+// getOrCreateGroupByOIDCClaim creates a group granting nothing the first time a
+// login names an unknown IdP group, like CreateOIDCUser: an admin opts it into
+// capabilities later. "oidc-sync" as its author marks it as auto-created.
 func (s *Store) getOrCreateGroupByOIDCClaim(ctx context.Context, claimValue string) (uuid.UUID, error) {
 	id, err := s.findGroupByOIDCClaim(ctx, claimValue)
 	if err == nil {
@@ -133,11 +109,9 @@ func (s *Store) getOrCreateGroupByOIDCClaim(ctx context.Context, claimValue stri
 		return uuid.UUID{}, fmt.Errorf("create group: %w", err)
 	}
 
-	// Unique violation on the insert above is ambiguous: either a
-	// concurrent sync just linked claimValue first (recheck and use it), or
-	// the name collides with some other, differently-linked group's
-	// existing name (retry once with a random suffix, same disambiguation
-	// CreateOIDCUser uses for a colliding username).
+	// A unique violation means either a concurrent sync linked claimValue
+	// first, or the name is taken by another group, which a random suffix
+	// resolves.
 	if id, err := s.findGroupByOIDCClaim(ctx, claimValue); err == nil {
 		return id, nil
 	}
@@ -155,8 +129,6 @@ func (s *Store) getOrCreateGroupByOIDCClaim(ctx context.Context, claimValue stri
 	return id, nil
 }
 
-// findGroupByOIDCClaim returns the id of the group linked to claimValue, or
-// ErrGroupNotFound if none is.
 func (s *Store) findGroupByOIDCClaim(ctx context.Context, claimValue string) (uuid.UUID, error) {
 	var id uuid.UUID
 
@@ -172,8 +144,6 @@ func (s *Store) findGroupByOIDCClaim(ctx context.Context, claimValue string) (uu
 	return id, nil
 }
 
-// insertOIDCGroup creates a new, all-permissions-false group named name,
-// linked to claimValue.
 func (s *Store) insertOIDCGroup(ctx context.Context, claimValue, name string) (uuid.UUID, error) {
 	const actor = "oidc-sync"
 
@@ -192,16 +162,10 @@ func (s *Store) insertOIDCGroup(ctx context.Context, claimValue, name string) (u
 	return g.ID, nil
 }
 
-// EnsureOIDCAdminGroup makes the group linked to the OIDC groups-claim value
-// claimValue grant admin, creating it (see getOrCreateGroupByOIDCClaim) if
-// no login has referenced it yet. Admin then follows the IdP: membership is
-// fully re-synced from the claim on every login, so whoever the IdP adds to
-// or removes from that group gains or loses admin at their next login,
-// with no per-user flag to clean up.
-//
-// It runs on every startup, so an admin who unticks is_admin on this group
-// in the UI gets it back at the next restart: the configuration wins. It
-// reports whether anything changed, for the caller to log.
+// EnsureOIDCAdminGroup makes the group linked to claimValue grant admin,
+// creating it if needed. Since membership is re-synced from the claim on every
+// login, admin then follows the IdP. It runs on every startup, so the
+// configuration wins over the UI. It reports whether anything changed.
 func (s *Store) EnsureOIDCAdminGroup(ctx context.Context, claimValue string) (changed bool, err error) {
 	id, err := s.getOrCreateGroupByOIDCClaim(ctx, claimValue)
 	if err != nil {
@@ -221,8 +185,7 @@ func (s *Store) EnsureOIDCAdminGroup(ctx context.Context, claimValue string) (ch
 		return false, nil
 	}
 
-	// Same reasoning as UpdateGroup: the group's members aren't cheaply
-	// enumerable here, so drop every cached permission entry.
+	// The group's members aren't cheaply enumerable, as in UpdateGroup.
 	s.permsCache.clear()
 	s.mapPermCache.clear()
 

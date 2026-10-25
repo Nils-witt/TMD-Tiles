@@ -6,21 +6,18 @@ import (
 	"nilswitt.dev/tileserve-go/internal/events"
 )
 
-// Change is one mutation that has just succeeded, described once for both
-// of its records: the audit log entry, whose entityId packs the ids of the
-// entity and its parents into one string, and the realtime event, which
-// carries them as separate fields so the WebSocket filter can tell who may
-// hear of it. Building both from the same fields means they can't drift
-// apart. Make one with the constructor for its entity, and pass it to
-// Record.
+// Change describes a successful mutation once for both its audit log entry,
+// whose entityId packs the ids of the entity and its parents, and its realtime
+// event, which carries them separately for the WebSocket filter. Building both
+// from one value means they can't drift apart. Make one with the constructor
+// for its entity.
 type Change struct {
 	entity, action, entityID, detail string
 
-	// The event's fields; id is the entity's own id, without its parents'.
+	// id is the entity's own id, without its parents'.
 	id, mapID, version, username, groupID string
 }
 
-// event is the change notice c publishes.
 func (c Change) event() events.Event {
 	return events.Event{
 		Type:     events.TypeChange,
@@ -34,9 +31,7 @@ func (c Change) event() events.Event {
 	}
 }
 
-// withDetail returns detail prefixed by the fixed leading words of an audit
-// detail, which identify the entity's context ("map=... version=...",
-// "owner=..."), separated by a space if detail isn't empty.
+// withDetail joins prefix and detail with a space if detail isn't empty.
 func withDetail(prefix, detail string) string {
 	if detail == "" {
 		return prefix
@@ -45,8 +40,7 @@ func withDetail(prefix, detail string) string {
 	return prefix + " " + detail
 }
 
-// Map is a change to map mapID itself, such as creating, updating, copying
-// or deleting it.
+// Map is a change to map mapID itself.
 func Map(action string, mapID uuid.UUID, detail string) Change {
 	id := mapID.String()
 
@@ -60,8 +54,7 @@ func MapOwner(action string, mapID uuid.UUID, owner string) Change {
 	return Change{entity: events.EntityMapOwner, action: action, entityID: id, detail: "owner=" + owner, id: id, mapID: id}
 }
 
-// MapVersion is a change to version of map mapID, such as uploading or
-// deleting it.
+// MapVersion is a change to version of map mapID.
 func MapVersion(action string, mapID uuid.UUID, version string) Change {
 	m := mapID.String()
 
@@ -79,8 +72,6 @@ func GeoObjectGroup(action string, mapID uuid.UUID, version, name, detail string
 	return versionChild(events.EntityGeoObjectGroup, action, mapID, version, name, detail)
 }
 
-// versionChild is a change to something identified by name within version
-// of map mapID.
 func versionChild(entity, action string, mapID uuid.UUID, version, name, detail string) Change {
 	m := mapID.String()
 
@@ -97,9 +88,8 @@ func MapAlias(action string, mapID uuid.UUID, alias, detail string) Change {
 	return Change{entity: events.EntityMapAlias, action: action, entityID: m + ":" + alias, detail: detail, id: alias, mapID: m}
 }
 
-// MapPermission is a change to username's grant on map mapID. Its event
-// reaches username even once they can no longer see the map, so they hear
-// of a revocation.
+// MapPermission is a change to username's grant on map mapID. Its event reaches
+// username even once they can't see the map, so they hear of a revocation.
 func MapPermission(action string, mapID uuid.UUID, username, detail string) Change {
 	m := mapID.String()
 
@@ -120,8 +110,7 @@ func GroupMapPermission(action string, mapID, groupID uuid.UUID, detail string) 
 	}
 }
 
-// GeoObject is a change to geo object objectID of version of map mapID. Its
-// detail starts with "map=<mapID> version=<version>", followed by detail.
+// GeoObject is a change to geo object objectID of version of map mapID.
 func GeoObject(action string, mapID uuid.UUID, version string, objectID uuid.UUID, detail string) Change {
 	m, id := mapID.String(), objectID.String()
 
@@ -131,9 +120,8 @@ func GeoObject(action string, mapID uuid.UUID, version string, objectID uuid.UUI
 	}
 }
 
-// MCPToken is a change to MCP token tokenID of owner. Its detail starts with
-// "owner=<owner>", followed by detail, and its event reaches the owner, who
-// manages their own tokens.
+// MCPToken is a change to owner's MCP token tokenID. Its event reaches the
+// owner.
 func MCPToken(action string, tokenID uuid.UUID, owner, detail string) Change {
 	id := tokenID.String()
 
@@ -143,8 +131,8 @@ func MCPToken(action string, tokenID uuid.UUID, owner, detail string) Change {
 	}
 }
 
-// Admin is a change to an entity only admins hear of: a user, group, API
-// key, API key scope or sync remote, identified by id.
+// Admin is a change only admins hear of: a user, group, API key, API key scope
+// or sync remote.
 func Admin(entity, action, id, detail string) Change {
 	return Change{entity: entity, action: action, entityID: id, detail: detail, id: id}
 }

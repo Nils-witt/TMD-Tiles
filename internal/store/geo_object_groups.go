@@ -14,20 +14,16 @@ import (
 const MaxGeoObjectGroupNameRunes = 64
 
 var (
-	// ErrGeoObjectGroupNotFound is returned when a geo object group lookup finds no matching row.
+	// ErrGeoObjectGroupNotFound reports a missing geo object group.
 	ErrGeoObjectGroupNotFound = errors.New("geo object group not found")
-	// ErrGeoObjectGroupColorInvalid is returned when a group color isn't "#rrggbb".
+	// ErrGeoObjectGroupColorInvalid reports a color that isn't "#rrggbb".
 	ErrGeoObjectGroupColorInvalid = errors.New("group color must be #rrggbb")
-	// ErrGeoObjectGroupInvalid is returned when saving a geo object group references a map or version that does not exist.
+	// ErrGeoObjectGroupInvalid reports a map or version that doesn't exist.
 	ErrGeoObjectGroupInvalid = errors.New("map or version does not exist")
 )
 
-// geoObjectGroupModel is the GORM-mapped form of one row in
-// geo_object_groups: a named group geo objects of a specific map version may
-// belong to, without any data of its own beyond a name and an optional
-// color. The composite (map_uuid, version) foreign key to map_versions is
-// added by Migrate (see foreignKeys), so deleting a version drops its
-// groups.
+// Deleting a version drops its groups through the foreign key Migrate adds (see
+// foreignKeys).
 type geoObjectGroupModel struct {
 	MapUUID   uuid.UUID `gorm:"column:map_uuid;type:uuid;primaryKey"`
 	Version   string    `gorm:"column:version;primaryKey"`
@@ -39,14 +35,12 @@ type geoObjectGroupModel struct {
 	UpdatedBy string    `gorm:"column:updated_by;not null"`
 }
 
-// TableName implements the gorm.Tabler interface.
 func (geoObjectGroupModel) TableName() string { return "geo_object_groups" }
 
 // GeoObjectGroupInfo describes one geo object group of a map version.
 type GeoObjectGroupInfo struct {
 	Name string `json:"name"`
-	// Color is the "#rrggbb" color geo objects of this group are drawn in,
-	// or nil when the group has none picked and the client chooses one.
+	// Color is nil when the client picks one.
 	Color     *string   `json:"color"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
@@ -54,18 +48,14 @@ type GeoObjectGroupInfo struct {
 	UpdatedBy string    `json:"updatedBy"`
 }
 
-// ValidGeoObjectGroupName reports whether name is usable as a geo object
-// group name — the same rules as ValidLayerName (see its doc comment):
-// groups are also referenced as URL path segments, and their name is their
-// identity (there is no rename; deleting and recreating one under a new name
-// is the way, same as for layers).
+// ValidGeoObjectGroupName applies ValidLayerName's rules: groups are also URL
+// path segments, and their name is their identity.
 func ValidGeoObjectGroupName(name string) bool {
 	return validEntityName(name, MaxGeoObjectGroupNameRunes)
 }
 
-// NormalizeGeoObjectGroupColor returns color in its stored form (lower-case
-// "#rrggbb"), or ErrGeoObjectGroupColorInvalid if it isn't a color of that
-// form.
+// NormalizeGeoObjectGroupColor lower-cases a "#rrggbb" color, or returns
+// ErrGeoObjectGroupColorInvalid.
 func NormalizeGeoObjectGroupColor(color string) (string, error) {
 	if !layerColorPattern.MatchString(color) {
 		return "", ErrGeoObjectGroupColorInvalid
@@ -76,9 +66,7 @@ func NormalizeGeoObjectGroupColor(color string) (string, error) {
 
 const geoObjectGroupInfoColumns = "name, color, created_at, updated_at, created_by, updated_by"
 
-// ListGeoObjectGroups returns the geo object groups of mapID's version
-// ordered by name. A version without groups (or an unknown one) yields an
-// empty list.
+// ListGeoObjectGroups returns the groups of mapID's version ordered by name.
 func (s *Store) ListGeoObjectGroups(ctx context.Context, mapID uuid.UUID, version string) ([]GeoObjectGroupInfo, error) {
 	groups := []GeoObjectGroupInfo{}
 
@@ -94,12 +82,9 @@ func (s *Store) ListGeoObjectGroups(ctx context.Context, mapID uuid.UUID, versio
 	return groups, nil
 }
 
-// SetGeoObjectGroup creates the group name on mapID's version, or updates its
-// color if it already exists (keeping its creation time and author). A
-// non-nil color (see NormalizeGeoObjectGroupColor) is stored with the group;
-// nil keeps the color of an existing group and leaves a new one without one.
-// It returns ErrGeoObjectGroupInvalid if that map/version combination
-// doesn't exist in map_versions.
+// SetGeoObjectGroup creates the group or updates its color. A nil color keeps
+// an existing group's color. It returns ErrGeoObjectGroupInvalid for an unknown
+// map version.
 func (s *Store) SetGeoObjectGroup(ctx context.Context, mapID uuid.UUID, version, name string, color *string, actor string) (GeoObjectGroupInfo, error) {
 	var info GeoObjectGroupInfo
 
@@ -122,10 +107,8 @@ func (s *Store) SetGeoObjectGroup(ctx context.Context, mapID uuid.UUID, version,
 	return info, nil
 }
 
-// SetGeoObjectGroupColor changes the color of an existing group (nil removes
-// it) and records the change as an update, so a sync notices it. color must
-// come from NormalizeGeoObjectGroupColor. It returns ErrGeoObjectGroupNotFound
-// if the group doesn't exist.
+// SetGeoObjectGroupColor records the change as an update, so a sync notices it.
+// color must come from NormalizeGeoObjectGroupColor; nil removes it.
 func (s *Store) SetGeoObjectGroupColor(ctx context.Context, mapID uuid.UUID, version, name string, color *string, actor string) (GeoObjectGroupInfo, error) {
 	var info GeoObjectGroupInfo
 
@@ -146,10 +129,7 @@ func (s *Store) SetGeoObjectGroupColor(ctx context.Context, mapID uuid.UUID, ver
 	return info, nil
 }
 
-// DeleteGeoObjectGroup removes one group. Its geo objects are not deleted,
-// only ungrouped: geo_object_group_members rows for it go with it (ON DELETE
-// CASCADE, see foreignKeys), but geo_objects itself is untouched. It returns
-// ErrGeoObjectGroupNotFound if it doesn't exist.
+// DeleteGeoObjectGroup ungroups its geo objects without deleting them.
 func (s *Store) DeleteGeoObjectGroup(ctx context.Context, mapID uuid.UUID, version, name string) error {
 	res := s.db.WithContext(ctx).Exec(`DELETE FROM geo_object_groups WHERE map_uuid = ? AND version = ? AND name = ?`, mapID, version, name)
 	if res.Error != nil {
@@ -163,11 +143,9 @@ func (s *Store) DeleteGeoObjectGroup(ctx context.Context, mapID uuid.UUID, versi
 	return nil
 }
 
-// UpsertSyncedGeoObjectGroup creates or overwrites a locally-mirrored geo
-// object group, preserving the remote's CreatedAt/UpdatedAt/CreatedBy/
-// UpdatedBy verbatim (mirroring UpsertSyncedMapLayer) rather than resetting
-// them to now()/the sync actor. It returns ErrGeoObjectGroupInvalid if the
-// version hasn't been recorded locally.
+// UpsertSyncedGeoObjectGroup keeps the remote's timestamps and authors
+// verbatim. It returns ErrGeoObjectGroupInvalid if the version isn't recorded
+// locally.
 func (s *Store) UpsertSyncedGeoObjectGroup(ctx context.Context, mapID uuid.UUID, version string, g GeoObjectGroupInfo) error {
 	err := s.db.WithContext(ctx).Exec(`
 		INSERT INTO geo_object_groups (map_uuid, version, name, color, created_at, updated_at, created_by, updated_by)

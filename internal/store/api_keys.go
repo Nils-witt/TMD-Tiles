@@ -8,34 +8,29 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
-// minRSAKeyBits is the smallest RSA modulus size accepted for an API key's
-// public key.
 const minRSAKeyBits = 2048
 
 var (
-	// ErrInvalidAPIKey is returned when an API key JWT names an unknown or revoked key.
+	// ErrInvalidAPIKey reports an API key JWT naming an unknown or revoked key.
 	ErrInvalidAPIKey = errors.New("invalid or revoked api key")
-	// ErrAPIKeyNotFound is returned when looking up a specific key by id finds no row.
+	// ErrAPIKeyNotFound reports a missing API key.
 	ErrAPIKeyNotFound = errors.New("api key not found")
-	// ErrInvalidPublicKeyPEM is returned when a submitted public key isn't a
-	// PEM-encoded RSA public key of at least minRSAKeyBits.
+	// ErrInvalidPublicKeyPEM reports a public key that isn't a PEM RSA key of
+	// at least minRSAKeyBits.
 	ErrInvalidPublicKeyPEM = errors.New("public key must be a PEM-encoded RSA public key of at least 2048 bits")
-	// ErrAPIKeyIDExists is returned when the caller-supplied id for a new API
-	// key is already registered.
+	// ErrAPIKeyIDExists reports an API key id that is already registered.
 	ErrAPIKeyIDExists = errors.New("api key id already exists")
 )
 
-// APIKeyRecord is the persisted (non-secret) form of an API key. ID doubles
-// as the JWT `kid` a caller must set to authenticate as this key — there is
-// no separate secret or hash: the server only ever stores the caller's
-// public key (see CreateAPIKey), never a private key.
+// APIKeyRecord is an API key. ID is the JWT `kid` its holder signs with; only
+// the holder's public key is stored, never a secret.
 type APIKeyRecord struct {
 	ID           uuid.UUID  `json:"id" gorm:"column:id;type:uuid;primaryKey"`
 	PublicKeyPEM string     `json:"-" gorm:"column:public_key_pem;not null;default:''"`
@@ -45,19 +40,15 @@ type APIKeyRecord struct {
 	CreatedBy    string     `json:"createdBy" gorm:"column:created_by;not null"`
 	LastUsedAt   *time.Time `json:"lastUsedAt,omitempty" gorm:"column:last_used_at"`
 	RevokedAt    *time.Time `json:"-" gorm:"column:revoked_at"`
-	// Scoped reports whether this key is restricted to a subset of maps/
-	// versions (see api_key_scopes.go). A key with no scopes set is
-	// unrestricted regardless of this flag; Scoped only ever narrows access
-	// once true, it never widens it.
+	// Scoped, once true, only ever narrows access (see api_key_scopes.go).
 	Scoped bool `json:"scoped" gorm:"column:scoped;not null;default:false"`
 }
 
 // TableName implements the gorm.Tabler interface.
 func (APIKeyRecord) TableName() string { return "api_keys" }
 
-// validateRSAPublicKeyPEM parses pemStr as a PKIX-encoded RSA public key
-// (the format produced by GenerateKeyPairHandler and x509.MarshalPKIXPublicKey
-// generally) and rejects anything under minRSAKeyBits.
+// validateRSAPublicKeyPEM expects PKIX, as produced by
+// x509.MarshalPKIXPublicKey.
 func validateRSAPublicKeyPEM(pemStr string) error {
 	block, _ := pem.Decode([]byte(pemStr))
 	if block == nil {
@@ -77,18 +68,11 @@ func validateRSAPublicKeyPEM(pemStr string) error {
 	return nil
 }
 
-// CreateAPIKey registers publicKeyPEM (caller-generated, >=2048-bit RSA,
-// PKIX-encoded PEM) as a new API key for username, labeled name, under the
-// caller-supplied id. id is always explicit — for an ordinary human key it's
-// typically a freshly generated UUID; for a key representing another
-// tileserve-go server (see internal/sync), it must be that server's own
-// persistent serverUuid (see internal/serverid), since that's the value the
-// remote server signs its JWTs' `kid` with. The server never sees a private
-// key: the caller alone is responsible for signing JWTs with the matching
-// private key and presenting them as bearer tokens (see
-// ResolveAPIKeySigningKey). It returns ErrInvalidPublicKeyPEM if publicKeyPEM
-// doesn't parse as required, ErrUserNotFound if username doesn't exist, or
-// ErrAPIKeyIDExists if id is already registered.
+// CreateAPIKey registers publicKeyPEM (PKIX, RSA of at least minRSAKeyBits) for
+// username under id. For a key representing another tileserve-go server, id
+// must be that server's UUID (see internal/serverid), since it signs its JWTs'
+// `kid` with it. It returns ErrInvalidPublicKeyPEM, ErrUserNotFound or
+// ErrAPIKeyIDExists.
 func (s *Store) CreateAPIKey(ctx context.Context, username, name, createdBy, publicKeyPEM string, id uuid.UUID) (APIKeyRecord, error) {
 	if err := validateRSAPublicKeyPEM(publicKeyPEM); err != nil {
 		return APIKeyRecord{}, err
@@ -117,8 +101,7 @@ func (s *Store) CreateAPIKey(ctx context.Context, username, name, createdBy, pub
 	return rec, nil
 }
 
-// ListAPIKeys returns every non-revoked API key belonging to username, most
-// recently created first.
+// ListAPIKeys returns username's non-revoked API keys, newest first.
 func (s *Store) ListAPIKeys(ctx context.Context, username string) ([]APIKeyRecord, error) {
 	keys := []APIKeyRecord{}
 
@@ -133,8 +116,8 @@ func (s *Store) ListAPIKeys(ctx context.Context, username string) ([]APIKeyRecor
 	return keys, nil
 }
 
-// RevokeAPIKey revokes id, if it belongs to username and isn't already
-// revoked. It returns ErrAPIKeyNotFound otherwise.
+// RevokeAPIKey returns ErrAPIKeyNotFound unless id is username's and not yet
+// revoked.
 func (s *Store) RevokeAPIKey(ctx context.Context, username string, id uuid.UUID) error {
 	res := s.db.WithContext(ctx).Model(&APIKeyRecord{}).
 		Where("id = ? AND username = ? AND revoked_at IS NULL", id, username).
@@ -150,25 +133,18 @@ func (s *Store) RevokeAPIKey(ctx context.Context, username string, id uuid.UUID)
 	return nil
 }
 
-// apiKeySigningKey is the cached form of a resolved key: the username it
-// authenticates as, its registered public key PEM (parsing that PEM into an
-// *rsa.PublicKey happens in internal/webserver, which owns all JWT
-// verification concerns and already depends on golang-jwt), and whether it's
-// scope-restricted (see api_key_scopes.go) — cached alongside the rest since
-// ResolveAPIKeySigningKey already fetches the row on every API-key-
-// authenticated request, letting apiKeyScopedFlag reuse this cache entry
-// instead of a second round trip.
+// apiKeySigningKey also caches the scoped flag, since ResolveAPIKeySigningKey
+// fetches the row on every API-key request anyway, sparing apiKeyScopedFlag a
+// round trip.
 type apiKeySigningKey struct {
 	username     string
 	publicKeyPEM string
 	scoped       bool
 }
 
-// ResolveAPIKeySigningKey resolves keyID — a JWT's `kid` header, which IS
-// api_keys.id — to the username it authenticates as and its registered
-// public key PEM. It returns ErrInvalidAPIKey if keyID is unknown or
-// revoked. Results are cached for cacheTTL, keyed by id, since this runs on
-// every API-key-authenticated request.
+// ResolveAPIKeySigningKey resolves keyID (the JWT `kid`) to its username and
+// public key PEM, or ErrInvalidAPIKey. Results are cached, since this runs on
+// every API-key request.
 func (s *Store) ResolveAPIKeySigningKey(ctx context.Context, keyID uuid.UUID) (username, publicKeyPEM string, err error) {
 	if v, ok := s.apiKeyCache.get(keyID); ok {
 		return v.username, v.publicKeyPEM, nil
@@ -193,10 +169,8 @@ func (s *Store) ResolveAPIKeySigningKey(ctx context.Context, keyID uuid.UUID) (u
 	return username, publicKeyPEM, nil
 }
 
-// apiKeyScopedFlag reports whether apiKeyID is scope-restricted, reusing the
-// apiKeyCache entry ResolveAPIKeySigningKey populates on every API-key-
-// authenticated request when available, falling back to a direct lookup
-// otherwise. It returns ErrInvalidAPIKey if keyID is unknown or revoked.
+// apiKeyScopedFlag reuses the apiKeyCache entry when available. It returns
+// ErrInvalidAPIKey for an unknown or revoked key.
 func (s *Store) apiKeyScopedFlag(ctx context.Context, apiKeyID uuid.UUID) (bool, error) {
 	if v, ok := s.apiKeyCache.get(apiKeyID); ok {
 		return v.scoped, nil
@@ -216,12 +190,11 @@ func (s *Store) apiKeyScopedFlag(ctx context.Context, apiKeyID uuid.UUID) (bool,
 	return scoped, nil
 }
 
-// TouchAPIKeyLastUsed best-effort records that id was just used, logging
-// (rather than propagating) any failure: it's observability, not a
-// correctness requirement, so it must never fail an authenticated request.
+// TouchAPIKeyLastUsed only logs a failure: it's observability and must never
+// fail an authenticated request.
 func (s *Store) TouchAPIKeyLastUsed(ctx context.Context, id uuid.UUID) {
 	err := s.db.WithContext(ctx).Exec(`UPDATE api_keys SET last_used_at = now() WHERE id = ?`, id).Error
 	if err != nil {
-		log.Printf("touch api key last_used_at for %s: %v", id, err)
+		slog.Warn("failed to touch api key last_used_at", "api_key_id", id, "error", err)
 	}
 }

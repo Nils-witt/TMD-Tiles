@@ -16,8 +16,6 @@ import (
 	"nilswitt.dev/tileserve-go/internal/store"
 )
 
-// testKeyPair generates a fresh RSA key pair for tests, matching what
-// NewClient signs with.
 func testKeyPair(t *testing.T) *rsa.PrivateKey {
 	t.Helper()
 
@@ -29,10 +27,8 @@ func testKeyPair(t *testing.T) *rsa.PrivateKey {
 	return key
 }
 
-// requireAPIKeyJWT wraps handler, rejecting any request whose bearer token
-// isn't a validly-signed RS256 JWT naming wantKeyID as its `kid` and
-// verifiable against wantKey's public half — mimicking the remote server's
-// own auth gate closely enough to exercise Client's request-building.
+// requireAPIKeyJWT mimics the remote's auth gate closely enough to exercise
+// Client's request building.
 func requireAPIKeyJWT(t *testing.T, wantKeyID uuid.UUID, wantKey *rsa.PrivateKey, handler http.HandlerFunc) http.HandlerFunc {
 	t.Helper()
 

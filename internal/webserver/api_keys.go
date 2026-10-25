@@ -1,4 +1,4 @@
-// Package webserver implements the HTTP handlers for tileserve-go's API.
+// Package webserver implements the HTTP API handlers.
 package webserver
 
 import (
@@ -16,29 +16,22 @@ import (
 	"nilswitt.dev/tileserve-go/internal/store"
 )
 
-// apiKeyRequest carries a caller-generated public key to register — the
-// server never sees or stores a private key (see store.CreateAPIKey). ID is
-// always required and must be a UUIDv7 (see parseAPIKeyID): for an ordinary
-// key it's typically a freshly generated one; for a key representing another
-// tileserve-go server (see internal/sync), it must be that server's own
-// persistent serverUuid.
+// apiKeyRequest's ID must be a UUIDv7. For a key representing another
+// tileserve-go server, it must be that server's UUID.
 type apiKeyRequest struct {
 	ID           string `json:"id"`
 	Name         string `json:"name"`
 	PublicKeyPEM string `json:"publicKeyPem"`
 }
 
-// Errors returned by parseAPIKeyID; their text is the 400 response body.
+// The errors' text is the 400 response body.
 var (
 	errAPIKeyIDInvalid = errors.New("id must be a valid uuid")
 	errAPIKeyIDNotV7   = errors.New("id must be a UUIDv7")
 )
 
-// parseAPIKeyID parses s as the id of a new API key and rejects anything but
-// an RFC 9562 UUIDv7. Version 7 keeps the api_keys primary key index
-// time-ordered, like every id this server mints itself. Only creation checks
-// this: keys registered before the rule keep working, since lookups by
-// `kid` accept any version.
+// parseAPIKeyID only accepts UUIDv7, keeping the primary key index
+// time-ordered. Only creation checks this, so older keys keep working.
 func parseAPIKeyID(s string) (uuid.UUID, error) {
 	id, err := uuid.Parse(s)
 	if err != nil {
@@ -52,8 +45,7 @@ func parseAPIKeyID(s string) (uuid.UUID, error) {
 	return id, nil
 }
 
-// APIKeysListHandler serves GET /users/{username}/api-keys (admin-only):
-// lists API keys for username.
+// APIKeysListHandler serves GET /users/{username}/api-keys (admin-only).
 func APIKeysListHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		username := r.PathValue("username")
@@ -68,8 +60,7 @@ func APIKeysListHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// APIKeyCreateHandler serves POST /users/{username}/api-keys (admin-only):
-// registers a new API key for username.
+// APIKeyCreateHandler serves POST /users/{username}/api-keys (admin-only).
 func APIKeyCreateHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		username := r.PathValue("username")
@@ -119,7 +110,7 @@ func APIKeyCreateHandler(st *store.Store) http.HandlerFunc {
 }
 
 // APIKeyDeleteHandler serves DELETE /users/{username}/api-keys/{id}
-// (admin-only): revokes a single API key belonging to username.
+// (admin-only).
 func APIKeyDeleteHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		username := r.PathValue("username")
@@ -165,9 +156,8 @@ func APIKeyScopesListHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// APIKeyScopesClearHandler serves DELETE
-// /users/{username}/api-keys/{id}/scopes (admin-only): clears every scope
-// grant for the key, reverting it to unrestricted (all-maps) access.
+// APIKeyScopesClearHandler serves DELETE /users/{username}/api-keys/{id}/scopes
+// (admin-only), restoring unrestricted access.
 func APIKeyScopesClearHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		username := r.PathValue("username")
@@ -189,8 +179,7 @@ func APIKeyScopesClearHandler(st *store.Store) http.HandlerFunc {
 }
 
 // APIKeyScopeSetHandler serves PUT
-// /users/{username}/api-keys/{id}/scopes/{mapId} (admin-only): grants (or
-// replaces) a scope restricting the key to specific versions of mapId.
+// /users/{username}/api-keys/{id}/scopes/{mapId} (admin-only).
 func APIKeyScopeSetHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		username := r.PathValue("username")
@@ -229,8 +218,7 @@ func APIKeyScopeSetHandler(st *store.Store) http.HandlerFunc {
 }
 
 // APIKeyScopeDeleteHandler serves DELETE
-// /users/{username}/api-keys/{id}/scopes/{mapId} (admin-only): revokes the
-// key's scope grant for a single map.
+// /users/{username}/api-keys/{id}/scopes/{mapId} (admin-only).
 func APIKeyScopeDeleteHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		username := r.PathValue("username")

@@ -11,9 +11,9 @@ import (
 )
 
 var (
-	// ErrGeoObjectNotFound is returned when a geo object lookup finds no matching row.
+	// ErrGeoObjectNotFound reports a missing geo object.
 	ErrGeoObjectNotFound = errors.New("geo object not found")
-	// ErrGeoObjectInvalid is returned when creating a geo object references a map or version that does not exist.
+	// ErrGeoObjectInvalid reports a map or version that doesn't exist.
 	ErrGeoObjectInvalid = errors.New("map or version does not exist")
 )
 
@@ -27,9 +27,7 @@ type GeoObjectRecord struct {
 	Latitude   float64   `json:"latitude" gorm:"column:latitude;not null"`
 	Longitude  float64   `json:"longitude" gorm:"column:longitude;not null"`
 	Street     string    `json:"street" gorm:"column:street;not null;default:''"`
-	// HouseNumber persists as "housenumber" (no underscore) — the one
-	// column in this schema whose name doesn't match its Go field's default
-	// snake_case conversion, so it needs an explicit column tag.
+	// HouseNumber's column is "housenumber", not the default snake_case.
 	HouseNumber  string    `json:"housenumber" gorm:"column:housenumber;not null;default:''"`
 	Postcode     string    `json:"postcode" gorm:"column:postcode;not null;default:''"`
 	City         string    `json:"city" gorm:"column:city;not null;default:''"`
@@ -38,25 +36,16 @@ type GeoObjectRecord struct {
 	UpdatedAt    time.Time `json:"updatedAt" gorm:"column:updated_at;not null;default:now()"`
 	CreatedBy    string    `json:"createdBy" gorm:"column:created_by;not null"`
 	UpdatedBy    string    `json:"updatedBy" gorm:"column:updated_by;not null"`
-	// Groups are the names of the geo_object_groups (of the same map
-	// version) this object currently belongs to, sorted. It has no column of
-	// its own (gorm:"-"): it's populated from geo_object_group_members by
-	// ListGeoObjects/GetGeoObject, and written back to it by
-	// CreateGeoObject/UpdateGeoObject/UpsertSyncedGeoObject via
-	// replaceGeoObjectGroups.
+	// Groups has no column: it's read from and written to
+	// geo_object_group_members.
 	Groups []string `json:"groups" gorm:"-"`
 }
 
 // TableName implements the gorm.Tabler interface.
 func (GeoObjectRecord) TableName() string { return "geo_objects" }
 
-// CreateGeoObject inserts a new geo object row with a fresh UUID, tied to
-// mapID's version, and gives it exactly the group membership in groups
-// (unknown or blank/duplicate names are handled as documented on
-// replaceGeoObjectGroups). It returns ErrGeoObjectInvalid if that
-// map/version combination doesn't exist in map_versions, or
-// ErrGeoObjectGroupInvalid if groups names a group that doesn't exist on
-// that version.
+// CreateGeoObject returns ErrGeoObjectInvalid for an unknown map version and
+// ErrGeoObjectGroupInvalid for an unknown group.
 func (s *Store) CreateGeoObject(ctx context.Context, mapID uuid.UUID, version, name, externalID string, latitude, longitude float64, street, houseNumber, postcode, city, cityDistrict, createdBy string, groups []string) (GeoObjectRecord, error) {
 	g := GeoObjectRecord{
 		UUID:         uuid.Must(uuid.NewV7()),
@@ -99,10 +88,8 @@ func (s *Store) CreateGeoObject(ctx context.Context, mapID uuid.UUID, version, n
 	return g, nil
 }
 
-// GeoObjectFilter holds optional filters for ListGeoObjects. MinLat/MaxLat/
-// MinLon/MaxLon (a bounding box) must be set together or not at all; that's
-// enforced by the caller (see the handler), not here — Scope only checks
-// MinLat to decide whether to emit the bbox condition.
+// GeoObjectFilter filters ListGeoObjects. Its bounding box must be set whole
+// or not at all, which the handler enforces; Scope only checks MinLat.
 type GeoObjectFilter struct {
 	Name         string // substring, case-insensitive
 	ExternalID   string // exact match
@@ -115,7 +102,7 @@ type GeoObjectFilter struct {
 	MinLat, MaxLat, MinLon, MaxLon *float64
 }
 
-// Scope applies f's set filters to db as additional WHERE conditions.
+// Scope applies f's set filters as WHERE conditions.
 func (f GeoObjectFilter) Scope() func(*gorm.DB) *gorm.DB {
 	return func(db *gorm.DB) *gorm.DB {
 		if f.Name != "" {
@@ -154,9 +141,8 @@ func (f GeoObjectFilter) Scope() func(*gorm.DB) *gorm.DB {
 	}
 }
 
-// ListGeoObjects returns every geo object tied to mapID's version, oldest
-// first. filter narrows the result further; its zero value matches
-// everything.
+// ListGeoObjects returns the geo objects of mapID's version matching filter,
+// oldest first.
 func (s *Store) ListGeoObjects(ctx context.Context, mapID uuid.UUID, version string, filter GeoObjectFilter) ([]GeoObjectRecord, error) {
 	objects := []GeoObjectRecord{}
 
@@ -181,8 +167,7 @@ func (s *Store) ListGeoObjects(ctx context.Context, mapID uuid.UUID, version str
 	return objects, nil
 }
 
-// GetGeoObject fetches a single geo object by id. It returns
-// ErrGeoObjectNotFound if it doesn't exist.
+// GetGeoObject returns ErrGeoObjectNotFound if id doesn't exist.
 func (s *Store) GetGeoObject(ctx context.Context, id uuid.UUID) (GeoObjectRecord, error) {
 	var g GeoObjectRecord
 
@@ -205,13 +190,10 @@ func (s *Store) GetGeoObject(ctx context.Context, id uuid.UUID) (GeoObjectRecord
 	return g, nil
 }
 
-// UpdateGeoObject overwrites a geo object's fields other than its map/version,
-// which are immutable after creation, and its group membership to exactly
-// groups (see replaceGeoObjectGroups). mapID and version scope the update to
-// the caller's URL, so a mismatched id, map, or version all report as
-// ErrGeoObjectNotFound in one query rather than requiring a separate lookup
-// first. It returns ErrGeoObjectGroupInvalid if groups names a group that
-// doesn't exist on that version.
+// UpdateGeoObject overwrites everything but the map and version, which are
+// immutable. Scoping by mapID and version reports a mismatch as
+// ErrGeoObjectNotFound in one query. It returns ErrGeoObjectGroupInvalid for an
+// unknown group.
 func (s *Store) UpdateGeoObject(ctx context.Context, mapID uuid.UUID, version string, id uuid.UUID, name, externalID string, latitude, longitude float64, street, houseNumber, postcode, city, cityDistrict, updatedBy string, groups []string) (GeoObjectRecord, error) {
 	var g GeoObjectRecord
 
@@ -258,8 +240,8 @@ func (s *Store) UpdateGeoObject(ctx context.Context, mapID uuid.UUID, version st
 	return g, nil
 }
 
-// DeleteGeoObject deletes a geo object by id, scoped to mapID's version (see
-// UpdateGeoObject). It returns ErrGeoObjectNotFound if no row matched.
+// DeleteGeoObject returns ErrGeoObjectNotFound if no row of mapID's version
+// matched.
 func (s *Store) DeleteGeoObject(ctx context.Context, mapID uuid.UUID, version string, id uuid.UUID) error {
 	res := s.db.WithContext(ctx).Where("uuid = ? AND map_uuid = ? AND version = ?", id, mapID, version).Delete(&GeoObjectRecord{})
 	if res.Error != nil {

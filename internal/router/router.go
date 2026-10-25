@@ -1,0 +1,86 @@
+// Package router builds the HTTP route table on one http.ServeMux, each route
+// in the auth guard it needs, behind CORS. It is the only package that knows
+// every handler package, so they don't have to import each other to be wired
+// together.
+package router
+
+import (
+	"log/slog"
+	"net"
+	"net/http"
+
+	"github.com/google/uuid"
+
+	"nilswitt.dev/tileserve-go/internal/auth"
+	"nilswitt.dev/tileserve-go/internal/auth/oidc"
+	"nilswitt.dev/tileserve-go/internal/events"
+	"nilswitt.dev/tileserve-go/internal/httputil"
+	"nilswitt.dev/tileserve-go/internal/requestlog"
+	"nilswitt.dev/tileserve-go/internal/store"
+	"nilswitt.dev/tileserve-go/internal/sync"
+	"nilswitt.dev/tileserve-go/internal/tilearchive"
+	"nilswitt.dev/tileserve-go/internal/webserver"
+)
+
+// corsExcludedPaths are only meant to be used same-origin, from the UI itself.
+var corsExcludedPaths = []string{"/login", "/refresh", "/auth/methods", "/ui"}
+
+// Deps is what the route table is built from. OIDC and AccessTokens are nil
+// when not configured.
+type Deps struct {
+	Store        *store.Store
+	JWTSecret    []byte
+	OIDC         *oidc.Authenticator
+	AccessTokens auth.AccessTokenAuthenticator
+	SyncManager  *sync.Manager
+	Hub          *events.Hub
+
+	SPA http.Handler
+
+	ServerUUID   uuid.UUID
+	InstanceName string
+
+	DataRoot     string
+	KeysDir      string
+	ArchivePerms tilearchive.ArchivePerms
+
+	AnonymousTileAccess webserver.AnonymousTileAccess
+
+	// TrustedProxies decide the client IP the login rate limiter keys on and
+	// the request log shows.
+	TrustedProxies []*net.IPNet
+
+	// CORSAllowedOrigins may contain "*"; empty disables CORS.
+	CORSAllowedOrigins []string
+}
+
+// New wraps the route table in CORS and request logging. It panics if a route
+// is ambiguous with another; TestNew catches that before it ships.
+func New(d Deps) http.Handler {
+	r := &routes{mux: http.NewServeMux(), Deps: d}
+	r.register()
+
+	return requestlog.Middleware(slog.Default(), d.TrustedProxies, httputil.CORS(d.CORSAllowedOrigins, corsExcludedPaths, r.mux))
+}
+
+// routes is split across register* methods only to keep each within funlen.
+type routes struct {
+	Deps
+
+	mux *http.ServeMux
+}
+
+func (r *routes) guardAuth(h http.Handler) http.Handler {
+	return auth.Middleware(r.JWTSecret, r.Store, r.AccessTokens, h, true)
+}
+
+// checkAuth leaves the decision on anonymous access to the handler.
+func (r *routes) checkAuth(h http.Handler) http.Handler {
+	return auth.Middleware(r.JWTSecret, r.Store, r.AccessTokens, h, false)
+}
+
+// guardAdmin gates admin-only routes at registration rather than inside each
+// handler.
+func (r *routes) guardAdmin(h http.Handler) http.Handler {
+	return r.guardAuth(webserver.AdminOnly(r.Store, h))
+}

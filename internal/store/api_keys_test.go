@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// testRSAPublicKeyPEM generates a fresh RSA key of the given size and
-// returns its PKIX-encoded public key PEM.
 func testRSAPublicKeyPEM(t *testing.T, bits int) string {
 	t.Helper()
 

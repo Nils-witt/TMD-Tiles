@@ -19,19 +19,16 @@ import (
 	"nilswitt.dev/tileserve-go/internal/events"
 )
 
-// ErrInvalidCredentials is returned when a login's username/password pair does not match.
+// ErrInvalidCredentials reports a wrong username or password.
 var ErrInvalidCredentials = errors.New("invalid credentials")
 
-// cacheTTL bounds how stale a cached map/permission lookup may be. It's the
-// window between a permission or visibility change in postgres and that
-// change taking effect for cached reads (e.g. on the tile-serving hot path).
+// cacheTTL bounds how long a permission or visibility change takes to reach
+// cached reads.
 const (
 	cacheTTL      = 15 * time.Second
 	mapVersionTTL = 30 * time.Minute
 )
 
-// Column names shared by several Updates(map[string]any{...}) calls across
-// this package.
 const (
 	colName      = "name"
 	colUpdatedBy = "updated_by"
@@ -43,13 +40,12 @@ type mapPermKey struct {
 	username string
 }
 
-// apiKeyScopeKey caches one API key's scope entry for one map.
 type apiKeyScopeKey struct {
 	apiKeyID uuid.UUID
 	mapUUID  uuid.UUID
 }
 
-// Store is the PostgreSQL-backed persistence layer for tileserve-go.
+// Store is the PostgreSQL persistence layer.
 type Store struct {
 	db                  *gorm.DB
 	mapCache            *ttlCache[uuid.UUID, MapRecord]
@@ -62,13 +58,11 @@ type Store struct {
 	loginSessionCache   *ttlCache[uuid.UUID, bool]
 	mcpTokenCache       *ttlCache[string, resolvedMCPToken]
 
-	// publisher receives entity-change notices; nil (the default) discards
-	// them. Set once via SetPublisher before the Store is shared.
+	// publisher is nil until SetPublisher, discarding events.
 	publisher events.Publisher
 }
 
-// NewStore opens a GORM connection to the postgres database at dsn and
-// verifies it is reachable with a ping.
+// NewStore connects to dsn and pings it.
 func NewStore(ctx context.Context, dsn string) (*Store, error) {
 	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
@@ -82,11 +76,7 @@ func NewStore(ctx context.Context, dsn string) (*Store, error) {
 		return nil, fmt.Errorf("get underlying sql.DB: %w", err)
 	}
 
-	// Explicit bounds rather than the library defaults: enough headroom for
-	// concurrent request handling without letting a traffic spike open an
-	// unbounded number of postgres connections. database/sql has no
-	// equivalent of pgxpool's MinConns (proactively keeping connections
-	// warm) — SetMaxIdleConns only caps idle connections from above.
+	// Bounded so a traffic spike can't open unlimited connections.
 	sqlDB.SetMaxOpenConns(20)
 	sqlDB.SetMaxIdleConns(2)
 	sqlDB.SetConnMaxLifetime(time.Hour)
@@ -114,41 +104,31 @@ func NewStore(ctx context.Context, dsn string) (*Store, error) {
 	}, nil
 }
 
-// SetPublisher makes s announce entity changes to p. It is not safe for
-// concurrent use with PublishEvent, so call it once, right after NewStore and
-// before handing s to any other goroutine.
+// SetPublisher isn't safe for concurrent use with PublishEvent: call it before
+// sharing s.
 func (s *Store) SetPublisher(p events.Publisher) {
 	s.publisher = p
 }
 
-// PublishEvent announces an entity change to the configured publisher, or does
-// nothing if there is none. It never blocks and never fails: like the audit
-// log, notification is additive and must not turn an already-applied change
-// into an error.
+// PublishEvent never blocks or fails: like the audit log, notification must not
+// turn an applied change into an error.
 func (s *Store) PublishEvent(ev events.Event) {
 	if s.publisher != nil {
 		s.publisher.Publish(ev)
 	}
 }
 
-// Close releases the underlying database connection pool.
+// Close closes the connection pool.
 func (s *Store) Close() {
 	if sqlDB, err := s.db.DB(); err == nil {
 		_ = sqlDB.Close()
 	}
 }
 
-// Migrate creates every table this package uses (if it doesn't exist yet) in
-// one step, via GORM's AutoMigrate, followed by a fixed batch of raw SQL for
-// the schema pieces AutoMigrate's struct tags can't express: foreign keys
-// (kept out of GORM's relationship-driven FK generation entirely, in favor
-// of explicit, auditable ALTER TABLE statements — including the two
-// composite foreign keys that reference map_versions' composite primary
-// key, which GORM tags cannot express at all), and indexes that need a
-// partial WHERE clause or explicit column ordering. It is idempotent and
-// safe to run on every startup; unlike the incremental migration history
-// this replaces, it always produces the current schema shape directly
-// rather than replaying column-by-column history.
+// Migrate brings the schema to its current shape: AutoMigrate, then raw SQL for
+// what struct tags can't express (foreign keys, including composite ones,
+// partial and ordered indexes, defaults, drops) and data fix-ups. It is
+// idempotent and runs on every startup; there is no migration history.
 func (s *Store) Migrate(ctx context.Context) error {
 	db := s.db.WithContext(ctx)
 
@@ -195,9 +175,8 @@ func (s *Store) Migrate(ctx context.Context) error {
 	return nil
 }
 
-// autoMigrate creates every table and adds every column the models declare,
-// first revoking the MCP tokens that predate grants, which it has to do
-// while their grant columns don't exist yet (see revokeUngrantedMCPTokens).
+// autoMigrate first revokes the MCP tokens that predate grants, which has to
+// happen before their grant columns exist.
 func autoMigrate(db *gorm.DB) error {
 	if err := revokeUngrantedMCPTokens(db); err != nil {
 		return err
@@ -232,22 +211,15 @@ func autoMigrate(db *gorm.DB) error {
 	return nil
 }
 
-// namedConstraint is one foreign key to add if it doesn't already exist.
 type namedConstraint struct {
 	name string
 	sql  string
 }
 
-// foreignKeys are every REFERENCES relationship in the schema, added as
-// explicit, named constraints after AutoMigrate has created every table —
-// deliberately not expressed via GORM association tags, so the exact
-// on-delete behavior of each relationship (cascade, set null, or the
-// default restrict) stays as plainly auditable as the hand-written SQL it
-// replaces. Several of these (geo_objects, map_version_layers,
-// map_version_aliases and geo_object_groups) are composite foreign keys
-// against map_versions' composite primary key, which GORM struct tags cannot
-// express at all — as is fk_geo_object_group_members_group, against
-// geo_object_groups' own composite primary key.
+// foreignKeys are hand-written rather than GORM associations, so each
+// relationship's on-delete behavior is plainly auditable, and because struct
+// tags can't express the composite keys against map_versions and
+// geo_object_groups.
 var foreignKeys = []namedConstraint{
 	{"fk_maps_owner", `ALTER TABLE maps ADD CONSTRAINT fk_maps_owner FOREIGN KEY (owner_id) REFERENCES users(id)`},
 	{"fk_maps_sync_remote", `ALTER TABLE maps ADD CONSTRAINT fk_maps_sync_remote FOREIGN KEY (sync_remote_id) REFERENCES sync_remotes(id) ON DELETE SET NULL`},
@@ -277,10 +249,8 @@ var foreignKeys = []namedConstraint{
 	{"fk_group_map_permissions_group", `ALTER TABLE group_map_permissions ADD CONSTRAINT fk_group_map_permissions_group FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE`},
 }
 
-// addConstraintsIfMissing adds every constraint in constraints whose name
-// isn't already present in pg_constraint. Postgres has no
-// "ADD CONSTRAINT IF NOT EXISTS", unlike CREATE INDEX, so each one is
-// existence-checked by name first to keep Migrate idempotent.
+// Postgres has no "ADD CONSTRAINT IF NOT EXISTS", so each one is checked by
+// name first.
 func addConstraintsIfMissing(db *gorm.DB, constraints []namedConstraint) error {
 	for _, c := range constraints {
 		var exists bool
@@ -300,27 +270,21 @@ func addConstraintsIfMissing(db *gorm.DB, constraints []namedConstraint) error {
 	return nil
 }
 
-// oidcSubjectIndex is the partial unique index linking an OIDC subject to at
-// most one account. Its name is also how CreateOIDCUser tells a subject
-// conflict apart from a username conflict.
+// oidcSubjectIndex's name is also how CreateOIDCUser tells a subject conflict
+// from a username conflict.
 const oidcSubjectIndex = "idx_users_oidc_subject_unique"
 
-// droppedIndexes are indexes that no longer exist in the current schema.
 var droppedIndexes = []string{
-	// Superseded by oidcSubjectIndex once accounts were keyed by OIDC
-	// subject alone, regardless of issuer.
+	// Superseded by oidcSubjectIndex.
 	`DROP INDEX IF EXISTS idx_users_oidc_identity`,
 	`DROP INDEX IF EXISTS idx_users_oidc_subject`,
-	// LDAP login was removed; see retireLDAPLinks.
+	// LDAP login was removed.
 	`DROP INDEX IF EXISTS idx_users_ldap_identity`,
 	`DROP INDEX IF EXISTS idx_groups_ldap_dn`,
 }
 
-// secondaryIndexes are every index beyond a plain single-column unique
-// constraint (already expressed via GORM's uniqueIndex tag) or a table's
-// primary key: partial unique indexes (with a WHERE clause GORM's index tag
-// syntax can't express), and plain multi-column indexes, kept here as raw
-// SQL for the same auditability reason as foreignKeys above.
+// secondaryIndexes are the partial and multi-column indexes GORM's tags can't
+// express.
 var secondaryIndexes = []string{
 	`CREATE INDEX IF NOT EXISTS idx_geo_objects_map_version ON geo_objects (map_uuid, version)`,
 	`CREATE INDEX IF NOT EXISTS idx_geo_object_group_members_group ON geo_object_group_members (map_uuid, version, group_name)`,
@@ -333,34 +297,19 @@ var secondaryIndexes = []string{
 	`CREATE INDEX IF NOT EXISTS idx_audit_logs_actor ON audit_logs (actor)`,
 	`CREATE INDEX IF NOT EXISTS idx_login_sessions_username ON login_sessions (username)`,
 	`CREATE INDEX IF NOT EXISTS idx_refresh_tokens_session ON refresh_tokens (session_id)`,
-	// Partial unique indexes: '' is the "no linked identity" sentinel for a
-	// password-only account/group (see the OIDCIssuer/OIDCSubject and
-	// OIDCGroupClaim fields), so the uniqueness constraint must
-	// exclude it or every password-only row would collide on the shared ''
-	// default.
-	// Accounts are keyed by OIDC subject alone (see FindUserByOIDCSubject);
-	// any pre-existing duplicates are merged first (see
-	// mergeDuplicateOIDCSubjects), so this can be built.
+	// '' means "not linked", so the partial unique indexes exclude it.
+	// Duplicate subjects are merged first (see mergeDuplicateOIDCSubjects).
 	`CREATE UNIQUE INDEX IF NOT EXISTS ` + oidcSubjectIndex + ` ON users (oidc_subject) WHERE oidc_subject <> ''`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS idx_groups_oidc_claim ON groups (oidc_group_claim) WHERE oidc_group_claim <> ''`,
-	// Not unique: one identity provider session can sign in more than once
-	// (e.g. from two tabs), and a back-channel logout ends all of them.
+	// Not unique: one provider session can sign in from several tabs, and a
+	// back-channel logout ends them all.
 	`CREATE INDEX IF NOT EXISTS idx_login_sessions_oidc_sid ON login_sessions (oidc_sid) WHERE oidc_sid <> ''`,
 }
 
-// columnDefaults sets every DEFAULT clause this schema needs beyond what a
-// column's Go zero value already gives it. These are deliberately not
-// expressed via a GORM `default:` struct tag: GORM's create-time behavior
-// silently replaces a Go zero value with a *literal* tagged default (as
-// opposed to a function-shaped one like now()) whenever a field is left
-// unset — which is exactly wrong for e.g. users.can_create, where an
-// explicit false (an admin restricting a new user's permissions) is a real,
-// meaningful value that must never be silently upgraded to the column's
-// default of true. Setting these via a plain ALTER COLUMN instead keeps
-// every application-level Create call (which always supplies every
-// permission field explicitly, matching the hand-written SQL this replaces)
-// unaffected, while still giving the column the same DEFAULT Postgres would
-// apply for any insert that omits it outright (e.g. a manual psql insert).
+// columnDefaults aren't GORM `default:` tags, because GORM replaces a zero
+// value with a literal tagged default on create: an explicit can_create false
+// would silently become true. Plain ALTER COLUMN gives inserts that omit the
+// column the same default without that.
 var columnDefaults = []string{
 	`ALTER TABLE users ALTER COLUMN can_create SET DEFAULT true`,
 	`ALTER TABLE users ALTER COLUMN can_edit SET DEFAULT true`,
@@ -373,37 +322,24 @@ var columnDefaults = []string{
 	`ALTER TABLE sync_remotes ALTER COLUMN poll_interval_sec SET DEFAULT 300`,
 }
 
-// droppedColumns removes columns AutoMigrate created in a previous schema
-// shape but no longer creates from the current struct tags — AutoMigrate
-// only ever adds columns, never drops them, so a field removed from a model
-// needs an explicit drop here to actually leave the schema.
+// droppedColumns are needed because AutoMigrate never drops columns.
 var droppedColumns = []string{
-	// SyncRemote no longer stores a per-remote API key id: every sync remote
-	// is now authenticated with this server's own persistent serverUuid (see
-	// internal/serverid), the same value for every remote, so there is
-	// nothing per-remote left to store here.
+	// Every remote is now authenticated with this server's own UUID.
 	`ALTER TABLE sync_remotes DROP COLUMN IF EXISTS remote_api_key_id`,
-	// LDAP login was removed; retireLDAPLinks has already cleared what
-	// depended on these by the time they're dropped.
+	// retireLDAPLinks has already cleared what depended on these.
 	`ALTER TABLE users DROP COLUMN IF EXISTS ldap_dn`,
 	`ALTER TABLE groups DROP COLUMN IF EXISTS ldap_group_dn`,
 }
 
-// retireLDAPLinks clears what LDAP login left behind, ahead of
-// droppedColumns removing users.ldap_dn and groups.ldap_group_dn:
+// retireLDAPLinks clears what LDAP login left behind before droppedColumns
+// removes its columns:
 //
-//   - memberships of LDAP-linked groups are deleted. Membership is only
-//     ever set by a login's group sync, so with LDAP gone nothing would
-//     update them again, and their members would keep the group's
-//     permissions indefinitely. The groups themselves stay, for an admin
-//     to relink to an OIDC claim or delete.
-//   - refresh tokens of LDAP-provisioned accounts are deleted, ending their
-//     sessions: those accounts have no usable password, so they can no
-//     longer sign in, and shouldn't stay signed in either. The accounts
-//     themselves, and anything they own, are kept.
+//   - memberships of LDAP-linked groups, which nothing would sync again. The
+//     groups stay for an admin to relink or delete.
+//   - refresh tokens of LDAP accounts, which have no usable password. The
+//     accounts and what they own stay.
 //
-// It only does anything while the columns still exist, so once they're
-// dropped it's a no-op on every later startup.
+// It does nothing once the columns are gone.
 func retireLDAPLinks(db *gorm.DB) error {
 	migrator := db.Migrator()
 
@@ -433,25 +369,21 @@ func retireLDAPLinks(db *gorm.DB) error {
 	return nil
 }
 
-// dummyPasswordHash is what Authenticate compares against when there is no
-// usable hash (an unknown username, or an account without a password), so
-// that every failed login costs the same bcrypt work as a wrong password and
+// dummyPasswordHash makes every failed login cost the same bcrypt work, so
 // response timing doesn't reveal which usernames exist.
 var dummyPasswordHash = sync.OnceValue(func() []byte {
 	hash, err := bcrypt.GenerateFromPassword([]byte("tileserve-go timing dummy"), bcrypt.DefaultCost)
 	if err != nil {
-		// Only possible for a password over 72 bytes or an invalid cost,
-		// neither of which applies to these constants.
+		// Only possible for a password over 72 bytes or an invalid cost.
 		panic(fmt.Sprintf("store: generate dummy password hash: %v", err))
 	}
 
 	return hash
 })
 
-// Authenticate looks up username and verifies password against its bcrypt hash.
-// It returns ErrInvalidCredentials for both an unknown username and a wrong
-// password, taking about as long for either (see dummyPasswordHash). A
-// failed lookup is returned as a wrapped error, not as ErrInvalidCredentials.
+// Authenticate returns ErrInvalidCredentials for an unknown username and a
+// wrong password alike, taking about as long for either. A failed lookup is
+// returned wrapped instead.
 func (s *Store) Authenticate(ctx context.Context, username, password string) error {
 	var hash string
 
@@ -472,10 +404,8 @@ func (s *Store) Authenticate(ctx context.Context, username, password string) err
 	return nil
 }
 
-// Permissions holds a user's global create/edit/delete/admin capabilities.
-// CanEditGeoObjects/CanDeleteGeoObjects are separate from CanEdit/CanDelete:
-// they govern geo objects specifically and don't grant (or require) the
-// ability to edit/delete the map itself, its versions, or its aliases.
+// Permissions are a user's global capabilities. The geo object flags don't
+// extend to the map itself, its versions or aliases.
 type Permissions struct {
 	CanCreate           bool `json:"canCreate"`
 	CanEdit             bool `json:"canEdit"`
@@ -483,45 +413,28 @@ type Permissions struct {
 	CanEditGeoObjects   bool `json:"canEditGeoObjects"`
 	CanDeleteGeoObjects bool `json:"canDeleteGeoObjects"`
 	CanViewAll          bool `json:"canViewAll"`
-	// CanViewAllVersions lets its holder see every version of a map they can
-	// see; without it (and without any of the flags in GrantsAllVersions) a
-	// map's viewers only get its current version.
+	// Without CanViewAllVersions (or a flag in GrantsAllVersions), viewers only
+	// get a map's current version.
 	CanViewAllVersions bool `json:"canViewAllVersions"`
 	IsAdmin            bool `json:"isAdmin"`
 }
 
-// GrantsMapVisibility reports whether p, on its own, is enough to make
-// every map visible to its holder regardless of that map's own visibility
-// settings or any per-map grant: being able to modify a map or its geo
-// objects without being able to see it first would be nonsensical, and
-// CanViewAll exists precisely to grant that blanket visibility on its own.
-// CanViewAllVersions implies it too: seeing a map's other versions without
-// seeing the map itself would be nonsensical.
+// GrantsMapVisibility reports whether p makes every map visible regardless of
+// its settings or grants: every flag implies view.
 func (p Permissions) GrantsMapVisibility() bool {
 	return p.IsAdmin || p.CanEdit || p.CanDelete || p.CanEditGeoObjects || p.CanDeleteGeoObjects || p.CanViewAll || p.CanViewAllVersions
 }
 
-// GrantsAllVersions reports whether p, on its own, lets its holder see every
-// version of every map they can see, not just the current one. Besides
-// CanViewAllVersions itself that holds for admins and for anyone who can
-// modify maps or their geo objects, who already act on versions other than
-// the current one. CanViewAll, being view access, only covers the current
+// GrantsAllVersions holds for admins and anyone who can modify maps or geo
+// objects, who act on other versions anyway. CanViewAll only covers the current
 // version.
 func (p Permissions) GrantsAllVersions() bool {
 	return p.IsAdmin || p.CanEdit || p.CanDelete || p.CanEditGeoObjects || p.CanDeleteGeoObjects || p.CanViewAllVersions
 }
 
-// GetPermissions returns the global permissions for username, OR'd together
-// with the global permission bundle of every group username currently
-// belongs to (see group_members/groups) — a group only ever adds
-// capability, never removes it, same as a per-map grant. Results are cached
-// for cacheTTL, since this is looked up on every authenticated request (see
-// package access and webserver.RequirePermission) but changes rarely. A
-// nonexistent username still errors exactly as before: the UNION ALL
-// produces zero total rows (group_members.username FKs to users, so a
-// nonexistent user belongs to no groups either), and bool_or over zero rows
-// is NULL, which fails the Scan below just like the previous plain-SELECT's
-// ErrNoRows did.
+// GetPermissions ORs username's global permissions with those of their groups.
+// Results are cached, since every authenticated request needs them. For an
+// unknown username bool_or over zero rows is NULL, which fails the Scan.
 func (s *Store) GetPermissions(ctx context.Context, username string) (Permissions, error) {
 	if p, ok := s.permsCache.get(username); ok {
 		return p, nil
@@ -553,9 +466,8 @@ func (s *Store) GetPermissions(ctx context.Context, username string) (Permission
 	return p, nil
 }
 
-// SeedUser creates username with password if it doesn't already exist, with
-// every global permission granted. Used to bootstrap the first account; it
-// is a no-op if the username is already taken.
+// SeedUser bootstraps the first account with every permission. It does nothing
+// if username is taken.
 func (s *Store) SeedUser(ctx context.Context, username, password string) error {
 	hash, err := hashPassword(password)
 	if err != nil {
@@ -581,7 +493,6 @@ func (s *Store) SeedUser(ctx context.Context, username, password string) error {
 	return nil
 }
 
-// hashPassword bcrypt-hashes password for storage.
 func hashPassword(password string) (string, error) {
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
@@ -591,7 +502,6 @@ func hashPassword(password string) (string, error) {
 	return string(hash), nil
 }
 
-// isPgErrCode reports whether err is a *pgconn.PgError with the given SQLSTATE code.
 func isPgErrCode(err error, code string) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == code

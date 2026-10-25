@@ -42,8 +42,8 @@ func PrincipalFromContext(ctx context.Context) Principal {
 	return p
 }
 
-// tokenAllowsMap reports whether p's MCP token, if any, lists mapID. It
-// needs no lookup, so callers check it before anything that does.
+// tokenAllowsMap needs no lookup, so callers check it before anything that
+// does.
 func (p Principal) tokenAllowsMap(mapID uuid.UUID) bool {
 	return p.MCPToken == nil || p.MCPToken.Grants.MapAllowed(mapID)
 }

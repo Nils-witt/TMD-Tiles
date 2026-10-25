@@ -1,7 +1,6 @@
-// Package auth handles authentication: JWT issuance/verification, the
-// login/refresh HTTP handlers and bearer-token middleware, OIDC login (see
-// the oidc subpackage), and the request-context
-// helpers used to carry the authenticated username/API-key id downstream.
+// Package auth provides the login and refresh handlers, the bearer-token
+// middleware and the context helpers that carry the authenticated identity
+// downstream.
 package auth
 
 import (
@@ -28,14 +27,9 @@ type loginResponse struct {
 	RefreshToken string `json:"refresh_token"`
 }
 
-// LoginHandler serves POST /login: it authenticates the given
-// username/password against st's local accounts and, on success, issues a signed JWT valid for the requested TTL (capped at
-// maxTokenTTL, defaulting to defaultTokenTTL) alongside a refresh token
-// (valid for refreshTokenTTL) that can later be exchanged at POST /refresh
-// for a new login JWT without re-sending credentials. Failed attempts are throttled per
-// client by limiter, answering 429 with Retry-After once a client has used
-// up its attempts. The login page itself is served by the frontend SPA (see
-// internal/webserver/spa) at GET /login.
+// LoginHandler serves POST /login, exchanging a local account's credentials for
+// a login JWT (TTL capped at maxTokenTTL) and a single-use refresh token.
+// Failed attempts are throttled per client by limiter.
 func LoginHandler(secret []byte, st *store.Store, limiter *LoginLimiter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !httputil.RequireMethod(w, r, http.MethodPost) {
@@ -80,8 +74,6 @@ func LoginHandler(secret []byte, st *store.Store, limiter *LoginLimiter) http.Ha
 	}
 }
 
-// validateCredentials checks username/password against st, rejecting an
-// empty username or password outright.
 func validateCredentials(ctx context.Context, st *store.Store, username, password string) error {
 	if username == "" || password == "" {
 		return errors.New("username and password must not be empty")
@@ -94,9 +86,6 @@ type refreshRequest struct {
 	RefreshToken string `json:"refresh_token"`
 }
 
-// writeStoreError maps a Store error to an HTTP response: sentinel maps to
-// sentinelStatus with sentinelMsg (e.g. a not-found or validation error),
-// any other non-nil error maps to a 500 with failMsg.
 func writeStoreError(w http.ResponseWriter, err, sentinel error, sentinelStatus int, sentinelMsg, failMsg string) {
 	if errors.Is(err, sentinel) {
 		http.Error(w, sentinelMsg, sentinelStatus)
@@ -106,14 +95,9 @@ func writeStoreError(w http.ResponseWriter, err, sentinel error, sentinelStatus 
 	http.Error(w, failMsg, http.StatusInternalServerError)
 }
 
-// RefreshHandler serves POST /refresh: redeems a valid, unexpired refresh
-// token (as previously issued by LoginHandler or a prior call to this
-// handler) for a new login JWT, plus a new refresh token that replaces it,
-// both continuing the same login session. A token whose session has been
-// revoked (see store.RevokeOIDCLoginSessions) is rejected.
-// The old refresh token is revoked as part of the same exchange, so each
-// one is single-use; reusing an already-redeemed refresh token is treated
-// as invalid, same as an unknown or expired one.
+// RefreshHandler serves POST /refresh, redeeming a refresh token for a new
+// login JWT and a replacement refresh token in the same login session. Each
+// refresh token is single-use, and one whose session was revoked is rejected.
 func RefreshHandler(secret []byte, st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !httputil.RequireMethod(w, r, http.MethodPost) {

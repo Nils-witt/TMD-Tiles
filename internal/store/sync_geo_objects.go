@@ -8,18 +8,10 @@ import (
 	"gorm.io/gorm"
 )
 
-// UpsertSyncedGeoObject creates or overwrites a locally-mirrored geo object
-// under the remote's own UUID (never a fresh uuid.NewV7(), matching UpsertSyncedMap),
-// preserving the remote's CreatedAt/UpdatedAt/CreatedBy/UpdatedBy verbatim
-// for historical fidelity rather than resetting them to now()/the sync actor
-// — mirroring RecordSyncedMapVersion's philosophy for versions. Takes the
-// whole record rather than positional params (unlike CreateGeoObject):
-// the caller already has one fully formed from Client.ListGeoObjects,
-// including g.Groups, which fully replaces the local geo object's group
-// membership (see replaceGeoObjectGroups) — the caller's own
-// syncMapGeoObjectGroups must therefore run first so those groups already
-// exist locally. map_uuid/version are only ever set on insert, never on
-// conflict, since they're immutable after creation (see UpdateGeoObject).
+// UpsertSyncedGeoObject mirrors a geo object under the remote's UUID, keeping
+// its timestamps and authors. g.Groups replaces the local membership, so
+// syncMapGeoObjectGroups must run first. map_uuid and version are only set on
+// insert, since they're immutable.
 func (s *Store) UpsertSyncedGeoObject(ctx context.Context, g GeoObjectRecord) (GeoObjectRecord, error) {
 	var out GeoObjectRecord
 

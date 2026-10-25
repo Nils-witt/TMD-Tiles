@@ -1,7 +1,9 @@
-import { useState } from 'react';
-import { Button, Stack, TextField } from '@mui/material';
+import { useMemo, useState } from 'react';
+import { Autocomplete, Button, Stack, TextField, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../hooks/useApi';
+import { useConfirm } from '../../hooks/useConfirm';
+import { useUsers } from '../../hooks/useUsers';
 import type { MapSummary } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import './TransferOwnerPanel.scss';
@@ -11,15 +13,19 @@ export default function TransferOwnerPanel({
   onSaved,
 }: {
   map: MapSummary;
-  onSaved: () => void;
+  onSaved: () => void | Promise<void>;
 }) {
   const { t } = useTranslation();
   const api = useApi();
+  const confirm = useConfirm();
+  const { users } = useUsers();
   const [owner, setOwner] = useState(map.owner);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // Reset the form when a different map is shown.
+  const usernames = useMemo(() => users.map((u) => u.username), [users]);
+
+  // Reset the form when a different map is shown, or its owner changed.
   const [prevMap, setPrevMap] = useState(map);
   if (map !== prevMap) {
     setPrevMap(map);
@@ -27,13 +33,23 @@ export default function TransferOwnerPanel({
     setError(null);
   }
 
+  const newOwner = owner.trim();
+  const canTransfer = !saving && newOwner !== '' && newOwner !== map.owner;
+
   const save = async () => {
-    if (!owner.trim() || owner.trim() === map.owner) return;
+    if (!canTransfer) return;
+    const ok = await confirm({
+      title: t('transferOwnerPanel.confirmTitle'),
+      message: t('transferOwnerPanel.confirmMessage', { name: map.name, owner: newOwner }),
+      confirmLabel: t('transferOwnerPanel.transfer'),
+      destructive: true,
+    });
+    if (!ok) return;
     setError(null);
     setSaving(true);
     try {
-      await api.transferMapOwner(map.uuid, owner.trim());
-      onSaved();
+      await api.transferMapOwner(map.uuid, newOwner);
+      await onSaved();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -44,21 +60,21 @@ export default function TransferOwnerPanel({
   return (
     <>
       <ErrorBanner message={error} />
+      <Typography variant="body2" className="transfer-owner-panel__current">
+        {t('transferOwnerPanel.currentOwner', { owner: map.owner })}
+      </Typography>
       <Stack direction="row" spacing={2} useFlexGap className="transfer-owner-panel__form">
-        <TextField
-          label={t('transferOwnerPanel.newOwnerLabel')}
-          size="small"
-          value={owner}
-          onChange={(e) => setOwner(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') save();
-          }}
+        <Autocomplete
+          freeSolo
+          options={usernames}
+          inputValue={owner}
+          onInputChange={(_, value) => setOwner(value)}
+          className="transfer-owner-panel__input"
+          renderInput={(params) => (
+            <TextField {...params} label={t('transferOwnerPanel.newOwnerLabel')} size="small" />
+          )}
         />
-        <Button
-          variant="contained"
-          disabled={saving || !owner.trim() || owner.trim() === map.owner}
-          onClick={save}
-        >
+        <Button variant="contained" disabled={!canTransfer} onClick={save}>
           {t('transferOwnerPanel.transfer')}
         </Button>
       </Stack>

@@ -7,10 +7,9 @@ import Modal from '../../components/Modal';
 import ErrorBanner from '../../components/ErrorBanner';
 import PermissionsPanel from './PermissionsPanel';
 import AliasesPanel from './aliases-panel/AliasesPanel';
-import TransferOwnerPanel from './TransferOwnerPanel';
 import './MapFormModal.scss';
 
-type TabKey = 'details' | 'permissions' | 'aliases' | 'transfer';
+type TabKey = 'details' | 'permissions' | 'aliases';
 
 export default function MapFormModal({
   open,
@@ -80,7 +79,6 @@ export default function MapFormModal({
           <Tab value="details" label={t('mapFormModal.tabs.details')} />
           <Tab value="permissions" label={t('mapFormModal.tabs.permissions')} />
           <Tab value="aliases" label={t('mapFormModal.tabs.aliases')} />
-          <Tab value="transfer" label={t('mapFormModal.tabs.transfer')} />
         </Tabs>
       )}
       {tab === 'details' && (
@@ -138,7 +136,6 @@ export default function MapFormModal({
       )}
       {map && tab === 'permissions' && <PermissionsPanel map={map} />}
       {map && tab === 'aliases' && <AliasesPanel map={map} />}
-      {map && tab === 'transfer' && <TransferOwnerPanel map={map} onSaved={onSaved} />}
     </Modal>
   );
 }

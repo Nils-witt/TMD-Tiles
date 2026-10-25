@@ -296,13 +296,13 @@
     "tabs": {
       "details": "Details",
       "permissions": "Berechtigungen",
-      "aliases": "Aliasse",
-      "transfer": "Eigentümer übertragen"
+      "aliases": "Aliasse"
     }
   },
   "mapDetails": {
     "sectionDetails": "Details",
     "sectionPermissions": "Berechtigungen",
+    "sectionOwner": "Eigentümer",
     "nameLabel": "Name",
     "descriptionLabel": "Beschreibung (optional)",
     "currentVersionLabel": "Aktuelle Version (optional)",
@@ -351,7 +351,10 @@
   },
   "transferOwnerPanel": {
     "newOwnerLabel": "Benutzername des neuen Eigentümers",
-    "transfer": "Übertragen"
+    "transfer": "Übertragen",
+    "currentOwner": "Aktueller Eigentümer: {{owner}}",
+    "confirmTitle": "Eigentum übertragen",
+    "confirmMessage": "{{owner}} zum Eigentümer von „{{name}}“ machen? Ohne Adminrechte können Sie danach weder Eigentümer noch Berechtigungen ändern."
   },
   "versionsModal": {
     "title": "Versionen — {{name}}",

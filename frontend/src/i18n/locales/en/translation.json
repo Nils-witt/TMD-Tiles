@@ -296,13 +296,13 @@
     "tabs": {
       "details": "Details",
       "permissions": "Permissions",
-      "aliases": "Aliases",
-      "transfer": "Transfer owner"
+      "aliases": "Aliases"
     }
   },
   "mapDetails": {
     "sectionDetails": "Details",
     "sectionPermissions": "Permissions",
+    "sectionOwner": "Owner",
     "nameLabel": "Name",
     "descriptionLabel": "Description (optional)",
     "currentVersionLabel": "Current version (optional)",
@@ -351,7 +351,10 @@
   },
   "transferOwnerPanel": {
     "newOwnerLabel": "New owner username",
-    "transfer": "Transfer"
+    "transfer": "Transfer",
+    "currentOwner": "Current owner: {{owner}}",
+    "confirmTitle": "Transfer ownership",
+    "confirmMessage": "Make {{owner}} the owner of “{{name}}”? Unless you are an admin, you can't change its owner or permissions afterwards."
   },
   "versionsModal": {
     "title": "Versions — {{name}}",

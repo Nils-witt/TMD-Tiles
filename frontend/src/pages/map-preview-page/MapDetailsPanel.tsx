@@ -15,6 +15,7 @@ import type { MapSummary } from '../../api/types.ts';
 import { useApi } from '../../hooks/useApi.ts';
 import ErrorBanner from '../../components/ErrorBanner.tsx';
 import PermissionsPanel from '../../features/maps/PermissionsPanel.tsx';
+import TransferOwnerPanel from '../../features/maps/TransferOwnerPanel.tsx';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useCurrentPermissions } from '../../hooks/useCurrentPermissions.ts';
 import { useMap } from '../../hooks/useMap.ts';
@@ -31,8 +32,10 @@ export default function MapDetailsPanel() {
   const { map } = useMap();
   const { username } = useAuth();
   const { isAdmin } = useCurrentPermissions();
+  const { reloadMaps } = useMaps();
   if (!map) return null;
-  // The server lets only admins and the map's owner manage its permissions.
+  // The server lets only admins and the map's owner manage its permissions
+  // and transfer it to another owner.
   const canManagePermissions = isAdmin || map.owner === username;
   // Keyed so that switching to another map starts from a fresh form.
   return (
@@ -43,6 +46,10 @@ export default function MapDetailsPanel() {
           <Divider />
           <Section title={t('mapDetails.sectionPermissions')}>
             <PermissionsPanel key={map.uuid} map={map} />
+          </Section>
+          <Divider />
+          <Section title={t('mapDetails.sectionOwner')}>
+            <TransferOwnerPanel key={map.uuid} map={map} onSaved={reloadMaps} />
           </Section>
         </>
       )}

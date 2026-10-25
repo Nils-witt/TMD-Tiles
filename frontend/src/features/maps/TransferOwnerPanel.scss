@@ -1,4 +1,12 @@
+.transfer-owner-panel__current {
+  margin-bottom: 12px;
+}
+
 .transfer-owner-panel__form {
   flex-wrap: wrap;
   align-items: flex-end;
+}
+
+.transfer-owner-panel__input {
+  flex: 1 1 200px;
 }

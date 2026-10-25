@@ -97,6 +97,68 @@ options are required.
 
 Run `tileserve-go -h` to see the details of each option.
 
+## Rate limiting
+
+tileserve-go doesn't limit how often a client may call it. Run it behind a reverse proxy that does, so that clients
+can't flood it with requests or scrape anonymously shared maps without limit. Every request with a token costs
+database lookups. Limit by client IP, and be strictest on the endpoints that need no token:
+
+- `/refresh`, `/login/oidc` and `/login/oidc/callback`: a few requests per minute per IP is plenty
+- `/mcp`: AI agents make bursts of calls, so give it a moderate limit
+- everything else, tiles included: opening a map loads hundreds of tiles at once, so allow a large burst
+
+Failed sign-in attempts are handled by your OpenID Connect provider. Configure lockout or throttling there.
+
+A starting point for nginx; tune the rates to your traffic:
+
+```nginx
+limit_req_zone $binary_remote_addr zone=tileserve_auth:10m rate=30r/m;
+limit_req_zone $binary_remote_addr zone=tileserve_mcp:10m rate=10r/s;
+limit_req_zone $binary_remote_addr zone=tileserve_api:10m rate=50r/s;
+limit_req_status 429;
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    # listen, server_name and TLS settings go here.
+
+    client_max_body_size 1g; # the upload limit
+
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+
+    location ~ ^/(refresh|login/oidc|login/oidc/callback)$ {
+        limit_req zone=tileserve_auth burst=10 nodelay;
+        proxy_pass http://tileserve:80;
+    }
+
+    location = /mcp {
+        limit_req zone=tileserve_mcp burst=50 nodelay;
+        proxy_pass http://tileserve:80;
+    }
+
+    location = /ws {
+        limit_req zone=tileserve_auth burst=10 nodelay;
+        proxy_pass http://tileserve:80;
+        proxy_read_timeout 1h;
+    }
+
+    location / {
+        limit_req zone=tileserve_api burst=500 nodelay;
+        proxy_pass http://tileserve:80;
+    }
+}
+```
+
+Set `-trusted-proxies` to the proxy's address so the request log shows the real client IP.
+
 ## Upgrading from password login
 
 Password login, the seeded `admin` account and `-seed-username`/`-seed-password` are gone; remove those options, since

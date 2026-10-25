@@ -168,20 +168,12 @@ paths:
       summary: Start OpenID Connect login
       description: >-
         Redirects the browser to the configured provider's authorization
-        endpoint to begin the login flow; the provider redirects back to
-        GET /login/oidc/callback on completion.
-      security: []
-      parameters:
-        - name: redirect
-          in: query
-          required: false
-          description: >-
-            Same-origin absolute path to redirect back to after login,
-            defaulting to /ui/. Any other value (a full URL, a
-            protocol-relative path, etc.) is rejected in favor of the
-            default.
-          schema:
-            type: string
+        endpoint to begin the login flow, with a PKCE S256 code challenge
+        whose verifier, like the state and nonce, is kept in a short-lived
+        HttpOnly cookie. The optional `redirect` parameter must be a
+        same-origin absolute path without control characters; anything else
+        falls back to `/ui/`. The provider redirects back to GET
+        /login/oidc/callback on completion.
       responses:
         "302":
           description: Redirect to the provider's authorization endpoint
@@ -219,13 +211,16 @@ paths:
         "302":
           description: Login succeeded; redirecting with a token in the URL fragment
         "400":
-          description: Missing or invalid state/authorization code
+          description: Missing or invalid state, PKCE verifier or authorization code
           content:
             text/plain:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
         "401":
-          description: Sign-in failed (provider error, or the ID token failed verification)
+          description: >-
+            Sign-in failed (provider error, or the code exchange or ID token
+            verification failed). The body is a fixed message; the reason is
+            only logged.
           content:
             text/plain:
               schema:

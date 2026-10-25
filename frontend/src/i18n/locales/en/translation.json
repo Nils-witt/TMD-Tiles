@@ -585,8 +585,8 @@
     "titleDefault": "API keys",
     "revokeTitle": "Revoke API key",
     "revokeMessage": "Revoke this API key? Anything still using it will lose access immediately.",
-    "registeredPrefix": "API key registered. Key ID (use as the JWT \"kid\" when signing tokens):",
-    "note": "The key authenticates as this user (their full permissions apply, narrowed by \"Scopes\" below if any are set). The caller generates its own RSA key pair and signs short-lived JWTs with the private half — this server only ever stores the public half. Click \"Generate key pair\" to have this server generate one for you (the private key is shown exactly once, copy it immediately), or paste a public key generated elsewhere. The Key ID defaults to a fresh random UUID; when registering another tileserve-go server as a sync client, replace it with that server's own UUID (shown on its Sync page) instead, since that's the id it signs its sync requests with."
+    "registeredPrefix": "API key registered. Key ID (use as the JWT \"kid\" when signing tokens; set \"aud\" to this server's UUID, shown by /version):",
+    "note": "The key authenticates as this user (their full permissions apply, narrowed by \"Scopes\" below if any are set), but never reaches admin-only functions, even for an admin. The caller generates its own RSA key pair and signs short-lived JWTs with the private half, each with this server's UUID (shown by /version) as \"aud\" — this server only ever stores the public half. Click \"Generate key pair\" to have this server generate one for you (the private key is shown exactly once, copy it immediately), or paste a public key generated elsewhere. The Key ID defaults to a fresh random UUID; when registering another tileserve-go server as a sync client, replace it with that server's own UUID (shown on its Sync page) instead, since that's the id it signs its sync requests with."
   },
   "apiKeysTable": {
     "lastUsed": "Last used",

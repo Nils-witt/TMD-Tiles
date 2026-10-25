@@ -27,7 +27,7 @@ func TestRunListenerTriggersOnRelevantEvents(t *testing.T) {
 		{Type: events.TypeResync}, // relevant: treated as "sync now"
 	}
 
-	mux := http.NewServeMux()
+	mux := newRemoteMux()
 	mux.HandleFunc("/ws", requireAPIKeyJWT(t, keyID, key, func(w http.ResponseWriter, r *http.Request) {
 		c, err := websocket.Accept(w, r, nil)
 		if err != nil {
@@ -85,7 +85,7 @@ func TestRunListenerReconnectsAndKeepsTriggering(t *testing.T) {
 		conns int
 	)
 
-	mux := http.NewServeMux()
+	mux := newRemoteMux()
 	mux.HandleFunc("/ws", requireAPIKeyJWT(t, keyID, key, func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		conns++

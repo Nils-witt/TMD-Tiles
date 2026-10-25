@@ -88,6 +88,7 @@ request context. It accepts three kinds of token:
    its session.
 2. **API-key JWTs.** RS256, signed by the client, with the API key's UUID as `kid`. The token is verified against the
    registered public key. The identity comes from the key's database row, not from `sub`, and the lifetime is capped.
+   `aud` must name this server's UUID, so a token sent to one server can't be replayed against another.
 3. **OIDC access tokens** (optional). These are tried first, picked by issuer, and verified against that issuer's
    JWKS and an accepted audience.
 
@@ -183,8 +184,8 @@ their group is the target of a permission change. The connection is send-only. I
 - Each worker polls on an interval. A listener on the remote's `/ws` also triggers an extra run when something
   changes. That listener only speeds things up: the poll loop is what eventually makes the mirror consistent.
 - `Client` authenticates as an API key on the remote. Every request carries a new short-lived RS256 JWT, signed
-  with this server's key pair, with this server's UUID as `kid`. The public key has to be registered on the remote
-  as an API key under that UUID.
+  with this server's key pair, with this server's UUID as `kid` and the remote's UUID (read once from its `/version`)
+  as `aud`. The public key has to be registered on the remote as an API key under this server's UUID.
 - One run pulls the selected maps, their missing versions, aliases, GeoJSON layers and geo objects. It also deletes
   mirrored maps that disappeared on the remote. The diffing logic (`versionsToPull`, `reconcileAliases`,
   `reconcileGeoObjects`, ...) is pure and unit-tested apart from the database.

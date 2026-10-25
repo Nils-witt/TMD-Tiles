@@ -17,18 +17,19 @@ type AccessTokenAuthenticator interface {
 	AuthenticateAccessToken(ctx context.Context, raw string) (username string, handled bool, err error)
 }
 
-// Middleware authenticates the request's bearer token and stores the resolved
-// username and API-key id in the context for next. A missing token is rejected
-// with 401 if requireToken is set and passes anonymously otherwise; an invalid
-// token is always rejected. accessTokens, if non-nil, is tried first, so an
-// OIDC provider's access tokens work as bearer tokens.
-func Middleware(secret []byte, creds jwt.CredentialStore, accessTokens AccessTokenAuthenticator, next http.Handler, requireToken bool) http.Handler {
+// Middleware authenticates the request's bearer token against verifier and
+// stores the resolved username and API-key id in the context for next. A
+// missing token is rejected with 401 if requireToken is set and passes
+// anonymously otherwise; an invalid token is always rejected. accessTokens, if
+// non-nil, is tried first, so an OIDC provider's access tokens work as bearer
+// tokens.
+func Middleware(verifier jwt.Verifier, accessTokens AccessTokenAuthenticator, next http.Handler, requireToken bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if accessTokens != nil && serveAccessToken(w, r, accessTokens, next) {
 			return
 		}
 
-		username, apiKeyID, hadToken, valid := jwt.ParseBearerToken(secret, creds, r)
+		username, apiKeyID, hadToken, valid := jwt.ParseBearerToken(verifier, r)
 		if requireToken && !hadToken {
 			http.Error(w, "missing bearer token", http.StatusUnauthorized)
 			return

@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tileserve-go/internal/auth"
+	"nilswitt.dev/tileserve-go/internal/auth/jwt"
 	"nilswitt.dev/tileserve-go/internal/auth/oidc"
 	"nilswitt.dev/tileserve-go/internal/events"
 	"nilswitt.dev/tileserve-go/internal/httputil"
@@ -74,13 +75,18 @@ type routes struct {
 	mux *http.ServeMux
 }
 
+// tokenVerifier requires API-key JWTs to name this server as their audience.
+func (r *routes) tokenVerifier() jwt.Verifier {
+	return jwt.Verifier{LoginSecret: r.JWTSecret, Audience: r.ServerUUID.String(), Credentials: r.Store}
+}
+
 func (r *routes) guardAuth(h http.Handler) http.Handler {
-	return auth.Middleware(r.JWTSecret, r.Store, r.AccessTokens, h, true)
+	return auth.Middleware(r.tokenVerifier(), r.AccessTokens, h, true)
 }
 
 // checkAuth leaves the decision on anonymous access to the handler.
 func (r *routes) checkAuth(h http.Handler) http.Handler {
-	return auth.Middleware(r.JWTSecret, r.Store, r.AccessTokens, h, false)
+	return auth.Middleware(r.tokenVerifier(), r.AccessTokens, h, false)
 }
 
 // guardAdmin gates admin-only routes at registration rather than inside each

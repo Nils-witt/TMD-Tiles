@@ -3,6 +3,7 @@ package jwt
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,6 +41,17 @@ type LoginSessionChecker interface {
 type CredentialStore interface {
 	APIKeySigningKeyResolver
 	LoginSessionChecker
+}
+
+// Verifier is what ParseBearerToken checks a token against.
+type Verifier struct {
+	// LoginSecret signs and verifies login JWTs.
+	LoginSecret []byte
+	// Audience identifies this server: its UUID. Every API-key JWT must name
+	// it in `aud`, so a token sent to one server, such as by sync, can't be
+	// replayed against another that trusts the same key.
+	Audience    string
+	Credentials CredentialStore
 }
 
 // resolveTokenKey verifies a token without `kid` against secret and one with
@@ -105,10 +117,11 @@ func BearerTokenFromRequest(r *http.Request) string {
 // BearerTokenFromRequest). A token without `kid` is a login JWT: it must name
 // a login session that hasn't been revoked, and its lifetime is capped at
 // maxLoginTokenLifetime. A token with `kid` is an API-key JWT whose identity
-// comes from the database, never from `sub`, and whose lifetime is capped at
-// maxAPIKeyTokenLifetime. hadToken tells an anonymous request apart from bad
-// credentials; apiKeyID is only non-zero for a valid API-key token.
-func ParseBearerToken(secret []byte, creds CredentialStore, r *http.Request) (username string, apiKeyID uuid.UUID, hadToken, valid bool) {
+// comes from the database, never from `sub`, whose `aud` must name
+// v.Audience and whose lifetime is capped at maxAPIKeyTokenLifetime. hadToken
+// tells an anonymous request apart from bad credentials; apiKeyID is only
+// non-zero for a valid API-key token.
+func ParseBearerToken(v Verifier, r *http.Request) (username string, apiKeyID uuid.UUID, hadToken, valid bool) {
 	tokenString := BearerTokenFromRequest(r)
 	if tokenString == "" {
 		return "", uuid.Nil, false, false
@@ -121,7 +134,7 @@ func ParseBearerToken(secret []byte, creds CredentialStore, r *http.Request) (us
 	)
 
 	claims := &loginClaims{}
-	keyfunc := resolveTokenKey(r.Context(), secret, creds, &resolvedUsername, &isAPIKeyToken, &resolvedAPIKeyID)
+	keyfunc := resolveTokenKey(r.Context(), v.LoginSecret, v.Credentials, &resolvedUsername, &isAPIKeyToken, &resolvedAPIKeyID)
 
 	token, err := jwt.ParseWithClaims(tokenString, claims, keyfunc, jwt.WithExpirationRequired())
 	if err != nil || !token.Valid {
@@ -130,14 +143,16 @@ func ParseBearerToken(secret []byte, creds CredentialStore, r *http.Request) (us
 
 	if !isAPIKeyToken {
 		if !withinLifetime(&claims.RegisteredClaims, time.Now(), maxLoginTokenLifetime) ||
-			!loginSessionActive(r.Context(), creds, claims.SessionID) {
+			!loginSessionActive(r.Context(), v.Credentials, claims.SessionID) {
 			return "", uuid.Nil, true, false
 		}
 
 		return claims.Subject, uuid.Nil, true, true
 	}
 
-	if !withinLifetime(&claims.RegisteredClaims, time.Now(), maxAPIKeyTokenLifetime) {
+	// An empty Audience would accept tokens without aud, so it accepts none.
+	audienceOK := v.Audience != "" && slices.Contains(claims.Audience, v.Audience)
+	if !audienceOK || !withinLifetime(&claims.RegisteredClaims, time.Now(), maxAPIKeyTokenLifetime) {
 		return "", uuid.Nil, true, false
 	}
 

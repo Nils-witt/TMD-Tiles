@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -25,6 +26,21 @@ func testKeyPair(t *testing.T) *rsa.PrivateKey {
 	}
 
 	return key
+}
+
+// testRemoteUUID is the server UUID the fake remotes report on /version and
+// require as the aud of API-key JWTs.
+var testRemoteUUID = uuid.MustParse("019a0000-0000-7000-8000-0000000000bb")
+
+// newRemoteMux serves /version like a remote, which Client asks for the
+// audience of its tokens.
+func newRemoteMux() *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /version", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{"serverUuid": testRemoteUUID.String()})
+	})
+
+	return mux
 }
 
 // requireAPIKeyJWT mimics the remote's auth gate closely enough to exercise
@@ -52,7 +68,7 @@ func requireAPIKeyJWT(t *testing.T, wantKeyID uuid.UUID, wantKey *rsa.PrivateKey
 			}
 
 			return &wantKey.PublicKey, nil
-		}, jwt.WithExpirationRequired())
+		}, jwt.WithExpirationRequired(), jwt.WithAudience(testRemoteUUID.String()))
 		if err != nil || !token.Valid {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
@@ -71,7 +87,7 @@ func TestClientListMaps(t *testing.T) {
 	key := testKeyPair(t)
 	keyID := uuid.New()
 
-	mux := http.NewServeMux()
+	mux := newRemoteMux()
 	mux.HandleFunc("/maps", requireAPIKeyJWT(t, keyID, key, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			t.Fatalf("unexpected method %s", r.Method)
@@ -100,7 +116,7 @@ func TestClientListMapsRejectsBadStatus(t *testing.T) {
 
 	key := testKeyPair(t)
 
-	mux := http.NewServeMux()
+	mux := newRemoteMux()
 	mux.HandleFunc("/maps", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 	})
@@ -115,6 +131,65 @@ func TestClientListMapsRejectsBadStatus(t *testing.T) {
 	}
 }
 
+// TestClientAudience checks that /version is asked once, and that a remote
+// naming no server UUID gets no request at all.
+func TestClientAudience(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		versionBody     string
+		wantErr         bool
+		wantMapsCalls   int32
+		wantVersionHits int32
+	}{
+		{name: "remote names its uuid", versionBody: `{"serverUuid":"` + testRemoteUUID.String() + `"}`, wantMapsCalls: 2, wantVersionHits: 1},
+		{name: "remote names no uuid", versionBody: `{"commit":"abc"}`, wantErr: true, wantVersionHits: 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			key := testKeyPair(t)
+			keyID := uuid.New()
+
+			var versionHits, mapsCalls atomic.Int32
+
+			mux := http.NewServeMux()
+			mux.HandleFunc("GET /version", func(w http.ResponseWriter, _ *http.Request) {
+				versionHits.Add(1)
+
+				_, _ = w.Write([]byte(tt.versionBody))
+			})
+			mux.HandleFunc("/maps", requireAPIKeyJWT(t, keyID, key, func(w http.ResponseWriter, _ *http.Request) {
+				mapsCalls.Add(1)
+
+				_, _ = w.Write([]byte("[]"))
+			}))
+
+			srv := httptest.NewServer(mux)
+			defer srv.Close()
+
+			client := NewClient(srv.URL, keyID, key)
+
+			for range 2 {
+				if _, err := client.ListMaps(t.Context()); (err != nil) != tt.wantErr {
+					t.Fatalf("ListMaps() error = %v, wantErr %v", err, tt.wantErr)
+				}
+			}
+
+			if got := mapsCalls.Load(); got != tt.wantMapsCalls {
+				t.Errorf("/maps answered %d requests, want %d", got, tt.wantMapsCalls)
+			}
+
+			if got := versionHits.Load(); got != tt.wantVersionHits {
+				t.Errorf("/version asked %d times, want %d", got, tt.wantVersionHits)
+			}
+		})
+	}
+}
+
 func TestClientDownloadArchive(t *testing.T) {
 	t.Parallel()
 
@@ -124,7 +199,7 @@ func TestClientDownloadArchive(t *testing.T) {
 	key := testKeyPair(t)
 	keyID := uuid.New()
 
-	mux := http.NewServeMux()
+	mux := newRemoteMux()
 	mux.HandleFunc("/maps/"+mapID.String()+"/version/3/archive", requireAPIKeyJWT(t, keyID, key, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(body)
 	}))

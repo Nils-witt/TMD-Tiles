@@ -22,6 +22,14 @@ const testUsername = "alice"
 
 const testAPIKeyUsername = "sync-bot"
 
+// testAudience is the server UUID the tests' verifiers require as an API-key
+// JWT's aud.
+const testAudience = "019a0000-0000-7000-8000-0000000000aa"
+
+func testVerifier(secret []byte, creds authjwt.CredentialStore) authjwt.Verifier {
+	return authjwt.Verifier{LoginSecret: secret, Audience: testAudience, Credentials: creds}
+}
+
 // testSessionID is the login session of signToken's tokens. Credential stores
 // built with activeTestSessions treat it as active.
 var testSessionID = uuid.MustParse("019a0000-0000-7000-8000-000000000001")
@@ -75,14 +83,25 @@ func testRSAKeyPair(t *testing.T) *rsa.PrivateKey {
 }
 
 // signAPIKeyToken sets subject, which the server must ignore in favor of the
-// key's registered username.
+// key's registered username, and testAudience as aud.
 func signAPIKeyToken(t *testing.T, key *rsa.PrivateKey, keyID uuid.UUID, subject string, iat time.Time, ttl time.Duration) string {
+	t.Helper()
+
+	return signAPIKeyTokenFor(t, key, keyID, subject, iat, ttl, testAudience)
+}
+
+// signAPIKeyTokenFor leaves out aud when audience is empty.
+func signAPIKeyTokenFor(t *testing.T, key *rsa.PrivateKey, keyID uuid.UUID, subject string, iat time.Time, ttl time.Duration, audience string) string {
 	t.Helper()
 
 	claims := jwt.RegisteredClaims{
 		Subject:   subject,
 		IssuedAt:  jwt.NewNumericDate(iat),
 		ExpiresAt: jwt.NewNumericDate(iat.Add(ttl)),
+	}
+
+	if audience != "" {
+		claims.Audience = jwt.ClaimStrings{audience}
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
@@ -161,7 +180,7 @@ func runParseBearerTokenCases(t *testing.T, secret []byte, resolver authjwt.Cred
 				r.URL.RawQuery = q.Encode()
 			}
 
-			username, apiKeyID, hadToken, valid := authjwt.ParseBearerToken(secret, resolver, r)
+			username, apiKeyID, hadToken, valid := authjwt.ParseBearerToken(testVerifier(secret, resolver), r)
 			if username != tc.wantUsername || apiKeyID != tc.wantAPIKeyID || hadToken != tc.wantHadToken || valid != tc.wantValid {
 				t.Fatalf("authjwt.ParseBearerToken() = (%q, %s, %v, %v), want (%q, %s, %v, %v)",
 					username, apiKeyID, hadToken, valid, tc.wantUsername, tc.wantAPIKeyID, tc.wantHadToken, tc.wantValid)
@@ -355,6 +374,8 @@ func TestParseBearerTokenAPIKey(t *testing.T) {
 	unknownKidToken := signAPIKeyToken(t, apiKey, uuid.New(), testAPIKeyUsername, now, 5*time.Minute)
 	futureIATAPIKeyToken := signAPIKeyToken(t, apiKey, keyID, testAPIKeyUsername, now.AddDate(10, 0, 0), 5*time.Minute)
 	slightlyFutureIATAPIKeyToken := signAPIKeyToken(t, apiKey, keyID, testAPIKeyUsername, now.Add(time.Minute), 5*time.Minute)
+	otherServerAPIKeyToken := signAPIKeyTokenFor(t, apiKey, keyID, testAPIKeyUsername, now, 5*time.Minute, uuid.NewString())
+	noAudienceAPIKeyToken := signAPIKeyTokenFor(t, apiKey, keyID, testAPIKeyUsername, now, 5*time.Minute, "")
 
 	runParseBearerTokenCases(t, secret, resolver, []parseBearerTokenCase{
 		{
@@ -394,6 +415,18 @@ func TestParseBearerTokenAPIKey(t *testing.T) {
 			wantValid:    false,
 		},
 		{
+			name:         "api key token for another server is rejected",
+			authHeader:   "Bearer " + otherServerAPIKeyToken,
+			wantHadToken: true,
+			wantValid:    false,
+		},
+		{
+			name:         "api key token without aud is rejected",
+			authHeader:   "Bearer " + noAudienceAPIKeyToken,
+			wantHadToken: true,
+			wantValid:    false,
+		},
+		{
 			name:         "api key token from a slightly fast clock is accepted",
 			authHeader:   "Bearer " + slightlyFutureIATAPIKeyToken,
 			wantUsername: testAPIKeyUsername,
@@ -404,12 +437,32 @@ func TestParseBearerTokenAPIKey(t *testing.T) {
 	})
 }
 
+// TestParseBearerTokenAPIKeyWithoutAudience covers a verifier missing its
+// audience, which must not fall back to accepting any aud.
+func TestParseBearerTokenAPIKeyWithoutAudience(t *testing.T) {
+	t.Parallel()
+
+	apiKey := testRSAKeyPair(t)
+	keyID := uuid.New()
+	resolver := fakeCredentialStore{keyID: keyID, username: testAPIKeyUsername, publicKeyPEM: pemEncodePublicKey(t, apiKey)}
+	verifier := authjwt.Verifier{LoginSecret: []byte("test-secret"), Credentials: resolver}
+
+	for _, audience := range []string{testAudience, ""} {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/maps", nil)
+		r.Header.Set("Authorization", "Bearer "+signAPIKeyTokenFor(t, apiKey, keyID, testAPIKeyUsername, time.Now(), 5*time.Minute, audience))
+
+		if _, _, _, valid := authjwt.ParseBearerToken(verifier, r); valid {
+			t.Errorf("token with aud %q accepted by a verifier without an audience", audience)
+		}
+	}
+}
+
 func requireAuth(secret []byte, resolver authjwt.CredentialStore, next http.Handler) http.Handler {
-	return Middleware(secret, resolver, nil, next, true)
+	return Middleware(testVerifier(secret, resolver), nil, next, true)
 }
 
 func optionalAuth(secret []byte, resolver authjwt.CredentialStore, next http.Handler) http.Handler {
-	return Middleware(secret, resolver, nil, next, false)
+	return Middleware(testVerifier(secret, resolver), nil, next, false)
 }
 
 type authProbe struct {
@@ -633,7 +686,7 @@ func TestMiddlewareAccessTokens(t *testing.T) {
 			r.Header.Set("Authorization", "Bearer "+tc.token)
 
 			w := httptest.NewRecorder()
-			Middleware(secret, fakeCredentialStore{activeSessions: activeTestSessions}, tc.accessTokens, probe.handler(), true).ServeHTTP(w, r)
+			Middleware(testVerifier(secret, fakeCredentialStore{activeSessions: activeTestSessions}), tc.accessTokens, probe.handler(), true).ServeHTTP(w, r)
 
 			if w.Code != tc.wantStatus {
 				t.Fatalf("status = %d, want %d", w.Code, tc.wantStatus)

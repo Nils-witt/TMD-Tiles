@@ -2739,7 +2739,10 @@ components:
         key token, signed RS256 by the caller with the private half of a
         key pair whose public half was registered via `POST
         /users/{username}/api-keys`, carrying a `kid` header naming that
-        key's id. API key tokens must be short-lived (no more than 15
+        key's id, and an `aud` claim naming this server's UUID (`serverUuid`
+        from `GET /version`), so a token made for one server can't be
+        replayed against another; a token without it is rejected. API key
+        tokens must be short-lived (no more than 15
         minutes between `iat` and `exp`) — the caller mints and signs a
         fresh one for each use rather than reusing a single long-lived
         token. API key tokens never reach admin-only routes, even when the

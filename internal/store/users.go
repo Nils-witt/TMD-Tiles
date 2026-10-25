@@ -13,8 +13,6 @@ import (
 var (
 	// ErrUserNotFound reports a missing user.
 	ErrUserNotFound = errors.New("user not found")
-	// ErrUserExists reports a username that is already taken.
-	ErrUserExists = errors.New("user already exists")
 	// ErrUserOwnsMaps refuses deleting a user who owns maps; transfer them
 	// first with UpdateMapOwner.
 	ErrUserOwnsMaps = errors.New("user owns one or more maps")
@@ -30,7 +28,6 @@ type UserRecord struct {
 	// Username.
 	ID                  int64     `json:"-" gorm:"column:id;primaryKey;autoIncrement"`
 	Username            string    `json:"username" gorm:"column:username;not null;uniqueIndex"`
-	PasswordHash        string    `json:"-" gorm:"column:password_hash;not null"`
 	CanCreate           bool      `json:"canCreate" gorm:"column:can_create;not null"`
 	CanEdit             bool      `json:"canEdit" gorm:"column:can_edit;not null"`
 	CanDelete           bool      `json:"canDelete" gorm:"column:can_delete;not null"`
@@ -115,52 +112,8 @@ func (s *Store) ListUsers(ctx context.Context, filter UserFilter) ([]UserRecord,
 	return users, nil
 }
 
-// UserExists reports whether username has an account.
-func (s *Store) UserExists(ctx context.Context, username string) (bool, error) {
-	var count int64
-
-	err := s.db.WithContext(ctx).Model(&UserRecord{}).Where("username = ?", username).Count(&count).Error
-	if err != nil {
-		return false, fmt.Errorf("check user %q exists: %w", username, err)
-	}
-
-	return count > 0, nil
-}
-
-// CreateUser returns ErrUserExists if username is taken.
-func (s *Store) CreateUser(ctx context.Context, username, password string, perms Permissions) (UserRecord, error) {
-	hash, err := hashPassword(password)
-	if err != nil {
-		return UserRecord{}, err
-	}
-
-	u := UserRecord{
-		Username:            username,
-		PasswordHash:        hash,
-		CanCreate:           perms.CanCreate,
-		CanEdit:             perms.CanEdit,
-		CanDelete:           perms.CanDelete,
-		CanEditGeoObjects:   perms.CanEditGeoObjects,
-		CanDeleteGeoObjects: perms.CanDeleteGeoObjects,
-		CanViewAll:          perms.CanViewAll,
-		CanViewAllVersions:  perms.CanViewAllVersions,
-		IsAdmin:             perms.IsAdmin,
-	}
-
-	if err := s.db.WithContext(ctx).Create(&u).Error; err != nil {
-		if isPgErrCode(err, "23505") {
-			return UserRecord{}, ErrUserExists
-		}
-
-		return UserRecord{}, fmt.Errorf("create user: %w", err)
-	}
-
-	return u, nil
-}
-
-// UpdateUser also sets the password if newPassword is non-empty. It returns
-// ErrUserNotFound.
-func (s *Store) UpdateUser(ctx context.Context, username string, perms Permissions, newPassword string) (UserRecord, error) {
+// UpdateUser returns ErrUserNotFound.
+func (s *Store) UpdateUser(ctx context.Context, username string, perms Permissions) (UserRecord, error) {
 	updates := map[string]any{
 		"can_create":             perms.CanCreate,
 		"can_edit":               perms.CanEdit,
@@ -170,15 +123,6 @@ func (s *Store) UpdateUser(ctx context.Context, username string, perms Permissio
 		"can_view_all":           perms.CanViewAll,
 		"can_view_all_versions":  perms.CanViewAllVersions,
 		"is_admin":               perms.IsAdmin,
-	}
-
-	if newPassword != "" {
-		hash, err := hashPassword(newPassword)
-		if err != nil {
-			return UserRecord{}, err
-		}
-
-		updates["password_hash"] = hash
 	}
 
 	res := s.db.WithContext(ctx).Model(&UserRecord{}).Where("username = ?", username).Updates(updates)
@@ -201,11 +145,10 @@ func (s *Store) UpdateUser(ctx context.Context, username string, perms Permissio
 }
 
 // EnsureSyncUser creates the SyncUsername account if needed, so callers can
-// call it unconditionally. The account has no password hash and no OIDC
-// subject, so it can never sign in, and no permissions, since internal/sync
-// calls the store directly.
+// call it unconditionally. The account has no OIDC subject, so it can never
+// sign in, and no permissions, since internal/sync calls the store directly.
 func (s *Store) EnsureSyncUser(ctx context.Context) error {
-	u := UserRecord{Username: SyncUsername, PasswordHash: ""}
+	u := UserRecord{Username: SyncUsername}
 
 	err := s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&u).Error
 	if err != nil {
@@ -213,6 +156,23 @@ func (s *Store) EnsureSyncUser(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// ListLocalUsernames returns the accounts left over from password login, which
+// have no OIDC subject and so can no longer sign in, sorted by username. The
+// sync account isn't one of them.
+func (s *Store) ListLocalUsernames(ctx context.Context) ([]string, error) {
+	usernames := []string{}
+
+	err := s.db.WithContext(ctx).Model(&UserRecord{}).
+		Where("oidc_subject = '' AND username <> ?", SyncUsername).
+		Order("username").
+		Pluck("username", &usernames).Error
+	if err != nil {
+		return nil, fmt.Errorf("list local users: %w", err)
+	}
+
+	return usernames, nil
 }
 
 // DeleteUser returns ErrUserNotFound or ErrUserOwnsMaps.

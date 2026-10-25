@@ -1,4 +1,4 @@
-import { Button, Checkbox, Stack, TableCell, TableRow } from '@mui/material';
+import { Button, Checkbox, Chip, Stack, TableCell, TableRow } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import type { User } from '../../api/types';
 import PermissionChips from '../../components/PermissionChips';
@@ -8,6 +8,7 @@ import './UserRow.scss';
 export default function UserRow({
   u,
   self,
+  local,
   selected,
   onToggleSelect,
   onEdit,
@@ -16,6 +17,8 @@ export default function UserRow({
 }: {
   u: User;
   self: boolean;
+  /** Left over from password login, so it can no longer sign in. */
+  local: boolean;
   selected: boolean;
   onToggleSelect: (checked: boolean) => void;
   onEdit: () => void;
@@ -37,6 +40,16 @@ export default function UserRow({
       <TableCell>
         {u.username}
         {self ? ` (${t('userRow.you')})` : ''}
+        {local && (
+          <Chip
+            size="small"
+            color="warning"
+            variant="outlined"
+            label={t('userRow.local')}
+            title={t('userRow.localHint')}
+            className="user-row__local-chip"
+          />
+        )}
       </TableCell>
       <TableCell>
         <PermissionChips perms={u} />

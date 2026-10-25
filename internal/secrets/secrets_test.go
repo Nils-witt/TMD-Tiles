@@ -88,25 +88,3 @@ func TestEnsureJWTSecretRejectsShortStoredSecret(t *testing.T) {
 		t.Errorf("EnsureJWTSecret with a short stored secret = %v, want ErrJWTSecretTooShort", err)
 	}
 }
-
-func TestGeneratePassword(t *testing.T) {
-	t.Parallel()
-
-	first, err := GeneratePassword()
-	if err != nil {
-		t.Fatalf("GeneratePassword: %v", err)
-	}
-
-	second, err := GeneratePassword()
-	if err != nil {
-		t.Fatalf("GeneratePassword: %v", err)
-	}
-
-	if len(first) < 24 {
-		t.Errorf("GeneratePassword() length = %d, want at least 24", len(first))
-	}
-
-	if first == second {
-		t.Error("two GeneratePassword calls returned the same password")
-	}
-}

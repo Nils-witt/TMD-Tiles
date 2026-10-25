@@ -153,7 +153,7 @@ func TestMuxPrecedenceSPACatchAll(t *testing.T) {
 	mux.Handle("/healthz", hit("healthz"))
 	mux.Handle("GET /maps", hit("maps-list"))
 	mux.Handle("GET /maps/{id}", hit("maps-get"))
-	mux.Handle("POST /login", hit("login-api"))
+	mux.Handle("POST /maps", hit("maps-create"))
 
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -171,7 +171,7 @@ func TestMuxPrecedenceSPACatchAll(t *testing.T) {
 		{"an unmatched path still serves the SPA", http.MethodGet, "/whatever", spaMatch},
 		{"a specific API route wins over the catch-all", http.MethodGet, "/maps", "maps-list"},
 		{"a specific parameterized API route wins over the catch-all", http.MethodGet, "/maps/abc", "maps-get"},
-		{"a different method on the same path still hits its own route", http.MethodPost, "/login", "login-api"},
+		{"a different method on the same path still hits its own route", http.MethodPost, "/maps", "maps-create"},
 		{"an unmethoded route still wins over the catch-all", http.MethodGet, "/healthz", "healthz"},
 		{"an unmethoded route matches any method, still beating the catch-all", http.MethodPost, "/healthz", "healthz"},
 	}

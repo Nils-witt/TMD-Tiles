@@ -45,15 +45,26 @@ func uniqueName(prefix string) string {
 	return prefix + "-" + uuid.NewString()[:8]
 }
 
+// mustCreateUser inserts a local account, one without an OIDC subject.
 func mustCreateUser(t *testing.T, s *Store, perms Permissions) string {
 	t.Helper()
 
-	username := uniqueName("user")
-	if _, err := s.CreateUser(context.Background(), username, "pw", perms); err != nil {
-		t.Fatalf("CreateUser: %v", err)
+	u := UserRecord{
+		Username:            uniqueName("user"),
+		CanCreate:           perms.CanCreate,
+		CanEdit:             perms.CanEdit,
+		CanDelete:           perms.CanDelete,
+		CanEditGeoObjects:   perms.CanEditGeoObjects,
+		CanDeleteGeoObjects: perms.CanDeleteGeoObjects,
+		CanViewAll:          perms.CanViewAll,
+		CanViewAllVersions:  perms.CanViewAllVersions,
+		IsAdmin:             perms.IsAdmin,
+	}
+	if err := s.db.WithContext(t.Context()).Create(&u).Error; err != nil {
+		t.Fatalf("insert user: %v", err)
 	}
 
-	return username
+	return u.Username
 }
 
 // mustCreateClaimGroup links the group to a claim value, since syncing claims

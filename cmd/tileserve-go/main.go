@@ -44,9 +44,6 @@ type ApplicationConfig struct {
 
 	DBDSN string
 
-	SeedUsername string
-	SeedPassword string
-
 	Port string
 
 	InstanceName string
@@ -168,15 +165,13 @@ func main() {
 	keysDir := flag.String("keys-dir", envOrDefault("KEYS_DIR", "./data/keys"), "directory for storing key pairs (env KEYS_DIR)")
 	jwtSecret := flag.String("jwt-secret", envOrDefault("JWT_SECRET", ""), "secret used to sign and verify login JWTs, at least 32 bytes; if empty, one is generated and kept in -keys-dir, so instances sharing a database must share this flag or the keys directory (env JWT_SECRET)")
 	dbDSN := flag.String("db-dsn", envOrDefault("DATABASE_URL", "postgres://user:pass@localhost:5432/db"), "postgres connection string, e.g. postgres://user:pass@host:5432/db (env DATABASE_URL)")
-	seedUsername := flag.String("seed-username", envOrDefault("SEED_USERNAME", "admin"), "username to create on startup if it doesn't already exist (env SEED_USERNAME)")
-	seedPassword := flag.String("seed-password", envOrDefault("SEED_PASSWORD", ""), "password for -seed-username when it is created; if empty, a random one is generated and written to <keys-dir>/initial-admin-password (env SEED_PASSWORD)")
 	port := flag.String("port", envOrDefault("PORT", "80"), "port to listen on (env PORT)")
 	instanceName := flag.String("instance-name", envOrDefault("INSTANCE_NAME", ""), "human-readable name of this instance, shown in the UI and /version (env INSTANCE_NAME)")
 	anonymousDisabled := flag.Bool("anonymous-disabled", envBool("ANONYMOUS_DISABLED"), "disable anonymous tile access server-wide, overriding any map's anonymousAllowed setting (env ANONYMOUS_DISABLED)")
 	anonymousAllowedSubnets := flag.String("anonymous-allowed-subnets", envOrDefault("ANONYMOUS_ALLOWED_SUBNETS", ""), "comma-separated CIDR subnets allowed to use anonymous tile access when enabled, e.g. 10.0.0.0/8,192.168.1.0/24; empty means unrestricted (env ANONYMOUS_ALLOWED_SUBNETS)")
 	trustedProxies := flag.String("trusted-proxies", envOrDefault("TRUSTED_PROXIES", ""), "comma-separated CIDR subnets or IPs of reverse proxies whose X-Forwarded-For/X-Real-IP headers are trusted for the client IP, e.g. 10.0.0.1,172.16.0.0/12; empty, the default, ignores those headers and uses the connection's address (env TRUSTED_PROXIES)")
-	corsAllowedOrigins := flag.String("cors-allowed-origins", envOrDefault("CORS_ALLOWED_ORIGINS", ""), "comma-separated origins allowed to call the API and open the /ws WebSocket cross-origin, e.g. https://app.example.com, or * for any; empty disables CORS; /login, /refresh, /auth/methods and /ui never get CORS headers (env CORS_ALLOWED_ORIGINS)")
-	oidcIssuerURL := flag.String("oidc-issuer-url", envOrDefault("OIDC_ISSUER_URL", ""), "OpenID Connect issuer URL; set together with -oidc-client-id, -oidc-client-secret and -oidc-redirect-url to enable SSO login (env OIDC_ISSUER_URL)")
+	corsAllowedOrigins := flag.String("cors-allowed-origins", envOrDefault("CORS_ALLOWED_ORIGINS", ""), "comma-separated origins allowed to call the API and open the /ws WebSocket cross-origin, e.g. https://app.example.com, or * for any; empty disables CORS; /login, /refresh and /ui never get CORS headers (env CORS_ALLOWED_ORIGINS)")
+	oidcIssuerURL := flag.String("oidc-issuer-url", envOrDefault("OIDC_ISSUER_URL", ""), "OpenID Connect issuer URL, required together with -oidc-client-id, -oidc-client-secret and -oidc-redirect-url: OpenID Connect is the only way to sign in (env OIDC_ISSUER_URL)")
 	oidcClientID := flag.String("oidc-client-id", envOrDefault("OIDC_CLIENT_ID", ""), "OpenID Connect client id (env OIDC_CLIENT_ID)")
 	oidcClientSecret := flag.String("oidc-client-secret", envOrDefault("OIDC_CLIENT_SECRET", ""), "OpenID Connect client secret (env OIDC_CLIENT_SECRET)")
 	oidcRedirectURL := flag.String("oidc-redirect-url", envOrDefault("OIDC_REDIRECT_URL", ""), "OpenID Connect redirect URL, must exactly match what's registered with the provider, e.g. https://tiles.example.com/login/oidc/callback (env OIDC_REDIRECT_URL)")
@@ -216,8 +211,6 @@ func main() {
 		ArchivePerms:            archivePerms,
 		KeysDir:                 *keysDir,
 		DBDSN:                   *dbDSN,
-		SeedUsername:            *seedUsername,
-		SeedPassword:            *seedPassword,
 		Port:                    *port,
 		InstanceName:            *instanceName,
 		JWTSecret:               *jwtSecret,
@@ -295,9 +288,27 @@ func ensureServerUUID(keysDir string) (uuid.UUID, error) {
 	return id, nil
 }
 
-func run(config *ApplicationConfig) error {
+// validateConfig rejects a config run can't start with, before it touches
+// the keys directory or the database.
+func validateConfig(config *ApplicationConfig) error {
 	if config.DBDSN == "" {
 		return errors.New("db-dsn is required")
+	}
+
+	if err := config.OIDC.Validate(); err != nil {
+		return err
+	}
+
+	if config.OIDC.AdminGroup == "" {
+		slog.Warn("no -oidc-admin-group is set, so no one can become admin through OpenID Connect; only accounts already flagged admin can grant admin")
+	}
+
+	return nil
+}
+
+func run(config *ApplicationConfig) error {
+	if err := validateConfig(config); err != nil {
+		return err
 	}
 
 	secret, err := loadJWTSecret(config.JWTSecret, config.KeysDir)
@@ -424,19 +435,13 @@ func initStore(ctx context.Context, config *ApplicationConfig) (*store.Store, er
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
 
-	if config.SeedUsername != "" {
-		if err := seedAccount(ctx, st, config.SeedUsername, config.SeedPassword, config.KeysDir); err != nil {
-			st.Close()
-
-			return nil, fmt.Errorf("seed user: %w", err)
-		}
-	}
-
 	if err := ensureOIDCAdminGroup(ctx, st, config.OIDC.AdminGroup); err != nil {
 		st.Close()
 
 		return nil, err
 	}
+
+	warnLocalUsers(ctx, st)
 
 	return st, nil
 }

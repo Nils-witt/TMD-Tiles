@@ -8,8 +8,8 @@ info:
     disk, served back at `/maps/{id}/version/{version}/...`.
 
     Cross-origin (CORS) access is off by default and enabled per origin with
-    `-cors-allowed-origins`/`CORS_ALLOWED_ORIGINS`; `/login`, `/refresh`,
-    `/auth/methods` and `/ui` are always same-origin only. The `/ws`
+    `-cors-allowed-origins`/`CORS_ALLOWED_ORIGINS`; `/login`, `/refresh` and
+    `/ui` are always same-origin only. The `/ws`
     WebSocket accepts the same origins in addition to its own.
   version: "1.0.0"
 servers:
@@ -70,7 +70,10 @@ paths:
     get:
       tags: [auth]
       summary: Login page
-      description: Returns a self-contained HTML page with a sign-in form that obtains a JWT.
+      description: >-
+        Returns the web UI's sign-in page, which starts OpenID Connect login
+        (GET /login/oidc). OpenID Connect is the only way to sign in; password
+        login is no longer supported.
       security: []
       responses:
         "200":
@@ -79,57 +82,13 @@ paths:
             text/html:
               schema:
                 type: string
-    post:
-      tags: [auth]
-      summary: Exchange credentials for a JWT
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/LoginRequest"
-      responses:
-        "200":
-          description: Login succeeded
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/LoginResponse"
-        "400":
-          description: Invalid request body
-          content:
-            text/plain:
-              schema:
-                $ref: "#/components/schemas/ErrorMessage"
-        "401":
-          description: Invalid credentials
-          content:
-            text/plain:
-              schema:
-                $ref: "#/components/schemas/ErrorMessage"
-        "429":
-          description: >-
-            Too many failed login attempts from this client IP. Each client may
-            fail 10 times in a row, then earns back one attempt every 12
-            seconds; successful logins don't count.
-          headers:
-            Retry-After:
-              description: Seconds until the next attempt is allowed
-              schema:
-                type: integer
-          content:
-            text/plain:
-              schema:
-                $ref: "#/components/schemas/ErrorMessage"
-
   /refresh:
     post:
       tags: [auth]
       summary: Exchange a refresh token for a new JWT
       description: >-
-        Redeems a refresh token (issued by POST /login or a previous call to
-        this endpoint) for a new login JWT, without re-sending credentials.
+        Redeems a refresh token (issued by the OpenID Connect login callback
+        or a previous call to this endpoint) for a new login JWT, without re-sending credentials.
         The refresh token is single-use: this call also revokes it and
         returns a new one to use next time. Both continue the same login
         session, so a refresh token whose session was ended by an OIDC
@@ -161,33 +120,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
 
-  /auth/methods:
-    get:
-      tags: [auth]
-      summary: Available login methods
-      description: >-
-        Reports which login methods this server currently exposes, so a
-        client can decide whether to show an SSO sign-in option without
-        hardcoding whether OpenID Connect is configured.
-      security: []
-      responses:
-        "200":
-          description: Available login methods
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  oidc:
-                    type: boolean
-                    description: Whether /login/oidc is available.
-
   /login/oidc:
     get:
       tags: [auth]
       summary: Start OpenID Connect login
       description: >-
-        Only present when OIDC is configured (see GET /auth/methods).
         Redirects the browser to the configured provider's authorization
         endpoint to begin the login flow; the provider redirects back to
         GET /login/oidc/callback on completion.
@@ -212,8 +149,7 @@ paths:
       tags: [auth]
       summary: OpenID Connect login callback
       description: >-
-        Only present when OIDC is configured (see GET /auth/methods). The
-        provider redirects here after login; on success this resolves the
+        The provider redirects here after login; on success this resolves the
         ID token to a local account — auto-provisioning one on first login
         — issues a normal login JWT and refresh token, and redirects to the
         target requested via GET /login/oidc's redirect parameter with
@@ -258,7 +194,6 @@ paths:
       tags: [auth]
       summary: OpenID Connect back-channel logout
       description: >-
-        Only present when OIDC is configured (see GET /auth/methods).
         Implements OpenID Connect Back-Channel Logout 1.0: register this URL
         with the provider as the client's `backchannel_logout_uri`. The
         provider calls it directly when a user's session there ends, with a
@@ -310,7 +245,7 @@ paths:
       description: >-
         Self-contained HTML/JS page for managing maps (create/edit/delete,
         upload versions, view history). The page itself is public; it signs
-        in via POST /login and drives the rest of this API with the
+        in via OpenID Connect (GET /login/oidc) and drives the rest of this API with the
         resulting token.
       security: []
       responses:
@@ -1246,7 +1181,7 @@ paths:
       description: >-
         Open to any authenticated user (e.g. so a map owner can pick a
         username to grant a per-map permission to, or to transfer ownership
-        to). Responses never include the password hash.
+        to). Accounts are created by their first OpenID Connect login.
       parameters:
         - name: search
           in: query
@@ -1280,39 +1215,34 @@ paths:
                   $ref: "#/components/schemas/User"
         "401":
           $ref: "#/components/responses/Unauthorized"
-    post:
+  /users/local:
+    get:
       tags: [users]
-      summary: Create a user
-      description: Requires the acting user's `is_admin` permission.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/UserRequest"
+      summary: List local accounts
+      description: >-
+        Requires the acting user's `is_admin` permission. Lists the accounts
+        left over from password login: they have no OpenID Connect identity,
+        so they can no longer sign in, and they will be removed in a future
+        version. Move their maps, permissions, API keys and MCP tokens to
+        OpenID Connect accounts, then delete them. The internal sync account
+        isn't listed.
       responses:
-        "201":
-          description: User created
+        "200":
+          description: Usernames of the local accounts, sorted
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/User"
-        "400":
-          description: Invalid request body, or missing username/password
-          content:
-            text/plain:
-              schema:
-                $ref: "#/components/schemas/ErrorMessage"
+                type: object
+                required: [usernames]
+                properties:
+                  usernames:
+                    type: array
+                    items:
+                      type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-        "409":
-          description: Username already taken
-          content:
-            text/plain:
-              schema:
-                $ref: "#/components/schemas/ErrorMessage"
 
   /users/{username}:
     parameters:
@@ -1323,11 +1253,10 @@ paths:
           type: string
     put:
       tags: [users]
-      summary: Update a user's permissions (and optionally password)
+      summary: Update a user's permissions
       description: >-
-        Requires the acting user's `is_admin` permission. All four permission
-        flags are replaced (not partial); `password` is optional and, when
-        omitted or empty, leaves the existing password unchanged.
+        Requires the acting user's `is_admin` permission. All permission flags
+        are replaced (not partial).
       requestBody:
         required: true
         content:
@@ -2760,7 +2689,8 @@ components:
       bearerFormat: JWT
       description: >-
         Every bearer token is a JWT, of one of two kinds: a human login/
-        refresh token (`POST /login`, `POST /refresh`), signed HS256 with a
+        refresh token (from the OpenID Connect login callback or `POST
+        /refresh`), signed HS256 with a
         server-wide shared secret and carrying no `kid` header, which stops
         working once its login session (its `sid` claim) is revoked by an
         OIDC back-channel logout; or an API
@@ -2875,20 +2805,6 @@ components:
     ErrorMessage:
       type: string
       description: Plain-text error message.
-
-    LoginRequest:
-      type: object
-      required: [username, password]
-      properties:
-        username:
-          type: string
-        password:
-          type: string
-        ttl_seconds:
-          type: integer
-          format: int64
-          description: Requested token lifetime in seconds. Defaults to 24h; capped at 7 days.
-          example: 3600
 
     LoginResponse:
       type: object
@@ -3207,12 +3123,6 @@ components:
       type: object
       required: [canCreate, canEdit, canDelete, isAdmin]
       properties:
-        username:
-          type: string
-          description: Required when creating a user; ignored on update (the path parameter is authoritative).
-        password:
-          type: string
-          description: Required when creating a user. On update, optional — omit or leave empty to keep the current password.
         canCreate:
           type: boolean
         canEdit:

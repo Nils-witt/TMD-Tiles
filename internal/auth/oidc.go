@@ -7,7 +7,8 @@ import (
 	"nilswitt.dev/tileserve-go/internal/auth/oidc"
 )
 
-// ApplicationOIDCConfig configures the optional OpenID Connect login.
+// ApplicationOIDCConfig configures the OpenID Connect login, the only way to
+// sign in interactively.
 type ApplicationOIDCConfig struct {
 	IssuerURL    string
 	ClientID     string
@@ -32,17 +33,24 @@ type ApplicationOIDCConfig struct {
 	AdminGroup string
 }
 
-// NewOIDCAuthenticator builds an OIDC authenticator from config, or returns
-// a nil authenticator (and nil error) if config is entirely empty, meaning
-// OIDC login isn't configured. A config with only some fields set is
-// rejected, since a partial configuration can never work.
-func NewOIDCAuthenticator(ctx context.Context, config ApplicationOIDCConfig) (*oidc.Authenticator, error) {
-	if config.IssuerURL == "" && config.ClientID == "" && config.ClientSecret == "" && config.RedirectURL == "" {
-		return nil, nil
+// errOIDCLoginRequired reports a config missing any of the login fields.
+var errOIDCLoginRequired = errors.New("oidc-issuer-url, oidc-client-id, oidc-client-secret and oidc-redirect-url must all be set: OpenID Connect is the only way to sign in")
+
+// Validate reports whether config enables OIDC login, without contacting the
+// provider.
+func (config ApplicationOIDCConfig) Validate() error {
+	if config.IssuerURL == "" || config.ClientID == "" || config.ClientSecret == "" || config.RedirectURL == "" {
+		return errOIDCLoginRequired
 	}
 
-	if config.IssuerURL == "" || config.ClientID == "" || config.ClientSecret == "" || config.RedirectURL == "" {
-		return nil, errors.New("oidc-issuer-url, oidc-client-id, oidc-client-secret, and oidc-redirect-url must all be set together to enable OpenID Connect login")
+	return nil
+}
+
+// NewOIDCAuthenticator builds the OIDC login authenticator from config,
+// rejecting a config that fails Validate.
+func NewOIDCAuthenticator(ctx context.Context, config ApplicationOIDCConfig) (*oidc.Authenticator, error) {
+	if err := config.Validate(); err != nil {
+		return nil, err
 	}
 
 	return oidc.NewAuthenticator(ctx, config.IssuerURL, config.ClientID, config.ClientSecret, config.RedirectURL)

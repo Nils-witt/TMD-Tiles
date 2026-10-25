@@ -30,22 +30,11 @@ func (s *Store) FindUserByOIDCSubject(ctx context.Context, subject string) (stri
 }
 
 // CreateOIDCUser provisions an account for a first login as subject, with no
-// permissions and a random, never disclosed password hash, so it can only sign
-// in via OIDC. If preferredUsername is taken, a random suffix is appended once.
-// If a concurrent first login linked the subject first, that account is
+// permissions. If preferredUsername is taken, a random suffix is appended
+// once. If a concurrent first login linked the subject first, that account is
 // returned.
 func (s *Store) CreateOIDCUser(ctx context.Context, preferredUsername, issuer, subject string) (UserRecord, error) {
-	randomPassword, err := newRefreshTokenValue()
-	if err != nil {
-		return UserRecord{}, err
-	}
-
-	hash, err := hashPassword(randomPassword)
-	if err != nil {
-		return UserRecord{}, err
-	}
-
-	u, err := s.insertOIDCUser(ctx, preferredUsername, issuer, subject, hash)
+	u, err := s.insertOIDCUser(ctx, preferredUsername, issuer, subject)
 	if err == nil {
 		return u, nil
 	}
@@ -63,7 +52,7 @@ func (s *Store) CreateOIDCUser(ctx context.Context, preferredUsername, issuer, s
 		return UserRecord{}, err
 	}
 
-	u, err = s.insertOIDCUser(ctx, preferredUsername+"-"+suffix, issuer, subject, hash)
+	u, err = s.insertOIDCUser(ctx, preferredUsername+"-"+suffix, issuer, subject)
 	if isOIDCSubjectConflict(err) {
 		return s.userByOIDCSubject(ctx, subject)
 	}
@@ -89,8 +78,8 @@ func (s *Store) userByOIDCSubject(ctx context.Context, subject string) (UserReco
 	return u, nil
 }
 
-func (s *Store) insertOIDCUser(ctx context.Context, username, issuer, subject, passwordHash string) (UserRecord, error) {
-	u := UserRecord{Username: username, PasswordHash: passwordHash, OIDCIssuer: issuer, OIDCSubject: subject}
+func (s *Store) insertOIDCUser(ctx context.Context, username, issuer, subject string) (UserRecord, error) {
+	u := UserRecord{Username: username, OIDCIssuer: issuer, OIDCSubject: subject}
 
 	if err := s.db.WithContext(ctx).Create(&u).Error; err != nil {
 		return UserRecord{}, err

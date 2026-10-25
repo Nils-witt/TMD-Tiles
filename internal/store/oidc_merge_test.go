@@ -21,7 +21,7 @@ func insertTestUser(t *testing.T, st *Store, username, issuer, subject string, c
 	t.Helper()
 
 	u := UserRecord{
-		Username: username, PasswordHash: "x", OIDCIssuer: issuer, OIDCSubject: subject,
+		Username: username, OIDCIssuer: issuer, OIDCSubject: subject,
 		CreatedAt: createdAt, CanCreate: canCreate, IsAdmin: isAdmin,
 	}
 	if err := st.db.WithContext(t.Context()).Create(&u).Error; err != nil {

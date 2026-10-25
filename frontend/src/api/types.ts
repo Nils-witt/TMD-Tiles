@@ -247,10 +247,6 @@ export interface CurrentPermissions {
   isAdmin: boolean;
 }
 
-export interface AuthMethods {
-  oidc: boolean;
-}
-
 export interface VersionInfo {
   version?: string;
   commit: string;

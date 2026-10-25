@@ -13,16 +13,14 @@ import (
 )
 
 type userRequest struct {
-	Username            string `json:"username"`
-	Password            string `json:"password"`
-	CanCreate           bool   `json:"canCreate"`
-	CanEdit             bool   `json:"canEdit"`
-	CanDelete           bool   `json:"canDelete"`
-	CanEditGeoObjects   bool   `json:"canEditGeoObjects"`
-	CanDeleteGeoObjects bool   `json:"canDeleteGeoObjects"`
-	CanViewAll          bool   `json:"canViewAll"`
-	CanViewAllVersions  bool   `json:"canViewAllVersions"`
-	IsAdmin             bool   `json:"isAdmin"`
+	CanCreate           bool `json:"canCreate"`
+	CanEdit             bool `json:"canEdit"`
+	CanDelete           bool `json:"canDelete"`
+	CanEditGeoObjects   bool `json:"canEditGeoObjects"`
+	CanDeleteGeoObjects bool `json:"canDeleteGeoObjects"`
+	CanViewAll          bool `json:"canViewAll"`
+	CanViewAllVersions  bool `json:"canViewAllVersions"`
+	IsAdmin             bool `json:"isAdmin"`
 }
 
 func (req userRequest) permissions() store.Permissions {
@@ -111,28 +109,24 @@ func UsersListHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// UserCreateHandler serves POST /users (admin-only).
-func UserCreateHandler(st *store.Store) http.HandlerFunc {
+// localUsersResponse is the body of GET /users/local.
+type localUsersResponse struct {
+	Usernames []string `json:"usernames"`
+}
+
+// LocalUsersListHandler serves GET /users/local (admin-only): the accounts left
+// over from password login, which can no longer sign in and will be removed in
+// a future version, so the UI can ask admins to move their data to OIDC
+// accounts.
+func LocalUsersListHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req userRequest
-		if !httputil.DecodeJSON(w, r, &req) {
-			return
-		}
-
-		if req.Username == "" || req.Password == "" {
-			http.Error(w, "username and password are required", http.StatusBadRequest)
-			return
-		}
-
-		u, err := st.CreateUser(r.Context(), req.Username, req.Password, req.permissions())
+		usernames, err := st.ListLocalUsernames(r.Context())
 		if err != nil {
-			writeStoreError(w, err, store.ErrUserExists, http.StatusConflict, "user already exists", "failed to create user")
+			http.Error(w, "failed to list local users", http.StatusInternalServerError)
 			return
 		}
 
-		auditlog.Record(r, st, auditlog.Admin(events.EntityUser, "create", u.Username, fmt.Sprintf("isAdmin=%v", u.IsAdmin)))
-
-		httputil.WriteJSON(w, http.StatusCreated, u)
+		httputil.WriteJSON(w, http.StatusOK, localUsersResponse{Usernames: usernames})
 	}
 }
 
@@ -146,13 +140,13 @@ func UserUpdateHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		u, err := st.UpdateUser(r.Context(), username, req.permissions(), req.Password)
+		u, err := st.UpdateUser(r.Context(), username, req.permissions())
 		if err != nil {
 			writeStoreError(w, err, store.ErrUserNotFound, http.StatusNotFound, "user not found", "failed to update user")
 			return
 		}
 
-		auditlog.Record(r, st, auditlog.Admin(events.EntityUser, "update", u.Username, fmt.Sprintf("isAdmin=%v passwordChanged=%v", u.IsAdmin, req.Password != "")))
+		auditlog.Record(r, st, auditlog.Admin(events.EntityUser, "update", u.Username, fmt.Sprintf("isAdmin=%v", u.IsAdmin)))
 
 		httputil.WriteJSON(w, http.StatusOK, u)
 	}

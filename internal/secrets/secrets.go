@@ -1,7 +1,6 @@
 // Package secrets creates the secrets this instance generates for itself and
 // keeps in the keys directory, next to serverkey's key pair: the login JWT
-// signing secret, when none is configured, and the seeded account's initial
-// password.
+// signing secret, when none is configured.
 package secrets
 
 import (
@@ -14,21 +13,16 @@ import (
 	"strings"
 )
 
-// The secrets' file names within the keys directory.
-const (
-	JWTSecretFileName       = "jwt.secret"
-	InitialPasswordFileName = "initial-admin-password"
-)
+// JWTSecretFileName is the login JWT secret's file name within the keys
+// directory.
+const JWTSecretFileName = "jwt.secret"
 
 // MinJWTSecretLength is the shortest login JWT secret accepted, in bytes: 256
 // bits, the size of an HS256 signature. An empty or short secret would let
 // anyone who guesses it sign login tokens for any account.
 const MinJWTSecretLength = 32
 
-const (
-	jwtSecretRandomBytes = 32
-	passwordRandomBytes  = 18
-)
+const jwtSecretRandomBytes = 32
 
 // ErrJWTSecretTooShort reports a login JWT secret below MinJWTSecretLength.
 var ErrJWTSecretTooShort = fmt.Errorf("secrets: jwt secret must be at least %d bytes", MinJWTSecretLength)
@@ -75,11 +69,6 @@ func EnsureJWTSecret(dir string) (secret []byte, created bool, err error) {
 	}
 
 	return []byte(generated), true, nil
-}
-
-// GeneratePassword returns a random password with 144 bits of entropy.
-func GeneratePassword() (string, error) {
-	return randomString(passwordRandomBytes)
 }
 
 // WriteFile writes data to path, creating its directory, readable by the

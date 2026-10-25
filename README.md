@@ -15,8 +15,8 @@ version. A web UI is built into the binary, and the data lives in Postgres.
   on a single map. Maps are private by default. Older versions can be hidden from viewers. A map can serve its
   tiles anonymously, and you can disable that server-wide or limit it to certain subnets.
 - **Several ways to authenticate:**
-  - password login, rate-limited per client IP
-  - OpenID Connect SSO with auto-provisioned accounts, group sync from the `groups` claim and back-channel logout
+  - OpenID Connect SSO, the only way to sign in, with auto-provisioned accounts, group sync from the `groups` claim
+    and back-channel logout
   - OIDC access tokens sent directly as bearer tokens
   - RS256-signed API keys, which can be limited to certain maps and versions
 - **Sync between instances.** One server can mirror maps, versions, layers and geo objects from other tileserve-go
@@ -41,13 +41,17 @@ The UI is embedded with `go:embed`, so build it before building the Go binary:
 npm --prefix frontend ci && npm --prefix frontend run build
 go run ./cmd/tileserve-go \
   -db-dsn "postgres://user:pass@localhost:5432/tileserve?sslmode=disable" \
-  -data-root ./data -port 8085
+  -data-root ./data -port 8085 \
+  -oidc-issuer-url https://idp.example.com/realms/main \
+  -oidc-client-id tileserve -oidc-client-secret "$OIDC_CLIENT_SECRET" \
+  -oidc-redirect-url http://localhost:8085/login/oidc/callback \
+  -oidc-admin-group tileserve-admins
 ```
 
-`compose.yaml` provides a matching Postgres. On first start, the server creates the admin account
-`-seed-username` (default `admin`). Unless you set `-seed-password`, it generates a random password and writes it to
-`<keys-dir>/initial-admin-password` (`./data/keys/` by default; the log names the file). Open
-http://localhost:8085/ui/ to sign in, change the password, then delete the file.
+`compose.yaml` provides a matching Postgres. OpenID Connect is the only way to sign in, so the server refuses to start
+without the four `-oidc-*` login options. Each account is created on its first login, with no permissions. To get a
+first admin, set `-oidc-admin-group` to a `groups` claim value: its members become admins at their next login. Then
+open http://localhost:8085/ui/ and sign in.
 
 The server also generates its secret for signing login tokens and keeps it in `<keys-dir>/jwt.secret`. To set it
 yourself, pass `-jwt-secret` with at least 32 bytes, e.g. from `openssl rand -base64 32`. Several instances sharing one
@@ -62,9 +66,6 @@ docker run -p 8085:80 \
   -v /path/to/data:/data tileserve-go
 ```
 
-In the container, the keys directory is `/data/keys`, so the initial password ends up in
-`/path/to/data/keys/initial-admin-password` on the host.
-
 `tileserve-go status -port <port>` checks whether a local server is up.
 
 For development, `make` lists the common targets (`build`, `ui`, `test`, `lint`, `check`, ...). The Go targets create an
@@ -72,26 +73,36 @@ empty `frontend/dist` placeholder when there is no UI build yet, so Go-only work
 
 ## Configuration
 
-You can set every option as a flag or as an environment variable. Only `DATABASE_URL` is required.
+You can set every option as a flag or as an environment variable. `DATABASE_URL` and the four OpenID Connect login
+options are required.
 
 | Flag | Env | Purpose |
 | --- | --- | --- |
 | `-jwt-secret` | `JWT_SECRET` | Secret for signing login tokens, at least 32 bytes. If unset, one is generated in the keys directory |
 | `-db-dsn` | `DATABASE_URL` | Postgres connection string |
 | `-data-root` | `DATA_ROOT` | Directory for tile files and archives |
-| `-keys-dir` | `KEYS_DIR` | This server's key pair and UUID (used for sync), its generated login token secret and the initial admin password |
+| `-keys-dir` | `KEYS_DIR` | This server's key pair and UUID (used for sync) and its generated login token secret |
 | `-port` | `PORT` | Listen port (default `80`) |
 | `-instance-name` | `INSTANCE_NAME` | Display name shown in the UI |
-| `-seed-username`, `-seed-password` | `SEED_USERNAME`, `SEED_PASSWORD` | Admin account created at startup if it doesn't exist (default `admin`). Without a password, a random one is written to `<keys-dir>/initial-admin-password` |
 | `-anonymous-disabled` | `ANONYMOUS_DISABLED` | Turn off anonymous tile access server-wide |
 | `-anonymous-allowed-subnets` | `ANONYMOUS_ALLOWED_SUBNETS` | CIDRs allowed to fetch tiles anonymously |
-| `-trusted-proxies` | `TRUSTED_PROXIES` | Reverse proxies whose `X-Forwarded-For` header is trusted |
+| `-trusted-proxies` | `TRUSTED_PROXIES` | Reverse proxies whose `X-Forwarded-For` header is trusted for the client IP (request log, anonymous subnets) |
 | `-cors-allowed-origins` | `CORS_ALLOWED_ORIGINS` | Origins allowed to call the API cross-site |
 | `-log-format` | `LOG_FORMAT` | Log output format: `text` (default) or `json` |
 | `-log-level` | `LOG_LEVEL` | Minimum log level: `debug`, `info` (default), `warn` or `error` |
 | `-archive-file-mode`, `-archive-dir-mode` | `ARCHIVE_FILE_MODE`, `ARCHIVE_DIR_MODE` | Permissions of the pre-built version archives |
-| `-oidc-issuer-url`, `-oidc-client-id`, `-oidc-client-secret`, `-oidc-redirect-url` | `OIDC_*` | Enable SSO login (set all four) |
+| `-oidc-issuer-url`, `-oidc-client-id`, `-oidc-client-secret`, `-oidc-redirect-url` | `OIDC_*` | OpenID Connect login, required (set all four) |
 | `-oidc-access-token-audience`, `-oidc-access-token-issuers` | `OIDC_ACCESS_TOKEN_*` | Accept OIDC access tokens as bearer tokens |
 | `-oidc-admin-group` | `OIDC_ADMIN_GROUP` | `groups` claim value whose members are admins |
 
 Run `tileserve-go -h` to see the details of each option.
+
+## Upgrading from password login
+
+Password login, the seeded `admin` account and `-seed-username`/`-seed-password` are gone; remove those options, since
+unknown flags stop the server from starting. On the first start after upgrading, the server signs out every local
+account (one without an OpenID Connect identity) and drops the stored password hashes. The accounts themselves stay,
+with their maps, permissions, API keys and MCP tokens, so nothing is lost, but they can no longer sign in. Local
+accounts will be removed entirely in a future version: the server logs them at startup, and the UI shows admins a
+warning listing them. Move their maps (transfer ownership), map and group permissions, API keys and MCP tokens to
+OpenID Connect accounts, then delete them. A leftover `<keys-dir>/initial-admin-password` file can be deleted.

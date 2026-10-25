@@ -5,6 +5,7 @@
 package router
 
 import (
+	"log/slog"
 	"net"
 	"net/http"
 
@@ -14,6 +15,7 @@ import (
 	"nilswitt.dev/tileserve-go/internal/auth/oidc"
 	"nilswitt.dev/tileserve-go/internal/events"
 	"nilswitt.dev/tileserve-go/internal/httputil"
+	"nilswitt.dev/tileserve-go/internal/requestlog"
 	"nilswitt.dev/tileserve-go/internal/store"
 	"nilswitt.dev/tileserve-go/internal/sync"
 	"nilswitt.dev/tileserve-go/internal/tilearchive"
@@ -44,20 +46,21 @@ type Deps struct {
 
 	AnonymousTileAccess webserver.AnonymousTileAccess
 
-	// TrustedProxies decide the client IP the login rate limiter keys on.
+	// TrustedProxies decide the client IP the login rate limiter keys on and
+	// the request log shows.
 	TrustedProxies []*net.IPNet
 
 	// CORSAllowedOrigins may contain "*"; empty disables CORS.
 	CORSAllowedOrigins []string
 }
 
-// New wraps the route table in CORS. It panics if a route is ambiguous with
-// another; TestNew catches that before it ships.
+// New wraps the route table in CORS and request logging. It panics if a route
+// is ambiguous with another; TestNew catches that before it ships.
 func New(d Deps) http.Handler {
 	r := &routes{mux: http.NewServeMux(), Deps: d}
 	r.register()
 
-	return httputil.CORS(d.CORSAllowedOrigins, corsExcludedPaths, r.mux)
+	return requestlog.Middleware(slog.Default(), d.TrustedProxies, httputil.CORS(d.CORSAllowedOrigins, corsExcludedPaths, r.mux))
 }
 
 // routes is split across register* methods only to keep each within funlen.

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"nilswitt.dev/tileserve-go/internal/requestlog"
 	"nilswitt.dev/tileserve-go/internal/store"
 )
 
@@ -30,8 +31,11 @@ func APIKeyIDFromContext(ctx context.Context) (uuid.UUID, bool) {
 }
 
 // ContextWithUsername returns a copy of ctx carrying username, retrievable
-// via UsernameFromContext.
+// via UsernameFromContext. It also hands username to the request log, since
+// every authentication path goes through here.
 func ContextWithUsername(ctx context.Context, username string) context.Context {
+	requestlog.SetUser(ctx, username)
+
 	return context.WithValue(ctx, usernameContextKey, username)
 }
 

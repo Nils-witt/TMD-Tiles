@@ -95,6 +95,17 @@ request context. It accepts three kinds of token:
 MCP tokens are opaque, long-lived secrets. Only `MCPTokenMiddleware` accepts them, so a leaked MCP token reaches
 only the MCP tools its grants allow.
 
+### Cryptography
+
+| Where | What |
+| --- | --- |
+| Login JWTs | HS256 with a shared secret of at least 32 bytes (`-jwt-secret` or the generated `jwt.secret`) |
+| API-key JWTs | RS256 with caller-held keys of at least 2048 bits. `POST /keys/generate` creates 2048-bit pairs |
+| Sync requests | RS256 with this server's 4096-bit `server.key`, `aud` set to the remote's UUID |
+| OIDC | ID and access tokens verified against the issuer's JWKS. PKCE S256, and random state and nonce (192 bits) |
+| Refresh and MCP tokens | 256 random bits from `crypto/rand`. Only their SHA3-256 digest is stored |
+| Transport | TLS is terminated by the reverse proxy. The database connection uses TLS when the DSN asks for it |
+
 ## Authorization
 
 [`internal/access`](internal/access) owns the permission model. `Policy` answers questions like "may this caller

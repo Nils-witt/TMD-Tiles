@@ -72,6 +72,25 @@ func TestDecodeJSON(t *testing.T) {
 			t.Errorf("status = %d, want %d", w.Code, http.StatusBadRequest)
 		}
 	})
+
+	t.Run("oversized body", func(t *testing.T) {
+		t.Parallel()
+
+		body := `{"name":"` + strings.Repeat("a", MaxJSONBodySize) + `"}`
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(body))
+		w := httptest.NewRecorder()
+
+		var v struct {
+			Name string `json:"name"`
+		}
+		if ok := DecodeJSON(w, r, &v); ok {
+			t.Fatal("DecodeJSON() = true, want false")
+		}
+
+		if w.Code != http.StatusRequestEntityTooLarge {
+			t.Errorf("status = %d, want %d", w.Code, http.StatusRequestEntityTooLarge)
+		}
+	})
 }
 
 func TestRequireMethod(t *testing.T) {

@@ -67,7 +67,9 @@ type mapCopyPlan struct {
 // copy gets.
 func planMapCopy(w http.ResponseWriter, r *http.Request, st *store.Store, src store.MapRecord) (plan mapCopyPlan, ok bool) {
 	var req mapCopyRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+
+	body := http.MaxBytesReader(w, r.Body, httputil.MaxJSONBodySize)
+	if err := json.NewDecoder(body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return mapCopyPlan{}, false
 	}

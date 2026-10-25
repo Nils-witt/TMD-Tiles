@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"nilswitt.dev/tileserve-go/internal/httputil"
 	"nilswitt.dev/tileserve-go/internal/store"
 	"nilswitt.dev/tileserve-go/internal/tilearchive"
 )
@@ -189,6 +190,13 @@ func configChanged(running, current store.SyncRemote) bool {
 // independent of the reconcile's, which may be a request's; only cancel ends
 // it.
 func (m *Manager) startWorkerLocked(remote store.SyncRemote) {
+	// Remotes added before base URLs were checked keep running; editing one
+	// enforces the rule.
+	if err := httputil.ValidateBaseURL(remote.BaseURL, false); err != nil {
+		slog.Warn("sync remote base url is insecure or invalid; edit it to use https",
+			"sync_remote_id", remote.ID, "base_url", remote.BaseURL, "error", err)
+	}
+
 	workerCtx, cancel := context.WithCancel(context.Background())
 	trigger := make(chan struct{}, 1)
 	done := make(chan struct{})

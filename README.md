@@ -97,6 +97,7 @@ options are required.
 | `-oidc-admin-group` | `OIDC_ADMIN_GROUP` | `groups` claim value whose members are admins |
 | `-session-max-lifetime` | `SESSION_MAX_LIFETIME` | How long a login session lasts at most from sign-in, however often it is refreshed (default `168h`) |
 | `-session-idle-timeout` | `SESSION_IDLE_TIMEOUT` | How long a login session survives without being refreshed (default `24h`, at most the max lifetime) |
+| `-sync-allow-http` | `SYNC_ALLOW_HTTP` | Allow sync remotes with a plain `http://` base URL (by default only `https://`) |
 | `-audit-log-retention` | `AUDIT_LOG_RETENTION` | How long audit log entries are kept (default `8760h`, 365 days; `0` keeps them forever) |
 
 Run `tileserve-go -h` to see the details of each option.

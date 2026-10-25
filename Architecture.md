@@ -194,6 +194,8 @@ their group is the target of a permission change. The connection is send-only. I
   workers when their config changes. `Reconcile` and `Trigger` let the admin API act on a remote immediately.
 - Each worker polls on an interval. A listener on the remote's `/ws` also triggers an extra run when something
   changes. That listener only speeds things up: the poll loop is what eventually makes the mirror consistent.
+- A remote's base URL must be `https://` (`httputil.ValidateBaseURL`), unless `-sync-allow-http` allows plain
+  `http://`. Remotes saved before this check keep running, and the manager logs a warning when it starts one.
 - `Client` authenticates as an API key on the remote. Every request carries a new short-lived RS256 JWT, signed
   with this server's key pair, with this server's UUID as `kid` and the remote's UUID (read once from its `/version`)
   as `aud`. The public key has to be registered on the remote as an API key under this server's UUID.

@@ -36,7 +36,9 @@ type Deps struct {
 	OIDC             *oidc.Authenticator
 	AccessTokens     auth.AccessTokenAuthenticator
 	SyncManager      *sync.Manager
-	Hub              *events.Hub
+	// SyncAllowHTTP lets sync remotes be added with a plain http:// base URL.
+	SyncAllowHTTP bool
+	Hub           *events.Hub
 
 	SPA http.Handler
 

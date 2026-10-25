@@ -143,9 +143,9 @@ func (r *routes) registerAdminRoutes() {
 	mux.Handle("DELETE /users/{username}/api-keys/{id}/scopes/{mapId}", r.guardAdmin(webserver.APIKeyScopeDeleteHandler(st)))
 
 	mux.Handle("GET /sync/remotes", r.guardAdmin(webserver.SyncRemotesListHandler(st)))
-	mux.Handle("POST /sync/remotes", r.guardAdmin(webserver.SyncRemoteCreateHandler(st, r.SyncManager)))
+	mux.Handle("POST /sync/remotes", r.guardAdmin(webserver.SyncRemoteCreateHandler(st, r.SyncManager, r.SyncAllowHTTP)))
 	mux.Handle("GET /sync/remotes/{id}", r.guardAdmin(webserver.SyncRemoteGetHandler(st)))
-	mux.Handle("PUT /sync/remotes/{id}", r.guardAdmin(webserver.SyncRemoteUpdateHandler(st)))
+	mux.Handle("PUT /sync/remotes/{id}", r.guardAdmin(webserver.SyncRemoteUpdateHandler(st, r.SyncAllowHTTP)))
 	mux.Handle("DELETE /sync/remotes/{id}", r.guardAdmin(webserver.SyncRemoteDeleteHandler(st)))
 	mux.Handle("POST /sync/remotes/{id}/trigger", r.guardAdmin(webserver.SyncRemoteTriggerHandler(st, r.SyncManager)))
 	mux.Handle("GET /sync/remotes/{id}/logs", r.guardAdmin(webserver.SyncRemoteLogsHandler(r.SyncManager)))

@@ -3621,7 +3621,12 @@ components:
           type: string
         baseUrl:
           type: string
-          description: Base URL of the remote tileserve-go instance, e.g. "https://source.example.com".
+          description: >-
+            Base URL of the remote tileserve-go instance, e.g.
+            "https://source.example.com". It must be an absolute https:// URL
+            without credentials, query or fragment; plain http:// is
+            accepted only if the server runs with -sync-allow-http. Creating
+            or updating a remote with any other URL answers 400.
         remoteApiKeyId:
           type: string
           format: uuid

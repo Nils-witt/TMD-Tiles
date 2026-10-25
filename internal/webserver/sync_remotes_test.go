@@ -14,9 +14,10 @@ func TestValidateSyncRemoteRequest(t *testing.T) {
 	)
 
 	tests := []struct {
-		name string
-		req  syncRemoteRequest
-		want bool
+		name      string
+		req       syncRemoteRequest
+		allowHTTP bool
+		want      bool
 	}{
 		{
 			name: "valid",
@@ -45,6 +46,22 @@ func TestValidateSyncRemoteRequest(t *testing.T) {
 			req:  syncRemoteRequest{Name: testName, BaseURL: testBaseURL, PollIntervalSec: 60},
 			want: true,
 		},
+		{
+			name: "plain http refused",
+			req:  syncRemoteRequest{Name: testName, BaseURL: "http://example.com", PollIntervalSec: 60},
+			want: false,
+		},
+		{
+			name:      "plain http allowed by flag",
+			req:       syncRemoteRequest{Name: testName, BaseURL: "http://example.com", PollIntervalSec: 60},
+			allowHTTP: true,
+			want:      true,
+		},
+		{
+			name: "credentials in baseUrl",
+			req:  syncRemoteRequest{Name: testName, BaseURL: "https://admin@example.com", PollIntervalSec: 60},
+			want: false,
+		},
 	}
 
 	for _, tc := range tests {
@@ -52,7 +69,7 @@ func TestValidateSyncRemoteRequest(t *testing.T) {
 			t.Parallel()
 
 			w := httptest.NewRecorder()
-			if got := validateSyncRemoteRequest(w, tc.req); got != tc.want {
+			if got := validateSyncRemoteRequest(w, tc.req, tc.allowHTTP); got != tc.want {
 				t.Errorf("validateSyncRemoteRequest(%+v) = %v, want %v", tc.req, got, tc.want)
 			}
 		})

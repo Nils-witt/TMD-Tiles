@@ -64,6 +64,9 @@ type ApplicationConfig struct {
 
 	SessionLifetimes store.SessionLifetimes
 
+	// SyncAllowHTTP lets sync remotes use a plain http:// base URL.
+	SyncAllowHTTP bool
+
 	// AuditLogRetention is how long audit log entries are kept; 0 keeps them
 	// forever.
 	AuditLogRetention time.Duration
@@ -198,6 +201,7 @@ func main() {
 	corsAllowedOrigins := flag.String("cors-allowed-origins", envOrDefault("CORS_ALLOWED_ORIGINS", ""), "comma-separated origins allowed to call the API and open the /ws WebSocket cross-origin, e.g. https://app.example.com, or * for any; empty disables CORS; /login, /refresh and /ui never get CORS headers (env CORS_ALLOWED_ORIGINS)")
 	sessionMaxLifetime := flag.String("session-max-lifetime", envOrDefault("SESSION_MAX_LIFETIME", "168h"), "how long a login session lasts at most from sign-in, however often it is refreshed, as a Go duration, e.g. 168h; after it the user signs in again (env SESSION_MAX_LIFETIME)")
 	sessionIdleTimeout := flag.String("session-idle-timeout", envOrDefault("SESSION_IDLE_TIMEOUT", "24h"), "how long a login session survives without being refreshed, as a Go duration, e.g. 24h; at most -session-max-lifetime (env SESSION_IDLE_TIMEOUT)")
+	syncAllowHTTP := flag.Bool("sync-allow-http", envBool("SYNC_ALLOW_HTTP"), "allow sync remotes with a plain http:// base URL, e.g. on a trusted internal network; by default only https:// is accepted, since every sync request carries a token signed as this server (env SYNC_ALLOW_HTTP)")
 	auditLogRetention := flag.String("audit-log-retention", envOrDefault("AUDIT_LOG_RETENTION", "8760h"), "how long audit log entries are kept, as a Go duration, e.g. 8760h for 365 days; older ones are deleted daily; 0 keeps them forever (env AUDIT_LOG_RETENTION)")
 	oidcIssuerURL := flag.String("oidc-issuer-url", envOrDefault("OIDC_ISSUER_URL", ""), "OpenID Connect issuer URL, required together with -oidc-client-id, -oidc-client-secret and -oidc-redirect-url: OpenID Connect is the only way to sign in (env OIDC_ISSUER_URL)")
 	oidcClientID := flag.String("oidc-client-id", envOrDefault("OIDC_CLIENT_ID", ""), "OpenID Connect client id (env OIDC_CLIENT_ID)")
@@ -258,6 +262,7 @@ func main() {
 		CORSAllowedOrigins:      splitList(*corsAllowedOrigins),
 		SessionLifetimes:        sessionLifetimes,
 		AuditLogRetention:       retention,
+		SyncAllowHTTP:           *syncAllowHTTP,
 		OIDC: auth.ApplicationOIDCConfig{
 			IssuerURL:    *oidcIssuerURL,
 			ClientID:     *oidcClientID,
@@ -419,6 +424,7 @@ func run(config *ApplicationConfig) error {
 		OIDC:             oidcAuth,
 		AccessTokens:     accessTokens,
 		SyncManager:      syncManager,
+		SyncAllowHTTP:    config.SyncAllowHTTP,
 		Hub:              hub,
 		SPA:              spaHandler,
 		ServerUUID:       serverUUID,

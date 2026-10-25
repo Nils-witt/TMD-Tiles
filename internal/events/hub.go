@@ -15,10 +15,9 @@ const subscriberBuffer = 64
 // hub has been closed.
 var ErrClosed = errors.New("events: subscription closed")
 
-// Hub fans published events out to its subscribers. Publishing never blocks:
-// a subscriber that can't keep up loses its queued events and is sent a
-// single resync notice instead. The zero value is not usable; construct via
-// NewHub.
+// Hub fans events out to subscribers without ever blocking the publisher: a
+// subscriber that can't keep up loses its queued events and gets a single
+// resync notice instead. Construct it with NewHub.
 type Hub struct {
 	mu     sync.RWMutex
 	subs   map[*Subscription]struct{}
@@ -30,8 +29,7 @@ func NewHub() *Hub {
 	return &Hub{subs: make(map[*Subscription]struct{})}
 }
 
-// Publish queues ev for every subscriber. An unset Type defaults to
-// TypeChange.
+// Publish defaults an unset Type to TypeChange.
 func (h *Hub) Publish(ev Event) {
 	if ev.Type == "" {
 		ev.Type = TypeChange
@@ -49,10 +47,9 @@ func (h *Hub) Publish(ev Event) {
 	}
 }
 
-// Subscribe registers a subscriber. filter, if non-nil, is evaluated by
-// Subscription.Next on the subscriber's own goroutine (never on the
-// publisher's), so it may do slow work such as permission lookups. Callers
-// must Close the subscription.
+// Subscribe registers a subscriber, which must be closed. filter runs in
+// Subscription.Next on the subscriber's goroutine, so it may do slow work such
+// as permission lookups.
 func (h *Hub) Subscribe(filter func(context.Context, Event) bool) *Subscription {
 	s := &Subscription{
 		hub:    h,
@@ -75,7 +72,7 @@ func (h *Hub) Subscribe(filter func(context.Context, Event) bool) *Subscription 
 	return s
 }
 
-// Subscribers returns how many subscriptions are currently registered.
+// Subscribers returns the number of open subscriptions.
 func (h *Hub) Subscribers() int {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -83,8 +80,8 @@ func (h *Hub) Subscribers() int {
 	return len(h.subs)
 }
 
-// Close closes every subscription, and any later Subscribe returns an
-// already-closed one. It is safe to call more than once.
+// Close closes every subscription, and later Subscribe calls return closed
+// ones. It is idempotent.
 func (h *Hub) Close() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -115,10 +112,9 @@ type Subscription struct {
 	closeOnce sync.Once
 }
 
-// Next blocks until the next event this subscriber should see, a resync
-// notice, ctx's cancellation, or the subscription closing (ErrClosed). The
-// resync flag is only checked between events, which is enough: the queue can
-// only overflow while the subscriber isn't waiting in here for an event.
+// Next blocks until an event, a resync notice, ctx's cancellation or ErrClosed.
+// Checking the resync flag between events is enough, since the queue can only
+// overflow while the subscriber isn't waiting here.
 func (s *Subscription) Next(ctx context.Context) (Event, error) {
 	for {
 		if s.resync.CompareAndSwap(true, false) {
@@ -140,7 +136,6 @@ func (s *Subscription) Next(ctx context.Context) (Event, error) {
 	}
 }
 
-// drain discards queued events: a resync notice makes them redundant.
 func (s *Subscription) drain() {
 	for {
 		select {
@@ -151,7 +146,7 @@ func (s *Subscription) drain() {
 	}
 }
 
-// Close unsubscribes. It is safe to call more than once.
+// Close unsubscribes. It is idempotent.
 func (s *Subscription) Close() {
 	s.hub.remove(s)
 	s.closeOnce.Do(func() { close(s.done) })

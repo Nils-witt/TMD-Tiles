@@ -1,10 +1,7 @@
-// Package mapdata changes a map's data where it lives in two places at once:
-// its rows in Postgres and its tile files under the data root (see package
-// tilearchive). Doing that in one place keeps the order of the two steps,
-// and what a failure of the second one means, the same for every caller:
-// the REST handlers acting for a user, and the sync worker acting for this
-// server. Authorization, audit entries and change events stay with the
-// caller, since they depend on who is acting.
+// Package mapdata changes a map's Postgres rows and its tile files together, so
+// the REST handlers and the sync worker agree on the order of the two steps and
+// on what a failure of the second means. Authorization, audit entries and
+// change events stay with the caller.
 package mapdata
 
 import (
@@ -19,18 +16,17 @@ import (
 	"nilswitt.dev/tileserve-go/internal/tilearchive"
 )
 
-// ErrFilesLeft reports that rows were deleted but some of their files on
-// disk weren't. The deletion itself has taken effect: leftover files only
-// waste disk space, since nothing serves files of a map or version that has
-// no rows. Callers log it rather than fail.
+// ErrFilesLeft reports that rows were deleted but some files weren't. The
+// deletion has taken effect, since nothing serves files without rows, so
+// callers log it rather than fail.
 var ErrFilesLeft = errors.New("files left on disk")
 
-// MapDeleter deletes a map's rows; *store.Store is one.
+// MapDeleter deletes a map's rows.
 type MapDeleter interface {
 	DeleteMap(ctx context.Context, id uuid.UUID) error
 }
 
-// VersionDeleter deletes a map version's rows; *store.Store is one.
+// VersionDeleter deletes a map version's rows.
 type VersionDeleter interface {
 	DeleteMapVersion(ctx context.Context, mapID uuid.UUID, version string) error
 }
@@ -40,13 +36,10 @@ var (
 	_ VersionDeleter = (*store.Store)(nil)
 )
 
-// Delete deletes map id: its rows first, so the map is gone the moment that
-// succeeds, then its files. A map whose rows are already gone
-// (store.ErrMapNotFound) still has its files removed, which is how a
-// previous run that failed between the two steps gets cleaned up; the error
-// is still returned so callers can tell. Any other failure to delete the
-// rows leaves the files alone. If the rows are gone but files remain, the
-// error matches ErrFilesLeft.
+// Delete deletes map id's rows, then its files. If the rows are already gone
+// (store.ErrMapNotFound), the files are still removed, cleaning up after a run
+// that failed in between, and the error is still returned. Any other row
+// failure leaves the files alone.
 func Delete(ctx context.Context, st MapDeleter, dataRoot string, id uuid.UUID) error {
 	err := st.DeleteMap(ctx, id)
 	if err != nil && !errors.Is(err, store.ErrMapNotFound) {
@@ -60,10 +53,8 @@ func Delete(ctx context.Context, st MapDeleter, dataRoot string, id uuid.UUID) e
 	return err
 }
 
-// DeleteVersion deletes version of map mapID: its rows (see
-// store.Store.DeleteMapVersion, whose errors it returns unchanged), then its
-// extracted tiles and its archive. If the rows are gone but files remain,
-// the error matches ErrFilesLeft.
+// DeleteVersion deletes a version's rows (returning
+// store.Store.DeleteMapVersion's errors unchanged), then its tiles and archive.
 func DeleteVersion(ctx context.Context, st VersionDeleter, dataRoot string, mapID uuid.UUID, version string) error {
 	if err := st.DeleteMapVersion(ctx, mapID, version); err != nil {
 		return err

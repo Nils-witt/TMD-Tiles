@@ -20,8 +20,7 @@ import (
 
 const maxUploadSize = 1 << 30 // 1 GiB
 
-// UploadMapVersionHandler serves POST /maps/{id}/upload. Synced maps are
-// refused with 409 (see requireNotSynced).
+// UploadMapVersionHandler serves POST /maps/{id}/upload.
 func UploadMapVersionHandler(st *store.Store, dataRoot string, perms tilearchive.ArchivePerms) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -56,19 +55,18 @@ func UploadMapVersionHandler(st *store.Store, dataRoot string, perms tilearchive
 			return
 		}
 
-		// Computed from the staging directory so the version is recorded
-		// with its bounds in one step; an upload without tiles has none.
+		// Computed from the staging directory so the version is recorded with
+		// its bounds in one step.
 		bounds, err := tilearchive.ComputeBounds(stagingDir)
 		if err != nil && !errors.Is(err, tilearchive.ErrNoTiles) {
 			http.Error(w, "failed to compute bounds", http.StatusInternalServerError)
 			return
 		}
 
-		// Built before the version is recorded so a failure leaves no
-		// version without its archive. The version number isn't known yet,
-		// so it's staged next to the staging directory and renamed into
-		// the archives directory below; both live under the data root, so
-		// that rename is atomic.
+		// Built before the version is recorded, so no version lacks its
+		// archive. The number isn't known yet, so it's staged next to the
+		// staging directory and renamed into place below, atomically on the
+		// same filesystem.
 		stagingArchive := stagingDir + ".zip"
 		if err := tilearchive.WriteVersionArchive(stagingDir, stagingArchive, perms.File); err != nil {
 			http.Error(w, "failed to build version archive", http.StatusInternalServerError)
@@ -88,9 +86,8 @@ func UploadMapVersionHandler(st *store.Store, dataRoot string, perms tilearchive
 			return
 		}
 
-		// The archive handlers fall back to zipping on the fly if this is
-		// missing (and the next startup rebuilds it), so the upload still
-		// succeeds.
+		// The archive handlers zip on the fly if this is missing, and the next
+		// startup rebuilds it.
 		if err := storeStagedArchive(stagingArchive, dataRoot, perms, id, m.CurrentVersion); err != nil {
 			slog.Error("failed to store version archive", "map_id", id, "version", m.CurrentVersion, "error", err)
 		}
@@ -135,11 +132,8 @@ func receiveUpload(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return tmpFile.Name(), true
 }
 
-// extractUploadedArchive extracts tmpPath into a fresh staging directory
-// under dir via tilearchive.ExtractArchive, translating any error into the
-// appropriate HTTP response. On success the caller is responsible for
-// removing the returned staging directory; on failure extractUploadedArchive
-// has already written the appropriate error response and cleaned up.
+// extractUploadedArchive returns a staging directory the caller must remove. On
+// failure it has answered and cleaned up.
 func extractUploadedArchive(w http.ResponseWriter, tmpPath, dir string) (string, bool) {
 	stagingDir, err := tilearchive.ExtractArchive(tmpPath, dir)
 	if err == nil {
@@ -160,10 +154,7 @@ func extractUploadedArchive(w http.ResponseWriter, tmpPath, dir string) (string,
 	return "", false
 }
 
-// storeStagedArchive moves an upload's staged version archive to its final
-// path (tilearchive.MapVersionArchivePath), creating the archives directory
-// if this is the first archive stored. The archive already has perms.File
-// (see tilearchive.WriteVersionArchive).
+// storeStagedArchive creates the archives directory for the first archive.
 func storeStagedArchive(stagingArchive, dataRoot string, perms tilearchive.ArchivePerms, id uuid.UUID, version string) error {
 	if err := tilearchive.EnsureArchivesDir(dataRoot, perms.Dir); err != nil {
 		return err

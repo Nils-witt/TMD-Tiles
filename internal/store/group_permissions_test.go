@@ -9,17 +9,13 @@ import (
 	"github.com/google/uuid"
 )
 
-// migrateOnce runs Migrate once per test binary: parallel tests migrating a
-// fresh database concurrently race on creating the same tables.
+// Parallel tests migrating a fresh database concurrently race on creating the
+// same tables.
 var (
 	migrateOnce sync.Once
 	errMigrate  error
 )
 
-// newTestStore connects to the database named by TEST_DATABASE_URL,
-// skipping the test when it's unset: these tests exercise the actual SQL
-// that merges group grants into a user's effective permissions, which a
-// pure unit test can't cover.
 func newTestStore(t *testing.T) *Store {
 	t.Helper()
 
@@ -44,8 +40,7 @@ func newTestStore(t *testing.T) *Store {
 	return s
 }
 
-// uniqueName returns prefix plus a random suffix, so reruns against the
-// same database never collide on unique usernames/group names/OIDC claims.
+// uniqueName keeps reruns against the same database from colliding.
 func uniqueName(prefix string) string {
 	return prefix + "-" + uuid.NewString()[:8]
 }
@@ -61,9 +56,8 @@ func mustCreateUser(t *testing.T, s *Store, perms Permissions) string {
 	return username
 }
 
-// mustCreateClaimGroup creates a group linked to a fresh OIDC groups-claim
-// value and returns its id and that value, so members can be assigned via
-// SyncGroupMembershipByOIDCClaims — the only way group membership is set.
+// mustCreateClaimGroup links the group to a claim value, since syncing claims
+// is the only way to set membership.
 func mustCreateClaimGroup(t *testing.T, s *Store, perms Permissions) (uuid.UUID, string) {
 	t.Helper()
 
@@ -78,7 +72,6 @@ func mustCreateClaimGroup(t *testing.T, s *Store, perms Permissions) (uuid.UUID,
 	return g.ID, claim
 }
 
-// mustCreateMap creates a private map (not visible to all) owned by owner.
 func mustCreateMap(t *testing.T, s *Store, owner string) uuid.UUID {
 	t.Helper()
 
@@ -128,8 +121,6 @@ func mustGetMapPermission(t *testing.T, s *Store, mapID uuid.UUID, username stri
 	return mp
 }
 
-// mapListed reports whether ListMaps, without the bypass, returns mapID to
-// username.
 func mapListed(t *testing.T, s *Store, username string, mapID uuid.UUID) bool {
 	t.Helper()
 
@@ -204,7 +195,6 @@ func TestGetPermissionsReflectsGroupChanges(t *testing.T) {
 	groupID, claim := mustCreateClaimGroup(t, s, Permissions{})
 	mustSyncGroups(t, s, user, claim)
 
-	// Prime the cache with the group granting nothing.
 	if got := mustGetPermissions(t, s, user); got != (Permissions{}) {
 		t.Fatalf("initial: got %+v, want no permissions", got)
 	}
@@ -245,7 +235,6 @@ func TestGetMapPermissionMergesGroups(t *testing.T) {
 	groupID, claim := mustCreateClaimGroup(t, s, Permissions{})
 	mustSyncGroups(t, s, user, claim)
 
-	// Prime the cache with no grant from any source.
 	if got := mustGetMapPermission(t, s, mapID, user); got != (MapPermission{}) {
 		t.Fatalf("before any grant: got %+v, want none", got)
 	}
@@ -322,10 +311,6 @@ func TestListMapsIncludesGroupGrants(t *testing.T) {
 	}
 }
 
-// TestGetMapPermissionAfterLeavingGroup checks that a member who leaves a
-// group (on their next login's membership sync) immediately loses that
-// group's per-map grants, the same as GetPermissions does for its global
-// flags.
 func TestGetMapPermissionAfterLeavingGroup(t *testing.T) {
 	t.Parallel()
 

@@ -10,37 +10,25 @@ import (
 	"gorm.io/gorm"
 )
 
-// ErrSyncRemoteNotFound is returned when a sync remote lookup finds no matching row.
+// ErrSyncRemoteNotFound reports a missing sync remote.
 var ErrSyncRemoteNotFound = errors.New("sync remote not found")
 
-// SyncRemote is the persisted configuration for one remote tileserve-go
-// instance this server periodically pulls a full mirror from (see
-// internal/sync). Every sync remote is authenticated with this server's own
-// persistent key pair and serverUuid (see internal/serverkey and
-// internal/serverid) — this server signs the same identity for every remote
-// it pulls from, so there is no per-remote identity or private key to store
-// here; the admin instead registers this server's public key and serverUuid
-// as an API key *on* each remote.
+// SyncRemote is a tileserve-go instance this server mirrors. Every remote is
+// authenticated with this server's own key pair and UUID, which an admin
+// registers as an API key on the remote, so there's no per-remote secret to
+// store.
 type SyncRemote struct {
 	ID              uuid.UUID `json:"id" gorm:"column:id;type:uuid;primaryKey"`
 	Name            string    `json:"name" gorm:"column:name;not null"`
 	BaseURL         string    `json:"baseUrl" gorm:"column:base_url;not null"`
 	PollIntervalSec int       `json:"pollIntervalSec" gorm:"column:poll_interval_sec;not null"`
 	Enabled         bool      `json:"enabled" gorm:"column:enabled;not null"`
-	// SyncAllMaps, if true, mirrors every map visible to the configured API
-	// key (the original behavior); if false, only maps present in this
-	// remote's sync_remote_maps selection (see ListSyncRemoteSelectedMaps)
-	// are mirrored, plus any not-yet-seen map if SyncNewMaps is also true.
+	// SyncAllMaps false mirrors only the selection (see
+	// ListSyncRemoteSelectedMaps), plus unseen maps if SyncNewMaps is set.
 	SyncAllMaps bool `json:"syncAllMaps" gorm:"column:sync_all_maps;not null"`
-	// SyncNewMaps only matters when SyncAllMaps is false: it controls
-	// whether a remote map never seen locally before is mirrored
-	// automatically the first time it's noticed, without needing to be
-	// added to the explicit selection first.
+	// SyncNewMaps mirrors unseen maps automatically when SyncAllMaps is false.
 	SyncNewMaps bool `json:"syncNewMaps" gorm:"column:sync_new_maps;not null;default:false"`
-	// SyncGeoObjects, if true, additionally mirrors every geo object
-	// attached to each synced map's versions (see internal/sync). It's
-	// independent of SyncAllMaps/SyncNewMaps, which only decide which maps
-	// are synced at all.
+	// SyncGeoObjects also mirrors the synced maps' geo objects.
 	SyncGeoObjects bool       `json:"syncGeoObjects" gorm:"column:sync_geo_objects;not null;default:false"`
 	LastSyncAt     *time.Time `json:"lastSyncAt,omitempty" gorm:"column:last_sync_at"`
 	LastSyncStatus string     `json:"lastSyncStatus" gorm:"column:last_sync_status;not null;default:''"`
@@ -54,25 +42,16 @@ type SyncRemote struct {
 // TableName implements the gorm.Tabler interface.
 func (SyncRemote) TableName() string { return "sync_remotes" }
 
-// SyncLogEntry is one line of a sync remote's recent in-memory activity log
-// (see internal/sync.LogStore). Unlike everything else in this package, it
-// is never persisted — it lives only in the running server's memory — but
-// is declared here, rather than in package sync, so internal/webserver can
-// name it in its own interface without importing internal/sync, keeping the
-// handler -> sync dependency one-way (see the syncTrigger interface comment
-// in internal/webserver/sync_remotes.go).
+// SyncLogEntry is never persisted. It lives here so internal/webserver can name
+// it without importing internal/sync.
 type SyncLogEntry struct {
 	Time    time.Time `json:"time"`
 	Level   string    `json:"level"`
 	Message string    `json:"message"`
 }
 
-// CreateSyncRemote registers a new remote to sync from. syncAllMaps and
-// syncNewMaps set the remote's initial selective-sync policy (see
-// SyncRemote.SyncAllMaps/SyncNewMaps); syncGeoObjects sets
-// SyncRemote.SyncGeoObjects. The explicit map selection itself is set
-// separately via SetSyncRemoteSelectedMaps, once this call has returned an
-// id to attach it to.
+// CreateSyncRemote registers a remote. Its map selection is set separately with
+// SetSyncRemoteSelectedMaps.
 func (s *Store) CreateSyncRemote(ctx context.Context, name, baseURL string, pollIntervalSec int, enabled, syncAllMaps, syncNewMaps, syncGeoObjects bool, createdBy string) (SyncRemote, error) {
 	sr := SyncRemote{
 		ID:              uuid.Must(uuid.NewV7()),
@@ -94,7 +73,7 @@ func (s *Store) CreateSyncRemote(ctx context.Context, name, baseURL string, poll
 	return sr, nil
 }
 
-// ListSyncRemotes returns every configured sync remote, oldest first.
+// ListSyncRemotes returns every sync remote, oldest first.
 func (s *Store) ListSyncRemotes(ctx context.Context) ([]SyncRemote, error) {
 	remotes := []SyncRemote{}
 
@@ -105,8 +84,7 @@ func (s *Store) ListSyncRemotes(ctx context.Context) ([]SyncRemote, error) {
 	return remotes, nil
 }
 
-// GetSyncRemote fetches a single sync remote by id. It returns
-// ErrSyncRemoteNotFound if it doesn't exist.
+// GetSyncRemote returns ErrSyncRemoteNotFound if id doesn't exist.
 func (s *Store) GetSyncRemote(ctx context.Context, id uuid.UUID) (SyncRemote, error) {
 	var sr SyncRemote
 
@@ -122,10 +100,8 @@ func (s *Store) GetSyncRemote(ctx context.Context, id uuid.UUID) (SyncRemote, er
 	return sr, nil
 }
 
-// UpdateSyncRemote overwrites a sync remote's configuration. It returns
-// ErrSyncRemoteNotFound if id doesn't exist. As with CreateSyncRemote, the
-// explicit map selection is updated separately via
-// SetSyncRemoteSelectedMaps.
+// UpdateSyncRemote returns ErrSyncRemoteNotFound if id doesn't exist. The map
+// selection is updated with SetSyncRemoteSelectedMaps.
 func (s *Store) UpdateSyncRemote(ctx context.Context, id uuid.UUID, name, baseURL string, pollIntervalSec int, enabled, syncAllMaps, syncNewMaps, syncGeoObjects bool, updatedBy string) (SyncRemote, error) {
 	res := s.db.WithContext(ctx).Model(&SyncRemote{}).Where("id = ?", id).Updates(map[string]any{
 		colName:             name,
@@ -154,11 +130,8 @@ func (s *Store) UpdateSyncRemote(ctx context.Context, id uuid.UUID, name, baseUR
 	return sr, nil
 }
 
-// DeleteSyncRemote deletes a sync remote by id. It returns
-// ErrSyncRemoteNotFound if id doesn't exist. Maps previously mirrored from
-// it keep their local data (maps.sync_remote_id is ON DELETE SET NULL) —
-// deleting a remote stops future syncing, it never deletes already-pulled
-// content.
+// DeleteSyncRemote returns ErrSyncRemoteNotFound if id doesn't exist. Mirrored
+// maps keep their data.
 func (s *Store) DeleteSyncRemote(ctx context.Context, id uuid.UUID) error {
 	res := s.db.WithContext(ctx).Where("id = ?", id).Delete(&SyncRemote{})
 	if res.Error != nil {
@@ -172,10 +145,8 @@ func (s *Store) DeleteSyncRemote(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// SetSyncRemoteStatus records the outcome of the most recent sync attempt
-// for id. It's a best-effort observability write from internal/sync's
-// worker loop; a nonexistent id is treated as a silent no-op (the remote
-// may have been deleted mid-sync) rather than an error.
+// SetSyncRemoteStatus ignores an unknown id, since the remote may have been
+// deleted mid-sync.
 func (s *Store) SetSyncRemoteStatus(ctx context.Context, id uuid.UUID, status, errMsg string, at time.Time) error {
 	err := s.db.WithContext(ctx).Model(&SyncRemote{}).Where("id = ?", id).Updates(map[string]any{
 		"last_sync_at":     at,

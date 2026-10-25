@@ -10,10 +10,8 @@ import (
 	"nilswitt.dev/tileserve-go/internal/store"
 )
 
-// publishSynced announces that a sync pass changed entity (of map mapID,
-// optionally scoped to one version). Callers publish once per set of changes
-// and only when something actually changed: a sync polls on a timer, so an
-// unconditional notice would make every connected client refetch each tick.
+// publishSynced must only be called when something changed: syncs poll on a
+// timer, so unconditional notices would make every client refetch each tick.
 func publishSynced(st *store.Store, entity string, mapID uuid.UUID, version string) {
 	st.PublishEvent(events.Event{
 		Type:    events.TypeChange,
@@ -25,9 +23,8 @@ func publishSynced(st *store.Store, entity string, mapID uuid.UUID, version stri
 	})
 }
 
-// mapChange tracks whether syncing one map changed the map itself, so that
-// syncMap can publish a single notice at the end (even when it bails out
-// part-way, since whatever it already applied is real).
+// mapChange lets syncMap publish one notice at the end, even when it bails out
+// part-way, since what it applied is real.
 type mapChange struct {
 	st     *store.Store
 	id     uuid.UUID
@@ -37,7 +34,6 @@ type mapChange struct {
 	pulled bool // at least one version was downloaded
 }
 
-// beginMapChange snapshots map id's local state before a sync pass touches it.
 func beginMapChange(ctx context.Context, st *store.Store, id uuid.UUID) *mapChange {
 	before, err := st.GetMap(ctx, id)
 
@@ -50,8 +46,8 @@ func beginMapChange(ctx context.Context, st *store.Store, id uuid.UUID) *mapChan
 	}
 }
 
-// publish announces the map as changed if the pass created it, pulled a
-// version, or altered a field a client displays.
+// publish announces the map if the pass created it, pulled a version or changed
+// a displayed field.
 func (c *mapChange) publish(ctx context.Context) {
 	after, err := c.st.GetMap(ctx, c.id)
 	if err != nil {
@@ -63,8 +59,7 @@ func (c *mapChange) publish(ctx context.Context) {
 	}
 }
 
-// sameMapState reports whether a and b agree on every field a client shows
-// for a map; updated_at is excluded because every sync tick bumps it.
+// sameMapState ignores updated_at, which every sync bumps.
 func sameMapState(a, b store.MapRecord) bool {
 	return a.Name == b.Name &&
 		a.Description == b.Description &&

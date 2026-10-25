@@ -8,8 +8,8 @@ import (
 	"nilswitt.dev/tileserve-go/internal/store"
 )
 
-// RequireAuthenticated rejects a request with no authenticated user with a
-// 401. It returns true when the caller may continue.
+// RequireAuthenticated answers 401 for an anonymous request, returning whether
+// to continue.
 func RequireAuthenticated(w http.ResponseWriter, r *http.Request) bool {
 	if auth.UsernameFromContext(r.Context()) == "" {
 		http.Error(w, "missing bearer token", http.StatusUnauthorized)
@@ -19,8 +19,8 @@ func RequireAuthenticated(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// GetPermissionsOrFail looks up the authenticated caller's permissions,
-// writing a 500 response and returning ok=false on failure.
+// GetPermissionsOrFail answers 500 if the caller's permissions can't be looked
+// up.
 func GetPermissionsOrFail(w http.ResponseWriter, r *http.Request, st *store.Store) (perms store.Permissions, ok bool) {
 	perms, err := st.GetPermissions(r.Context(), auth.UsernameFromContext(r.Context()))
 	if err != nil {
@@ -31,9 +31,8 @@ func GetPermissionsOrFail(w http.ResponseWriter, r *http.Request, st *store.Stor
 	return perms, true
 }
 
-// RequirePermission rejects a request whose caller's permissions don't
-// satisfy allowed with a 403 (or a 500 if permissions can't be checked). It
-// returns true when the caller may continue.
+// RequirePermission answers 403 unless the caller's permissions satisfy
+// allowed, returning whether to continue.
 func RequirePermission(w http.ResponseWriter, r *http.Request, st *store.Store, allowed func(store.Permissions) bool) bool {
 	perms, ok := GetPermissionsOrFail(w, r, st)
 	if !ok {
@@ -48,17 +47,13 @@ func RequirePermission(w http.ResponseWriter, r *http.Request, st *store.Store, 
 	return true
 }
 
-// RequireAdmin rejects a request whose caller isn't an admin with a 403. It
-// returns true when the caller may continue.
+// RequireAdmin answers 403 for a non-admin, returning whether to continue.
 func RequireAdmin(w http.ResponseWriter, r *http.Request, st *store.Store) bool {
 	return RequirePermission(w, r, st, func(p store.Permissions) bool { return p.IsAdmin })
 }
 
-// AdminOnly wraps h so that only an admin reaches it; anyone else gets
-// RequireAdmin's 403. It doesn't authenticate the request itself, so it
-// must sit behind something that did: auth middleware on a public route,
-// or the MCP server, whose tools reach their handlers already
-// authenticated.
+// AdminOnly lets only admins reach h. It doesn't authenticate, so it must sit
+// behind something that did: auth middleware or the MCP server.
 func AdminOnly(st *store.Store, h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !RequireAdmin(w, r, st) {
@@ -69,13 +64,8 @@ func AdminOnly(st *store.Store, h http.Handler) http.Handler {
 	})
 }
 
-// CurrentPermissionsHandler serves GET /permissions/me: the authenticated
-// caller's own effective global permissions — their personal grants OR'd
-// together with those of every group they belong to (see
-// Store.GetPermissions). Unlike GET /users, whose isAdmin/canEdit/... fields
-// are each user's own row only, this is the one place a client can read the
-// group-merged value that every server-side authorization check actually
-// uses, without needing to enumerate the caller's group memberships itself.
+// CurrentPermissionsHandler serves GET /permissions/me: the caller's effective,
+// group-merged global permissions. GET /users only shows each user's own flags.
 func CurrentPermissionsHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		perms, ok := GetPermissionsOrFail(w, r, st)

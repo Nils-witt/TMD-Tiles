@@ -38,8 +38,6 @@ const (
 	ActionDeleteGeoObjects
 )
 
-// allowedBy reports whether the global permissions perms allow a on every
-// map. An unknown Action is never allowed.
 func (a Action) allowedBy(perms store.Permissions) bool {
 	switch a {
 	case ActionEditMap:
@@ -57,8 +55,6 @@ func (a Action) allowedBy(perms store.Permissions) bool {
 	return false
 }
 
-// allowedOn reports whether the per-map grant mp allows a on its map. An
-// unknown Action is never allowed.
 func (a Action) allowedOn(mp store.MapPermission) bool {
 	switch a {
 	case ActionEditMap, ActionUploadVersion:
@@ -74,10 +70,8 @@ func (a Action) allowedOn(mp store.MapPermission) bool {
 	return false
 }
 
-// Policy applies the permission model's rules, reading what they need from a
-// Store. Its methods answer (allowed, err) and never write a response:
-// turning a refusal into a 403, or a failed lookup into a 500, is the
-// caller's job. Get one from New.
+// Policy answers permission questions without writing responses: turning a
+// refusal into a 403, or a failed lookup into a 500, is the caller's job.
 type Policy struct {
 	st Store
 }
@@ -170,8 +164,6 @@ func (pol Policy) CanActOnMap(ctx context.Context, p Principal, mapID uuid.UUID,
 	return pol.ScopeAllowsMap(ctx, p, mapID)
 }
 
-// ownerOrGranted reports whether username may perform act on mapID because
-// they own it or, failing that, because their per-map grant allows it.
 func (pol Policy) ownerOrGranted(ctx context.Context, mapID uuid.UUID, username string, act Action) (bool, error) {
 	owner, err := pol.isMapOwner(ctx, mapID, username)
 	if err != nil || owner {
@@ -186,13 +178,10 @@ func (pol Policy) ownerOrGranted(ctx context.Context, mapID uuid.UUID, username 
 	return act.allowedOn(mp), nil
 }
 
-// CanAdminMap reports whether p may administer mapID: manage who else may
-// access it and transfer its ownership. Global admins may, and so may the
-// map's owner, since that is part of an owner being able to do everything
-// with their map. Whatever that outcome, p's credential must also reach
-// mapID (see ScopeAllowsMap), even an admin's: administering a map is the
-// most a credential can do with it, so a scope that keeps a credential away
-// from a map must keep it from handing out access to that map too.
+// CanAdminMap reports whether p may manage who can access mapID and transfer
+// its ownership: global admins and the map's owner may. p's credential must
+// also reach mapID, even an admin's, so a scope that keeps a credential away
+// from a map also keeps it from handing out access to it.
 func (pol Policy) CanAdminMap(ctx context.Context, p Principal, mapID uuid.UUID) (bool, error) {
 	// ScopeAllowsMap checks this too, but here it also spares the lookups.
 	if !p.tokenAllowsMap(mapID) {
@@ -214,9 +203,8 @@ func (pol Policy) CanAdminMap(ctx context.Context, p Principal, mapID uuid.UUID)
 	return pol.ScopeAllowsMap(ctx, p, mapID)
 }
 
-// isMapOwner reports whether username owns mapID. A map's owner starts out
-// as its creator but can be transferred, so this is not always who created
-// it. A map that doesn't exist reports false rather than an error.
+// isMapOwner reports false, not an error, for a map that doesn't exist.
+// Ownership can be transferred, so the owner isn't always the creator.
 func (pol Policy) isMapOwner(ctx context.Context, mapID uuid.UUID, username string) (bool, error) {
 	m, err := pol.st.GetMap(ctx, mapID)
 	if errors.Is(err, store.ErrMapNotFound) {

@@ -17,16 +17,12 @@ import (
 	"nilswitt.dev/tileserve-go/internal/tilearchive"
 )
 
-// maxConcurrentMapSyncs bounds how many of a remote's maps are synced at
-// once, mirroring tilearchive.EnsureTileIndexes's concurrency-bounding
-// rationale — but smaller, since each unit of work here can be a large
-// archive download rather than just a filesystem walk.
+// maxConcurrentMapSyncs is small since each map sync can download a large
+// archive.
 const maxConcurrentMapSyncs = 4
 
-// versionsToPull returns the versions in remote not yet present locally
-// (per alreadyLocal), oldest first, so a sync interrupted partway through
-// resumes cleanly rather than needing to restart from the newest version.
-// Pure and DB-free so it's directly unit-testable.
+// versionsToPull returns the missing versions oldest first, so an interrupted
+// sync resumes cleanly.
 func versionsToPull(alreadyLocal map[string]bool, remote []store.MapVersionRecord) []store.MapVersionRecord {
 	var toPull []store.MapVersionRecord
 
@@ -43,11 +39,7 @@ func versionsToPull(alreadyLocal map[string]bool, remote []store.MapVersionRecor
 	return toPull
 }
 
-// reconcileAliases compares local against remote alias state and reports
-// what's needed to make local match: aliases to create or repoint (toSet,
-// covering both new aliases and ones whose target version changed) and
-// alias names to delete (present locally, absent remotely). Pure and
-// DB-free so it's directly unit-testable.
+// reconcileAliases returns aliases to create or repoint and names to delete.
 func reconcileAliases(local, remote []store.MapVersionAlias) (toSet []store.MapVersionAlias, toDelete []string) {
 	localByAlias := make(map[string]store.MapVersionAlias, len(local))
 	for _, a := range local {
@@ -74,16 +66,10 @@ func reconcileAliases(local, remote []store.MapVersionAlias) (toSet []store.MapV
 	return toSet, toDelete
 }
 
-// mapsToSync filters remote's map list down to what this remote's
-// selective-sync policy says to mirror: selected reports which map UUIDs
-// are in the admin's explicit selection (see
-// store.ListSyncRemoteSelectedMaps), and knownLocally reports which map
-// UUIDs already exist locally (regardless of source). A map is synced if
-// it's explicitly selected, or if syncNewMaps is set and it isn't yet known
-// locally — so a brand-new remote map is picked up automatically the first
-// time it's seen, while an already-seen-but-unselected one stays excluded.
-// Pure and DB-free so it's directly unit-testable; callers are expected to
-// skip calling this entirely when remote.SyncAllMaps is true.
+// mapsToSync keeps the maps that are selected, or, with syncNewMaps, not yet
+// known locally, so a new remote map is picked up the first time it's seen
+// while a known but unselected one stays out. Callers skip it when SyncAllMaps
+// is set.
 func mapsToSync(maps []store.MapRecord, syncNewMaps bool, selected, knownLocally map[uuid.UUID]bool) []store.MapRecord {
 	var toSync []store.MapRecord
 
@@ -96,12 +82,9 @@ func mapsToSync(maps []store.MapRecord, syncNewMaps bool, selected, knownLocally
 	return toSync
 }
 
-// vanishedMaps returns the ids in mirrored (the maps already mirrored from
-// this remote) that remote no longer lists, i.e. maps deleted upstream or no
-// longer visible to the sync API key. remote must be the remote's complete
-// map list, not the subset selected for syncing: a map merely deselected
-// from the selection is still on the remote and stays mirrored. Pure and
-// DB-free so it's directly unit-testable.
+// vanishedMaps returns the mirrored maps remote no longer lists. remote must be
+// the complete list, not the selection: a deselected map is still on the remote
+// and stays mirrored.
 func vanishedMaps(mirrored []uuid.UUID, remote []store.MapRecord) []uuid.UUID {
 	onRemote := make(map[uuid.UUID]bool, len(remote))
 	for _, m := range remote {
@@ -119,13 +102,8 @@ func vanishedMaps(mirrored []uuid.UUID, remote []store.MapRecord) []uuid.UUID {
 	return gone
 }
 
-// reconcileGeoObjects compares local against remote geo-object state for one
-// map version and reports what's needed to make local match: objects to
-// create or overwrite (toUpsert — new, or whose UpdatedAt differs from the
-// local copy, so an unchanged remote object isn't rewritten every tick for
-// nothing) and ids to delete (present locally, absent remotely — handles
-// remote-side edits/deletes, since geo objects, unlike map versions, are
-// mutable in place). Pure and DB-free so it's directly unit-testable.
+// reconcileGeoObjects returns objects to upsert (new, or UpdatedAt differs, so
+// unchanged ones aren't rewritten every tick) and ids to delete.
 func reconcileGeoObjects(local, remote []store.GeoObjectRecord) (toUpsert []store.GeoObjectRecord, toDelete []uuid.UUID) {
 	localByID := make(map[uuid.UUID]store.GeoObjectRecord, len(local))
 	for _, l := range local {
@@ -149,8 +127,6 @@ func reconcileGeoObjects(local, remote []store.GeoObjectRecord) (toUpsert []stor
 	return toUpsert, toDelete
 }
 
-// selectedMapSet fetches remote's explicit map selection from the store as
-// a set, for use by mapsToSync.
 func selectedMapSet(ctx context.Context, st *store.Store, remoteID uuid.UUID) (map[uuid.UUID]bool, error) {
 	ids, err := st.ListSyncRemoteSelectedMaps(ctx, remoteID)
 	if err != nil {
@@ -165,9 +141,6 @@ func selectedMapSet(ctx context.Context, st *store.Store, remoteID uuid.UUID) (m
 	return set, nil
 }
 
-// knownLocallyMapSet reports, for each of maps, whether a local maps row
-// already exists under its UUID — used by mapsToSync to decide whether a
-// remote map is "new" for SyncNewMaps purposes.
 func knownLocallyMapSet(ctx context.Context, st *store.Store, maps []store.MapRecord) (map[uuid.UUID]bool, error) {
 	known := make(map[uuid.UUID]bool, len(maps))
 
@@ -177,7 +150,6 @@ func knownLocallyMapSet(ctx context.Context, st *store.Store, maps []store.MapRe
 		case err == nil:
 			known[m.UUID] = true
 		case errors.Is(err, store.ErrMapNotFound):
-			// leave unset
 		default:
 			return nil, fmt.Errorf("check local map %s: %w", m.UUID, err)
 		}
@@ -186,11 +158,8 @@ func knownLocallyMapSet(ctx context.Context, st *store.Store, maps []store.MapRe
 	return known, nil
 }
 
-// mapsForRemote returns the maps client's remote wants mirrored, applying
-// remote's selective-sync policy (see mapsToSync) unless SyncAllMaps is
-// set, in which case every map visible to the API key is returned
-// unfiltered and no extra store lookups are made. It also returns the
-// remote's complete, unfiltered map list, for removeVanishedMaps.
+// mapsForRemote also returns the remote's complete map list, for
+// removeVanishedMaps.
 func mapsForRemote(ctx context.Context, st *store.Store, client *Client, remote store.SyncRemote, logs *LogStore) (toSync, all []store.MapRecord, err error) {
 	all, err = client.ListMaps(ctx)
 	if err != nil {
@@ -217,12 +186,9 @@ func mapsForRemote(ctx context.Context, st *store.Store, client *Client, remote 
 	return mapsToSync(all, remote.SyncNewMaps, selected, known), all, nil
 }
 
-// removeVanishedMaps deletes every local map mirrored from remote that the
-// remote no longer lists (see vanishedMaps), along with its files on disk.
-// A synced map can't be deleted by users, so this is the only way one goes
-// away. Callers must only pass a remoteMaps that came from a successful
-// listing — an error there aborts the pass before this is reached, so a
-// failed request can't be mistaken for "every map is gone".
+// removeVanishedMaps is the only way a synced map goes away. remoteMaps must
+// come from a successful listing, so a failed request can't be mistaken for
+// every map being gone.
 func removeVanishedMaps(ctx context.Context, st *store.Store, dataRoot string, remote store.SyncRemote, remoteMaps []store.MapRecord, logs *LogStore) error {
 	mirrored, err := st.ListSyncedMapIDs(ctx, remote.ID)
 	if err != nil {
@@ -237,7 +203,7 @@ func removeVanishedMaps(ctx context.Context, st *store.Store, dataRoot string, r
 
 		switch {
 		case errors.Is(err, mapdata.ErrFilesLeft):
-			// The row is already gone; leftover files are only wasted disk.
+			// The row is already gone; leftover files only waste disk.
 			logs.errf(remote.ID, "sync remote %s (%s): remove files of map %s: %v", remote.Name, remote.ID, id, err)
 		case err != nil && !errors.Is(err, store.ErrMapNotFound):
 			err = fmt.Errorf("delete vanished map %s: %w", id, err)
@@ -252,12 +218,8 @@ func removeVanishedMaps(ctx context.Context, st *store.Store, dataRoot string, r
 	return nil
 }
 
-// syncRemoteOnce performs one sync pass against remote: every map its
-// selective-sync policy selects (see mapsForRemote) is mirrored locally
-// (see store.UpsertSyncedMap), including every version and alias not yet
-// present locally, and every mirrored map the remote no longer lists is
-// deleted (see removeVanishedMaps). Maps are synced concurrently, bounded by
-// maxConcurrentMapSyncs.
+// syncRemoteOnce mirrors every selected map, bounded by maxConcurrentMapSyncs,
+// and deletes the mirrored maps the remote no longer lists.
 func syncRemoteOnce(ctx context.Context, st *store.Store, dataRoot string, perms tilearchive.ArchivePerms, client *Client, remote store.SyncRemote, logs *LogStore) error {
 	maps, remoteMaps, err := mapsForRemote(ctx, st, client, remote, logs)
 	if err != nil {
@@ -270,10 +232,7 @@ func syncRemoteOnce(ctx context.Context, st *store.Store, dataRoot string, perms
 
 	logs.logf(remote.ID, "sync remote %s (%s): syncing %d remote map(s)", remote.Name, remote.ID, len(maps))
 
-	// Every remote's mirrored content is attributed to the same fixed
-	// account (see store.SyncUsername) rather than a per-remote one — the
-	// caller (see Manager.reconcile) is responsible for making sure it
-	// exists before any worker reaches this point.
+	// Manager.reconcile made sure this account exists.
 	actor := store.SyncUsername
 
 	g, gctx := errgroup.WithContext(ctx)
@@ -283,10 +242,8 @@ func syncRemoteOnce(ctx context.Context, st *store.Store, dataRoot string, perms
 		g.Go(func() error {
 			if err := syncMap(gctx, st, dataRoot, perms, client, remote, rm, actor, logs); err != nil {
 				err = fmt.Errorf("sync map %s: %w", rm.UUID, err)
-				// errgroup.Wait only ever returns the first error from a
-				// batch of concurrent map syncs — log every one here, at
-				// the point it happens, so a failure in one map isn't
-				// silently dropped just because another map failed first.
+				// errgroup.Wait only returns the first error, so log each one
+				// here.
 				logs.errf(remote.ID, "sync remote %s (%s): %v", remote.Name, remote.ID, err)
 
 				return err
@@ -299,18 +256,13 @@ func syncRemoteOnce(ctx context.Context, st *store.Store, dataRoot string, perms
 	return g.Wait()
 }
 
-// syncMap mirrors one remote map locally: ensures the local map row exists
-// under the same UUID, pulls every version not yet present, reconciles
-// aliases, then advances current_version once its target is confirmed
-// present. Aliases and current_version are handled only after every version
-// has been pulled, since aliases FK-reference map_versions — if the
-// remote's current_version or an alias races ahead of what's been pulled,
-// that's picked up on a later tick rather than treated as an error now.
+// syncMap pulls missing versions before reconciling aliases and
+// current_version, which reference them. If the remote races ahead of what's
+// pulled, a later tick catches up.
 func syncMap(ctx context.Context, st *store.Store, dataRoot string, perms tilearchive.ArchivePerms, client *Client, remote store.SyncRemote, rm store.MapRecord, actor string, logs *LogStore) error {
 	change := beginMapChange(ctx, st, rm.UUID)
 
-	// Deferred so a pass that fails part-way still announces what it did
-	// apply (e.g. versions pulled before a later alias error).
+	// A pass that fails part-way still announces what it applied.
 	defer change.publish(ctx)
 
 	if _, err := st.UpsertSyncedMap(ctx, rm.UUID, rm.Name, rm.Description, rm.VisibleToAll, rm.AnonymousAllowed, remote.ID, actor); err != nil {
@@ -371,13 +323,8 @@ func syncMap(ctx context.Context, st *store.Store, dataRoot string, perms tilear
 	return nil
 }
 
-// syncMapGeoData syncs the three kinds of per-version data attached to rm's
-// geometry: geo object groups, the geo objects themselves, and GeoJSON
-// layers. Split out of syncMap purely to keep that function's cyclomatic
-// complexity within gocyclo's limit. Groups sync before objects: a geo
-// object's synced membership references its map version's groups by name,
-// so they must already exist locally by the time syncMapGeoObjects runs
-// (see syncMapGeoObjectGroups).
+// syncMapGeoData is split out of syncMap for gocyclo. Groups sync before the
+// geo objects whose memberships reference them.
 func syncMapGeoData(ctx context.Context, st *store.Store, client *Client, remote store.SyncRemote, rm store.MapRecord, remoteVersions []store.MapVersionRecord, logs *LogStore) error {
 	if err := syncMapGeoObjectGroups(ctx, st, client, remote, rm, remoteVersions, logs); err != nil {
 		return err
@@ -390,8 +337,6 @@ func syncMapGeoData(ctx context.Context, st *store.Store, client *Client, remote
 	return syncMapLayers(ctx, st, client, remote, rm, remoteVersions, logs)
 }
 
-// localVersionSet reports, for each of remoteVersions, whether it's already
-// recorded locally.
 func localVersionSet(ctx context.Context, st *store.Store, mapID uuid.UUID, remoteVersions []store.MapVersionRecord) (map[string]bool, error) {
 	alreadyLocal := make(map[string]bool, len(remoteVersions))
 
@@ -407,10 +352,8 @@ func localVersionSet(ctx context.Context, st *store.Store, mapID uuid.UUID, remo
 	return alreadyLocal, nil
 }
 
-// reconcileMapAliases fetches mapID's alias state from both sides and
-// applies reconcileAliases's decision via the store. An alias whose target
-// version hasn't been pulled yet (the remote raced ahead) is skipped for
-// now rather than treated as an error — it's picked up on a later tick.
+// reconcileMapAliases skips an alias whose target isn't pulled yet; a later
+// tick picks it up.
 func reconcileMapAliases(ctx context.Context, st *store.Store, client *Client, mapID uuid.UUID, actor string, remoteID uuid.UUID, logs *LogStore) error {
 	remoteAliases, err := client.ListAliases(ctx, mapID)
 	if err != nil {
@@ -429,7 +372,7 @@ func reconcileMapAliases(ctx context.Context, st *store.Store, client *Client, m
 		logs.logf(remoteID, "sync map %s: setting %d alias(es), deleting %d alias(es)", mapID, len(toSet), len(toDelete))
 	}
 
-	// Announce whatever was applied even if a later alias fails.
+	// Announce whatever was applied, even if a later alias fails.
 	changed := false
 
 	defer func() {
@@ -469,10 +412,6 @@ func reconcileMapAliases(ctx context.Context, st *store.Store, client *Client, m
 	return nil
 }
 
-// syncMapGeoObjects reconciles rm's geo objects for every one of
-// remoteVersions, if remote.SyncGeoObjects is enabled — a no-op otherwise.
-// Split out of syncMap purely to keep that function's branching manageable;
-// see syncGeoObjectsForVersion for the per-version reconciliation itself.
 func syncMapGeoObjects(ctx context.Context, st *store.Store, client *Client, remote store.SyncRemote, rm store.MapRecord, remoteVersions []store.MapVersionRecord, logs *LogStore) error {
 	if !remote.SyncGeoObjects {
 		return nil
@@ -490,8 +429,6 @@ func syncMapGeoObjects(ctx context.Context, st *store.Store, client *Client, rem
 	return nil
 }
 
-// syncGeoObjectsForVersion reconciles mapID's geo objects for version against
-// the remote, via reconcileGeoObjects.
 func syncGeoObjectsForVersion(ctx context.Context, st *store.Store, client *Client, mapID uuid.UUID, version string, remoteID uuid.UUID, logs *LogStore) error {
 	remoteObjs, err := client.ListGeoObjects(ctx, mapID, version)
 	if err != nil {
@@ -510,8 +447,8 @@ func syncGeoObjectsForVersion(ctx context.Context, st *store.Store, client *Clie
 		logs.logf(remoteID, "sync map %s: upserting %d geo object(s), deleting %d geo object(s) for version %s", mapID, len(toUpsert), len(toDelete), version)
 	}
 
-	// One notice per version, not per object, and even if a later object
-	// fails: a sync can touch thousands of objects.
+	// One notice per version, even if a later object fails: a sync can touch
+	// thousands.
 	if len(toUpsert) > 0 || len(toDelete) > 0 {
 		defer publishSynced(st, events.EntityGeoObject, mapID, version)
 	}
@@ -533,29 +470,18 @@ func syncGeoObjectsForVersion(ctx context.Context, st *store.Store, client *Clie
 	return nil
 }
 
-// pullVersion downloads and extracts one map version from the remote,
-// following store.IncrementMapVersion's own crash-safety philosophy:
-// map_versions is the single source of truth for "is this version done."
-// Order of operations:
+// pullVersion treats map_versions as the only record of a finished version:
 //
-//  1. Skip entirely if already recorded (no network needed).
+//  1. Skip if already recorded.
 //  2. Download the archive to a temp file.
 //  3. Extract it into a staging directory.
-//  4. Rebuild the tile index (defensive: the remote's own index.json is
-//     already included in the archive, but this guarantees local
-//     consistency even if that file were ever missing or stale), and
-//     compute the version's bounds from the extracted tiles (likewise not
-//     trusted from the remote).
-//  5. Defensively remove any orphaned complete-but-unrecorded directory
-//     left by a prior crash between steps 6 and 7.
-//  6. Atomically rename the staging directory into place and build its
-//     archive (see tilearchive.WriteVersionArchive).
-//  7. Record the version — only after this does HasMapVersion see it as
-//     done.
+//  4. Rebuild the tile index and compute bounds locally rather than trusting
+//     the remote.
+//  5. Remove an orphaned directory left by a crash between 6 and 7.
+//  6. Rename the staging directory into place and build its archive.
+//  7. Record the version.
 //
-// A crash between steps 6 and 7 just means the next sync tick redoes the
-// download and extraction (safe, because of step 5's cleanup) — wasteful,
-// never incorrect.
+// A crash between 6 and 7 only means the next tick redoes the work.
 func pullVersion(ctx context.Context, st *store.Store, dataRoot string, perms tilearchive.ArchivePerms, client *Client, mapID uuid.UUID, v store.MapVersionRecord, remoteID uuid.UUID, logs *LogStore) error {
 	has, err := st.HasMapVersion(ctx, mapID, v.Version)
 	if err != nil {
@@ -608,9 +534,8 @@ func pullVersion(ctx context.Context, st *store.Store, dataRoot string, perms ti
 		return fmt.Errorf("store version: %w", err)
 	}
 
-	// Built from the local tiles rather than kept from the download, for
-	// the same reason the index is rebuilt in step 4. Before step 7, so a
-	// failure here is retried on the next tick like any other.
+	// Built from the local tiles, like the index, and before step 7, so a
+	// failure is retried next tick.
 	if err := tilearchive.EnsureArchivesDir(dataRoot, perms.Dir); err != nil {
 		logs.errf(remoteID, "sync map %s: prepare archive for version %s: %v", mapID, v.Version, err)
 		return fmt.Errorf("prepare version archive: %w", err)

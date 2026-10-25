@@ -10,19 +10,12 @@ import (
 	"github.com/google/uuid"
 )
 
-// ErrMapVersionAliasInvalid is returned when creating/updating an alias
-// references a map or a version that doesn't exist in that map's
-// map_versions history (an FK violation on the fk_map_version_aliases_map_version
-// constraint).
+// ErrMapVersionAliasInvalid reports a map or version that doesn't exist.
 var ErrMapVersionAliasInvalid = errors.New("map or version does not exist")
 
-// ErrMapVersionAliasNotFound is returned when looking up a specific alias
-// that has no row.
+// ErrMapVersionAliasNotFound reports a missing alias.
 var ErrMapVersionAliasNotFound = errors.New("alias not found")
 
-// mapVersionAliasModel is the GORM-mapped form of one row in
-// map_version_aliases; MapVersionAlias (the public type) omits MapUUID
-// since every caller already knows it from context.
 type mapVersionAliasModel struct {
 	MapUUID   uuid.UUID `gorm:"column:map_uuid;type:uuid;primaryKey"`
 	Alias     string    `gorm:"column:alias;primaryKey"`
@@ -35,10 +28,8 @@ type mapVersionAliasModel struct {
 
 func (mapVersionAliasModel) TableName() string { return "map_version_aliases" }
 
-// MapVersionAlias is the persisted form of a user-defined version alias
-// (e.g. "stable" -> "7"). Alongside the "current" keyword, an alias lets a
-// {version} path segment resolve to a specific uploaded version without the
-// caller needing to know its literal number.
+// MapVersionAlias names a version (e.g. "stable" -> "7") so a {version} path
+// segment can resolve to it.
 type MapVersionAlias struct {
 	Alias     string    `json:"alias"`
 	Version   string    `json:"version"`
@@ -53,13 +44,9 @@ type mapAliasKey struct {
 	alias string
 }
 
-// GetMapVersionAlias resolves alias to its target version for mapID. It
-// returns ErrMapVersionAliasNotFound if no such alias exists for this map.
-// Results are cached for cacheTTL — not the longer mapVersionTTL used by
-// GetCurrentVersion, since an alias update is a deliberate user action
-// ("point this name here now") where staleness works against the feature,
-// unlike currentVersion which merely advances automatically on every
-// upload.
+// GetMapVersionAlias returns ErrMapVersionAliasNotFound for an unknown alias.
+// It uses cacheTTL rather than the longer mapVersionTTL: moving an alias is a
+// deliberate action where staleness works against the feature.
 func (s *Store) GetMapVersionAlias(ctx context.Context, mapID uuid.UUID, alias string) (string, error) {
 	key := mapAliasKey{mapID: mapID, alias: alias}
 	if v, ok := s.mapAliasCache.get(key); ok {
@@ -82,8 +69,7 @@ func (s *Store) GetMapVersionAlias(ctx context.Context, mapID uuid.UUID, alias s
 	return version, nil
 }
 
-// ListMapVersionAliases returns every alias defined for mapID, alphabetical
-// by alias.
+// ListMapVersionAliases returns mapID's aliases in alphabetical order.
 func (s *Store) ListMapVersionAliases(ctx context.Context, mapID uuid.UUID) ([]MapVersionAlias, error) {
 	aliases := []MapVersionAlias{}
 
@@ -98,11 +84,9 @@ func (s *Store) ListMapVersionAliases(ctx context.Context, mapID uuid.UUID) ([]M
 	return aliases, nil
 }
 
-// SetMapVersionAlias creates or replaces alias's target version for mapID.
-// It returns ErrMapVersionAliasInvalid if mapID doesn't exist or version
-// isn't in that map's version history. Callers must validate alias itself
-// (reserved keyword / numeric-looking name) before calling this — see
-// validateAliasName in internal/webserver.
+// SetMapVersionAlias returns ErrMapVersionAliasInvalid for an unknown map or
+// version. Callers must validate alias first (see validateAliasName in
+// internal/webserver).
 func (s *Store) SetMapVersionAlias(ctx context.Context, mapID uuid.UUID, alias, version, actor string) (MapVersionAlias, error) {
 	a := MapVersionAlias{Alias: alias, Version: version, CreatedBy: actor, UpdatedBy: actor}
 
@@ -126,8 +110,7 @@ func (s *Store) SetMapVersionAlias(ctx context.Context, mapID uuid.UUID, alias, 
 	return a, nil
 }
 
-// DeleteMapVersionAlias removes alias for mapID, if it exists. It is a
-// no-op (nil error) if no such alias exists.
+// DeleteMapVersionAlias does nothing if alias doesn't exist.
 func (s *Store) DeleteMapVersionAlias(ctx context.Context, mapID uuid.UUID, alias string) error {
 	err := s.db.WithContext(ctx).
 		Where("map_uuid = ? AND alias = ?", mapID, alias).

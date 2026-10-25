@@ -9,13 +9,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// maxBulkItems caps the objects one bulk tool call may carry. Each item is a
-// separate REST request, and the combined results must still fit
-// maxResultBytes, so a larger batch is better split by the agent.
+// maxBulkItems keeps a bulk call's combined results within maxResultBytes.
 const maxBulkItems = 100
 
-// bulkCreateGeoObject is one object of create_geo_objects. Its fields
-// match geoObjectBody's, in order, so it converts to one directly.
+// bulkCreateGeoObject's fields match geoObjectBody's, in order, so it converts
+// to one directly.
 type bulkCreateGeoObject struct {
 	Name         string   `json:"name"                   jsonschema:"the object's name"`
 	ExternalID   string   `json:"externalId,omitempty"   jsonschema:"an id from another system"`
@@ -29,8 +27,7 @@ type bulkCreateGeoObject struct {
 	Groups       []string `json:"groups,omitempty"       jsonschema:"names of existing geo object groups (see list_geo_object_groups) the object belongs to"`
 }
 
-// bulkUpdateGeoObject is one object of update_geo_objects. Like
-// update_geo_object, every field is replaced.
+// bulkUpdateGeoObject replaces every field, like update_geo_object.
 type bulkUpdateGeoObject struct {
 	ObjectID     string   `json:"objectId"     jsonschema:"the geo object's UUID, as returned by list_geo_objects"`
 	Name         string   `json:"name"         jsonschema:"the object's name"`
@@ -57,18 +54,14 @@ type updateGeoObjectsArgs struct {
 	Objects []bulkUpdateGeoObject `json:"objects"           jsonschema:"the geo objects to replace, at most 100"`
 }
 
-// bulkItemResult reports one item of a bulk call: the REST response on
-// success, or the error that item failed with.
 type bulkItemResult struct {
 	Index  int    `json:"index"`
 	Result any    `json:"result,omitempty"`
 	Error  string `json:"error,omitempty"`
 }
 
-// addBulkGeoObjectTools registers the tools that create or replace many geo
-// objects of one map version in a single call. They add no REST endpoint:
-// each item is served by the same handler as create_geo_object or
-// update_geo_object, so authorization, validation, audit logging and change
+// addBulkGeoObjectTools adds no REST endpoint: each item goes through the
+// single-object handler, so authorization, validation, audit logging and change
 // events are exactly those of single calls.
 func addBulkGeoObjectTools(server *mcp.Server, api *apiClient) {
 	addBulkAPITool(server, api, &mcp.Tool{
@@ -108,9 +101,8 @@ func addBulkGeoObjectTools(server *mcp.Server, api *apiClient) {
 	})
 }
 
-// bulkRequests turns items into one request each with route, refusing an
-// empty or oversized batch and any item route rejects, before any request
-// runs, so a malformed batch changes nothing.
+// bulkRequests validates the whole batch before any request runs, so a
+// malformed batch changes nothing.
 func bulkRequests[T any](items []T, route func(T) (apiRequest, error)) ([]apiRequest, error) {
 	if len(items) == 0 || len(items) > maxBulkItems {
 		return nil, fmt.Errorf("objects must hold between 1 and %d items, got %d", maxBulkItems, len(items))
@@ -130,9 +122,8 @@ func bulkRequests[T any](items []T, route func(T) (apiRequest, error)) ([]apiReq
 	return reqs, nil
 }
 
-// addBulkAPITool is addAPITool for tools whose call becomes several REST
-// requests. They run in order, and a failing one doesn't stop the rest; the
-// result is a JSON array with one bulkItemResult per request.
+// addBulkAPITool runs the requests in order without stopping at a failure,
+// returning one bulkItemResult per request.
 func addBulkAPITool[In any](server *mcp.Server, api *apiClient, tool *mcp.Tool, needs []requirement, route func(In) ([]apiRequest, error)) {
 	mcp.AddTool(server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 		if err := checkGrants(ctx, needs); err != nil {
@@ -158,8 +149,7 @@ func addBulkAPITool[In any](server *mcp.Server, api *apiClient, tool *mcp.Tool, 
 	})
 }
 
-// bulkItem serves the request of item index and reports its outcome. A
-// JSON response is embedded as is rather than as an escaped string.
+// bulkItem embeds a JSON response as is rather than as an escaped string.
 func bulkItem(ctx context.Context, api *apiClient, index int, req apiRequest) bulkItemResult {
 	res, err := api.do(ctx, req)
 	if err != nil {

@@ -1,6 +1,4 @@
-// Package store implements PostgreSQL-backed persistence for tileserve-go:
-// users, maps, map versions, permissions, geo objects, and login sessions
-// with their refresh tokens.
+// Package store implements the PostgreSQL persistence.
 package store
 
 import (
@@ -8,16 +6,12 @@ import (
 	"time"
 )
 
-// ttlCache is a generic, short-lived read cache. It's used to keep
-// frequently-read, rarely-changed rows (maps, permissions) out of the
-// database on the tile-serving hot path, while still picking up changes
-// within one ttl window.
+// ttlCache keeps frequently read, rarely changed rows off the database on the
+// tile-serving hot path, picking up changes within one ttl.
 //
-// Expired entries are dropped, not just ignored: when get finds one, and in
-// a sweep of the whole map at most once per ttl, run by set. Without that,
-// keys that are never read again (a login session, a user/map pair) would
-// pile up for the life of the process. The sweep bounds the cache to the
-// keys set within about two ttl windows.
+// Expired entries are dropped when get finds them and by a sweep in set at most
+// once per ttl, so keys never read again don't pile up for the life of the
+// process.
 type ttlCache[K comparable, V any] struct {
 	ttl time.Duration
 
@@ -48,8 +42,7 @@ func (c *ttlCache[K, V]) get(key K) (V, bool) {
 
 	if now := time.Now(); now.After(e.expires) {
 		c.mu.Lock()
-		// Looked up again: a set may have refreshed the entry since the
-		// read lock was released.
+		// A set may have refreshed the entry since the read lock was released.
 		if e, ok := c.m[key]; ok && now.After(e.expires) {
 			delete(c.m, key)
 		}
@@ -75,8 +68,7 @@ func (c *ttlCache[K, V]) set(key K, value V) {
 	}
 }
 
-// sweepLocked drops every entry expired at now. c.mu must be held for
-// writing.
+// sweepLocked must be called with c.mu held for writing.
 func (c *ttlCache[K, V]) sweepLocked(now time.Time) {
 	for k, e := range c.m {
 		if now.After(e.expires) {
@@ -91,9 +83,8 @@ func (c *ttlCache[K, V]) invalidate(key K) {
 	c.mu.Unlock()
 }
 
-// invalidateWhere drops every cached entry whose key matches. Used where a
-// change affects a known subset of keys that can't be listed up front — e.g.
-// every per-map entry for one user, whatever maps those happen to be.
+// invalidateWhere is for changes affecting keys that can't be listed up front,
+// e.g. every per-map entry of one user.
 func (c *ttlCache[K, V]) invalidateWhere(match func(K) bool) {
 	c.mu.Lock()
 	for k := range c.m {
@@ -104,10 +95,8 @@ func (c *ttlCache[K, V]) invalidateWhere(match func(K) bool) {
 	c.mu.Unlock()
 }
 
-// clear drops every cached entry. Used where a single change can affect an
-// unbounded/unenumerable set of keys — e.g. updating a group's permissions
-// or per-map grants affects every one of its members, which the cache has
-// no cheap way to look up in reverse.
+// clear is for changes affecting keys the cache can't look up in reverse, e.g.
+// a group's permissions affect all its members.
 func (c *ttlCache[K, V]) clear() {
 	c.mu.Lock()
 	c.m = make(map[K]ttlEntry[V])

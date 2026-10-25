@@ -19,83 +19,69 @@ import (
 	"gorm.io/gorm"
 )
 
-// MCPTokenPrefix starts every MCP token. It lets the /mcp endpoint tell an
-// MCP token from a JWT without a database lookup, and lets secret scanners
-// recognize a leaked one.
+// MCPTokenPrefix lets /mcp tell an MCP token from a JWT without a lookup, and
+// lets secret scanners recognize a leaked one.
 const MCPTokenPrefix = "tsmcp_"
 
 const (
-	// mcpTokenBytes is how much crypto/rand entropy backs each MCP token.
 	mcpTokenBytes = 32
-	// mcpTokenHintLen is how many trailing characters of a token are kept
-	// in clear, so its owner can tell their tokens apart.
+	// mcpTokenHintLen trailing characters stay in clear so owners can tell
+	// their tokens apart.
 	mcpTokenHintLen = 4
-	// MaxMCPTokensPerUser caps the active MCP tokens a user may hold, so a
-	// script stuck in a loop can't fill the table.
+	// MaxMCPTokensPerUser keeps a script stuck in a loop from filling the
+	// table.
 	MaxMCPTokensPerUser = 25
 )
 
 var (
-	// ErrInvalidMCPToken is returned when an MCP token is unknown, revoked or expired.
+	// ErrInvalidMCPToken reports an unknown, revoked or expired MCP token.
 	ErrInvalidMCPToken = errors.New("invalid, revoked or expired mcp token")
-	// ErrMCPTokenNotFound is returned when looking up a specific token by id finds no row.
+	// ErrMCPTokenNotFound reports a missing MCP token.
 	ErrMCPTokenNotFound = errors.New("mcp token not found")
-	// ErrTooManyMCPTokens is returned when a user already holds MaxMCPTokensPerUser active tokens.
+	// ErrTooManyMCPTokens reports a user at MaxMCPTokensPerUser.
 	ErrTooManyMCPTokens = fmt.Errorf("a user may hold at most %d mcp tokens", MaxMCPTokensPerUser)
-	// ErrMCPTokenMapNotFound is returned when a token's map list names a map that doesn't exist.
+	// ErrMCPTokenMapNotFound reports a token map list naming an unknown map.
 	ErrMCPTokenMapNotFound = errors.New("map does not exist")
 )
 
-// MCPTokenAccess is what an MCP token may do within one area of the API:
-// see (Read), change (Write) and remove (Delete). Write and Delete each imply
-// Read, since an agent has to find something before it can change or remove
-// it; CreateMCPToken stores them that way (see MCPTokenGrants.normalized).
+// MCPTokenAccess is what an MCP token may do within one area. Write and Delete
+// imply Read, since an agent has to find something before changing it.
 type MCPTokenAccess struct {
 	Read   bool `json:"read"   gorm:"column:read;not null;default:false"`
 	Write  bool `json:"write"  gorm:"column:write;not null;default:false"`
 	Delete bool `json:"delete" gorm:"column:delete;not null;default:false"`
 }
 
-// normalized returns a with Read set if Write or Delete is.
 func (a MCPTokenAccess) normalized() MCPTokenAccess {
 	a.Read = a.Read || a.Write || a.Delete
 	return a
 }
 
-// MCPTokenGrants is what an MCP token may do, on top of (never beyond) what
-// its owner may do. The zero value grants nothing: every capability has to
-// be granted explicitly when the token is created, and can't be changed
-// afterwards, with one exception: a map the token itself creates or copies
-// is added to MapIDs (see AddMCPTokenMap), so the token can go on working
-// with it.
+// MCPTokenGrants narrow what the token's owner may do. The zero value grants
+// nothing, and grants can't change after creation, except that a map the token
+// creates or copies is added to MapIDs (see AddMCPTokenMap).
 //
-// The areas split the MCP tools as follows. Maps covers maps themselves,
-// their versions, aliases and owner; Layers the GeoJSON layers of a
-// version; GeoObjects the geo objects of a version and their groups.
-// CreateMaps allows creating new maps and copying existing ones, which
-// copying additionally needs read access to.
-//
-// Independently of the areas, a token only reaches the maps in MapIDs, or
-// every map its owner can see if AllMaps is set.
+// Maps covers maps, their versions, aliases and owner; Layers the GeoJSON
+// layers; GeoObjects the geo objects and their groups. CreateMaps allows
+// creating and copying maps; copying also needs read access. A token only
+// reaches the maps in MapIDs, or all its owner sees if AllMaps is set.
 type MCPTokenGrants struct {
 	Maps       MCPTokenAccess `json:"maps"       gorm:"embedded;embeddedPrefix:maps_"`
 	Layers     MCPTokenAccess `json:"layers"     gorm:"embedded;embeddedPrefix:layers_"`
 	GeoObjects MCPTokenAccess `json:"geoObjects" gorm:"embedded;embeddedPrefix:geo_objects_"`
 	CreateMaps bool           `json:"createMaps" gorm:"column:create_maps;not null;default:false"`
 	AllMaps    bool           `json:"allMaps"    gorm:"column:all_maps;not null;default:false"`
-	// MapIDs is stored in mcp_token_maps, not as a column. It is always
-	// empty when AllMaps is set.
+	// MapIDs lives in mcp_token_maps. It is empty when AllMaps is set.
 	MapIDs []uuid.UUID `json:"mapIds" gorm:"-"`
 }
 
-// MapAllowed reports whether g reaches mapID at all, regardless of area.
+// MapAllowed ignores areas.
 func (g MCPTokenGrants) MapAllowed(mapID uuid.UUID) bool {
 	return g.AllMaps || slices.Contains(g.MapIDs, mapID)
 }
 
-// normalized returns g in the form it is stored in: Write and Delete imply
-// Read, and MapIDs is sorted, free of duplicates, never nil, and empty when
-// AllMaps makes it moot.
+// normalized returns g as stored: Write and Delete imply Read, and MapIDs is
+// sorted, deduplicated, non-nil and empty under AllMaps.
 func (g MCPTokenGrants) normalized() MCPTokenGrants {
 	g.Maps = g.Maps.normalized()
 	g.Layers = g.Layers.normalized()
@@ -113,18 +99,14 @@ func (g MCPTokenGrants) normalized() MCPTokenGrants {
 	return g
 }
 
-// MCPTokenRecord is the persisted (non-secret) form of an MCP token: a
-// long-lived bearer token that authenticates its owner on the /mcp endpoint
-// and nowhere else, limited to its Grants. Only the token's SHA3-256 digest
-// is stored; the token itself is shown once, when it is created (see
-// CreateMCPToken).
+// MCPTokenRecord is a long-lived bearer token valid only on /mcp, limited to
+// its Grants. Only its SHA3-256 digest is stored.
 type MCPTokenRecord struct {
 	ID        uuid.UUID `json:"id"        gorm:"column:id;type:uuid;primaryKey"`
 	Username  string    `json:"username"  gorm:"column:username;not null"`
 	Name      string    `json:"name"      gorm:"column:name;not null;default:''"`
 	TokenHash string    `json:"-"         gorm:"column:token_hash;not null;uniqueIndex:idx_mcp_tokens_token_hash"`
-	// Hint is the token's prefix and last few characters (e.g.
-	// "tsmcp_…a1B2"): enough to recognize a token, never to use it.
+	// Hint (e.g. "tsmcp_…a1B2") recognizes a token without allowing its use.
 	Hint       string         `json:"hint"                 gorm:"column:hint;not null;default:''"`
 	Grants     MCPTokenGrants `json:"grants"               gorm:"embedded"`
 	CreatedAt  time.Time      `json:"createdAt"            gorm:"column:created_at;not null;default:now()"`
@@ -136,7 +118,6 @@ type MCPTokenRecord struct {
 // TableName implements the gorm.Tabler interface.
 func (MCPTokenRecord) TableName() string { return "mcp_tokens" }
 
-// mcpTokenMapModel is one map in an MCP token's MCPTokenGrants.MapIDs.
 type mcpTokenMapModel struct {
 	TokenID uuid.UUID `gorm:"column:token_id;type:uuid;primaryKey"`
 	MapUUID uuid.UUID `gorm:"column:map_uuid;type:uuid;primaryKey"`
@@ -145,15 +126,13 @@ type mcpTokenMapModel struct {
 // TableName implements the gorm.Tabler interface.
 func (mcpTokenMapModel) TableName() string { return "mcp_token_maps" }
 
-// MCPTokenSpec is what CreateMCPToken issues: a token labeled Name, valid
-// until ExpiresAt (nil: until revoked), limited to Grants.
+// MCPTokenSpec describes a token to issue. A nil ExpiresAt means until revoked.
 type MCPTokenSpec struct {
 	Name      string
 	ExpiresAt *time.Time
 	Grants    MCPTokenGrants
 }
 
-// newMCPTokenValue returns a fresh random MCP token.
 func newMCPTokenValue() (string, error) {
 	buf := make([]byte, mcpTokenBytes)
 	if _, err := rand.Read(buf); err != nil {
@@ -163,28 +142,20 @@ func newMCPTokenValue() (string, error) {
 	return MCPTokenPrefix + base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
-// hashMCPToken returns the hex-encoded SHA3-256 digest of token, the only
-// form of it that is stored. A fast hash is enough, as for refresh tokens
-// (see hashRefreshToken): the input is 256 bits of random data, not a
-// guessable password, and it has to support exact-match lookup.
+// A fast hash is enough for 256 random bits, and it allows exact-match lookup.
 func hashMCPToken(token string) string {
 	sum := sha3.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
 }
 
-// mcpTokenHint returns the displayable hint for token.
 func mcpTokenHint(token string) string {
 	return MCPTokenPrefix + "…" + token[len(token)-mcpTokenHintLen:]
 }
 
-// CreateMCPToken issues a new MCP token for username as described by spec.
-// It returns the stored record, with its grants normalized (see
-// MCPTokenGrants), and the token itself, which is not kept anywhere and
-// can't be retrieved again. It returns ErrUserNotFound if username doesn't
-// exist, ErrMCPTokenMapNotFound if a map in the grants doesn't, or
-// ErrTooManyMCPTokens if they already hold MaxMCPTokensPerUser active
-// tokens. Whether username may see the maps in the grants is the caller's
-// to check.
+// CreateMCPToken returns the stored record and the token, which can't be
+// retrieved again. It returns ErrUserNotFound, ErrMCPTokenMapNotFound or
+// ErrTooManyMCPTokens. Whether username may see the granted maps is the
+// caller's to check.
 func (s *Store) CreateMCPToken(ctx context.Context, username string, spec MCPTokenSpec) (MCPTokenRecord, string, error) {
 	token, err := newMCPTokenValue()
 	if err != nil {
@@ -216,11 +187,9 @@ func (s *Store) CreateMCPToken(ctx context.Context, username string, spec MCPTok
 	return rec, token, nil
 }
 
-// createMCPTokenTx inserts rec and its map list within tx, after checking
-// its owner's token limit.
 func createMCPTokenTx(tx *gorm.DB, rec *MCPTokenRecord) error {
-	// Lock the user's row so two concurrent creations can't both pass the
-	// count check below.
+	// Lock the user's row so concurrent creations can't both pass the count
+	// check.
 	var locked string
 
 	lockErr := tx.Raw(`SELECT username FROM users WHERE username = ? FOR UPDATE`, rec.Username).Row().Scan(&locked)
@@ -271,9 +240,7 @@ func createMCPTokenTx(tx *gorm.DB, rec *MCPTokenRecord) error {
 //nolint:gosec // G101: a SQL condition, not a credential
 const activeMCPTokens = "revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())"
 
-// ListMCPTokens returns username's active MCP tokens, most recently created
-// first, with their grants. Revoked and expired tokens are left out: neither
-// can be used again.
+// ListMCPTokens returns username's active MCP tokens, newest first.
 func (s *Store) ListMCPTokens(ctx context.Context, username string) ([]MCPTokenRecord, error) {
 	tokens := []MCPTokenRecord{}
 
@@ -302,9 +269,7 @@ func (s *Store) ListMCPTokens(ctx context.Context, username string) ([]MCPTokenR
 	return tokens, nil
 }
 
-// mcpTokenMaps returns the map lists of the tokens in ids, keyed by token
-// id, each sorted as MCPTokenGrants.normalized sorts it. A token without
-// maps has no entry.
+// mcpTokenMaps omits tokens without maps.
 func (s *Store) mcpTokenMaps(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
 	byToken := map[uuid.UUID][]uuid.UUID{}
 	if len(ids) == 0 {
@@ -328,9 +293,8 @@ func (s *Store) mcpTokenMaps(ctx context.Context, ids []uuid.UUID) (map[uuid.UUI
 	return byToken, nil
 }
 
-// RevokeMCPToken revokes id, if it belongs to username and isn't already
-// revoked, and drops it from the resolution cache so it stops working at
-// once. It returns ErrMCPTokenNotFound otherwise.
+// RevokeMCPToken stops the token working at once, or returns
+// ErrMCPTokenNotFound.
 func (s *Store) RevokeMCPToken(ctx context.Context, username string, id uuid.UUID) error {
 	var hashes []string
 
@@ -354,13 +318,9 @@ func (s *Store) RevokeMCPToken(ctx context.Context, username string, id uuid.UUI
 	return nil
 }
 
-// AddMCPTokenMap adds mapID to the map list of tokenID, for a map the token
-// has just created or copied: without it, a token limited to a list of maps
-// couldn't touch the map it made. It is a no-op if mapID is already listed,
-// and drops the token from the resolution cache so the next request sees
-// the map. It returns ErrMCPTokenNotFound if tokenID is revoked, expired or
-// unknown, or has AllMaps set (and so has no list to add to), and
-// ErrMCPTokenMapNotFound if mapID doesn't exist.
+// AddMCPTokenMap lets a token limited to a map list work with a map it just
+// created or copied. It returns ErrMCPTokenNotFound for an inactive token or
+// one with AllMaps set, and ErrMCPTokenMapNotFound for an unknown map.
 func (s *Store) AddMCPTokenMap(ctx context.Context, tokenID, mapID uuid.UUID) error {
 	var hashes []string
 
@@ -402,20 +362,15 @@ type ResolvedMCPToken struct {
 	Grants   MCPTokenGrants
 }
 
-// resolvedMCPToken is the cached result of resolving a token.
 type resolvedMCPToken struct {
 	token     ResolvedMCPToken
 	expiresAt *time.Time
 }
 
-// ResolveMCPToken returns who token authenticates as and its grants. It
-// returns ErrInvalidMCPToken if token is malformed, unknown, revoked or
-// expired. Results are cached for cacheTTL, keyed by the token's hash, since
-// this runs on every MCP request; a revocation through RevokeMCPToken or a
-// map added through AddMCPTokenMap drops the entry at once, while a deleted
-// user's tokens stop working within one TTL window, as their API keys do.
-// last_used_at is refreshed on each cache miss, so at most once per TTL
-// window per token.
+// ResolveMCPToken returns ErrInvalidMCPToken for a malformed, unknown, revoked
+// or expired token. Results are cached, since this runs on every MCP request:
+// revoking or adding a map drops the entry at once, a deleted user's tokens
+// stop within cacheTTL. last_used_at is refreshed on cache misses only.
 func (s *Store) ResolveMCPToken(ctx context.Context, token string) (ResolvedMCPToken, error) {
 	if !strings.HasPrefix(token, MCPTokenPrefix) {
 		return ResolvedMCPToken{}, ErrInvalidMCPToken
@@ -456,29 +411,23 @@ func (s *Store) ResolveMCPToken(ctx context.Context, token string) (ResolvedMCPT
 	return resolved.clone(), nil
 }
 
-// clone returns a copy of t that shares no memory with it, so a caller can't
-// change a cached entry through the map list.
+// clone keeps callers from changing a cached entry through the map list.
 func (t ResolvedMCPToken) clone() ResolvedMCPToken {
 	t.Grants.MapIDs = slices.Clone(t.Grants.MapIDs)
 	return t
 }
 
-// touchMCPTokenLastUsed best-effort records that id was just used, logging
-// rather than propagating a failure: it's observability, so it must never
-// fail an authenticated request.
+// touchMCPTokenLastUsed only logs a failure: it's observability and must never
+// fail a request.
 func (s *Store) touchMCPTokenLastUsed(ctx context.Context, id uuid.UUID) {
 	if err := s.db.WithContext(ctx).Exec(`UPDATE mcp_tokens SET last_used_at = now() WHERE id = ?`, id).Error; err != nil {
 		log.Printf("touch mcp token last_used_at for %s: %v", id, err)
 	}
 }
 
-// revokeUngrantedMCPTokens revokes every MCP token issued before tokens
-// carried grants. Those tokens could read everything their owner could,
-// which no longer matches any grant a token can be given (read access is
-// now opt-in too), so rather than guess what each should keep, they stop
-// working and their owners issue new ones. It runs before AutoMigrate adds
-// the grant columns, and only does anything while mcp_tokens exists without
-// them, so it is a no-op on every later startup.
+// revokeUngrantedMCPTokens revokes tokens issued before tokens carried grants:
+// they could read everything, which no grant matches now. It runs before
+// AutoMigrate adds the grant columns and does nothing once they exist.
 func revokeUngrantedMCPTokens(db *gorm.DB) error {
 	migrator := db.Migrator()
 	if !migrator.HasTable("mcp_tokens") || migrator.HasColumn("mcp_tokens", "all_maps") {

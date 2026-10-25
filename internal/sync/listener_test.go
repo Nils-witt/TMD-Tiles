@@ -99,8 +99,7 @@ func TestRunListenerReconnectsAndKeepsTriggering(t *testing.T) {
 		defer func() { _ = c.CloseNow() }()
 
 		if n == 1 {
-			// First connection: drop immediately without sending anything,
-			// forcing runListener to reconnect.
+			// First connection: drop immediately, forcing a reconnect.
 			_ = c.Close(websocket.StatusNormalClosure, "")
 			return
 		}

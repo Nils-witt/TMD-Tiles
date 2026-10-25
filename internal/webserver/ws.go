@@ -18,26 +18,22 @@ import (
 )
 
 const (
-	// wsWriteTimeout bounds one message write so a peer that stopped reading
-	// can't pin its goroutine forever.
+	// wsWriteTimeout keeps a peer that stopped reading from pinning its
+	// goroutine.
 	wsWriteTimeout = 10 * time.Second
 	// wsPingInterval keeps idle connections alive through proxies and notices
-	// peers that vanished without closing.
+	// vanished peers.
 	wsPingInterval = 30 * time.Second
 	wsPingTimeout  = 10 * time.Second
 )
 
-// eventAccess answers the permission questions behind per-subscriber event
-// filtering. The Store-backed implementation is storeEventAccess; the
-// interface exists so the filtering rules are unit-testable without a
-// database.
+// eventAccess lets the event filtering rules be tested without a database.
 type eventAccess interface {
 	isAdmin(ctx context.Context, username string) (bool, error)
 	canViewMap(ctx context.Context, mapID uuid.UUID, username string) (bool, error)
 	isGroupMember(ctx context.Context, groupID uuid.UUID, username string) (bool, error)
 }
 
-// storeEventAccess is the eventAccess backed by the real permission model.
 type storeEventAccess struct{ st *store.Store }
 
 func (a storeEventAccess) isAdmin(ctx context.Context, username string) (bool, error) {
@@ -46,9 +42,8 @@ func (a storeEventAccess) isAdmin(ctx context.Context, username string) (bool, e
 	return perms.IsAdmin, err
 }
 
-// canViewMap applies the same visibility rule as the REST endpoints (see
-// access.Policy.CanViewMap), to username and the credential scope in ctx, so
-// a user is notified about precisely the maps they could fetch.
+// canViewMap applies the REST endpoints' rule, so a user hears of exactly the
+// maps they could fetch.
 func (a storeEventAccess) canViewMap(ctx context.Context, mapID uuid.UUID, username string) (bool, error) {
 	m, err := a.st.GetMap(ctx, mapID)
 	if err != nil {
@@ -65,13 +60,10 @@ func (a storeEventAccess) isGroupMember(ctx context.Context, groupID uuid.UUID, 
 	return a.st.IsGroupMember(ctx, groupID, username)
 }
 
-// mayReceive reports whether username should be told about ev. Events carry
-// identifiers only, but even those shouldn't reach users who can't see the
-// entity. Any lookup failure means "no": a missed notice only costs a delayed
-// refresh, while a wrongly delivered one leaks the entity's existence.
+// mayReceive fails closed: a missed notice only delays a refresh, while a wrong
+// one leaks the entity's existence.
 func mayReceive(ctx context.Context, access eventAccess, username string, ev events.Event) bool {
-	// Resync notices are synthesized by Subscription.Next and never pass
-	// through this filter, so only change events are judged here.
+	// Resync notices never pass through this filter.
 	if ev.Type != events.TypeChange {
 		return false
 	}
@@ -84,15 +76,15 @@ func mayReceive(ctx context.Context, access eventAccess, username string, ev eve
 		return ev.Username == username || isAdminOf(ctx, access, username)
 	}
 
-	// The map row is gone, so its visibility can't be evaluated; the notice
-	// is only the id of a deleted map, and clients need it to drop the map.
+	// A deleted map's visibility can't be evaluated, and clients need its id to
+	// drop it.
 	if ev.Entity == events.EntityMap && ev.Action == events.ActionDelete {
 		return true
 	}
 
 	mapID, err := uuid.Parse(ev.MapID)
 	if err != nil {
-		// A map-scoped event we couldn't attribute to a map: admins only.
+		// A map-scoped event without a map: admins only.
 		return isAdminOf(ctx, access, username)
 	}
 
@@ -105,9 +97,8 @@ func mayReceive(ctx context.Context, access eventAccess, username string, ev eve
 	return err == nil && ok
 }
 
-// isPermissionTarget reports whether ev is a permission change aimed at
-// username — directly, or through a group they belong to. They must hear of a
-// revocation even though they can no longer view the map.
+// isPermissionTarget lets users hear of a revocation, directly or through a
+// group, even once they can't view the map.
 func isPermissionTarget(ctx context.Context, access eventAccess, username string, ev events.Event) bool {
 	if ev.Username != "" {
 		return ev.Username == username
@@ -129,32 +120,23 @@ func isAdminOf(ctx context.Context, access eventAccess, username string) bool {
 	return err == nil && admin
 }
 
-// WebSocketHandler serves GET /ws: after the upgrade, the server pushes a JSON
-// events.Event for every entity change the caller may see (see mayReceive),
-// and a {"type":"resync"} when the client fell behind. The route must sit
-// behind the auth middleware, which also accepts the bearer token as a
-// ?token= query parameter — the only way a browser WebSocket can authenticate.
-// Authentication happens once, at the upgrade: an open connection outlives its
-// token, so clients reconnect after refreshing the session. Delivery is
-// still re-checked per event, so revoked permissions stop notices at once
-// (modulo the permission caches' short TTL).
+// WebSocketHandler serves GET /ws, pushing an events.Event for every change the
+// caller may see and {"type":"resync"} when it fell behind. The auth middleware
+// also takes the token as ?token=, the only way a browser WebSocket can
+// authenticate. Authentication happens once at the upgrade, so clients
+// reconnect after refreshing; delivery is re-checked per event. The connection
+// is send-only.
 //
-// The connection is send-only; a client that sends data is disconnected.
-//
-// Upgrades are accepted from the same origin and from allowedOrigins, the
-// same list that governs CORS for the rest of the API (see
-// wsAcceptOptions). Accepting other origins is safe only because the
-// connection authenticates with an explicit bearer token, never a cookie a
-// foreign page could ride on.
+// Upgrades are accepted from the same origin and allowedOrigins. Other origins
+// are safe only because the connection authenticates with a bearer token, never
+// a cookie.
 func WebSocketHandler(st *store.Store, hub *events.Hub, allowedOrigins []string) http.HandlerFunc {
 	return serveWebSocket(storeEventAccess{st: st}, hub, allowedOrigins)
 }
 
-// wsAcceptOptions turns the CORS origin list into Accept's origin check:
-// "*" disables the check, and each exact origin ("https://app.example.com")
-// becomes an OriginPattern, which Accept matches against the request's
-// "scheme://host" because it contains "://". The request's own host is
-// always accepted.
+// wsAcceptOptions treats "*" as no check and each exact origin as an
+// OriginPattern, which Accept matches against "scheme://host" since it contains
+// "://".
 func wsAcceptOptions(allowedOrigins []string) *websocket.AcceptOptions {
 	if slices.Contains(allowedOrigins, "*") {
 		return &websocket.AcceptOptions{InsecureSkipVerify: true}
@@ -178,9 +160,8 @@ func serveWebSocket(access eventAccess, hub *events.Hub, allowedOrigins []string
 
 		defer func() { _ = c.CloseNow() }()
 
-		// CloseRead services ping/pong/close frames, and its context ends
-		// when the peer goes away. It derives from r.Context(), so the
-		// caller's identity (and API-key scope) stays available to the filter.
+		// CloseRead services control frames and derives from r.Context(), so
+		// the caller's identity stays available to the filter.
 		ctx := c.CloseRead(r.Context())
 		username := auth.UsernameFromContext(ctx)
 
@@ -195,7 +176,6 @@ func serveWebSocket(access eventAccess, hub *events.Hub, allowedOrigins []string
 	}
 }
 
-// pumpEvents writes each event of sub to c until either side goes away.
 func pumpEvents(ctx context.Context, c *websocket.Conn, sub *events.Subscription) {
 	for {
 		ev, err := sub.Next(ctx)
@@ -218,7 +198,7 @@ func pumpEvents(ctx context.Context, c *websocket.Conn, sub *events.Subscription
 	}
 }
 
-// keepAlive pings c periodically and drops it if the peer stops answering.
+// keepAlive drops c if the peer stops answering pings.
 func keepAlive(ctx context.Context, c *websocket.Conn) {
 	ticker := time.NewTicker(wsPingInterval)
 	defer ticker.Stop()

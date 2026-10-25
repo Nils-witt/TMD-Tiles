@@ -14,14 +14,12 @@ import (
 	"nilswitt.dev/tileserve-go/internal/tilearchive"
 )
 
-// fakeStore answers every deletion with err.
 type fakeStore struct{ err error }
 
 func (f fakeStore) DeleteMap(context.Context, uuid.UUID) error { return f.err }
 
 func (f fakeStore) DeleteMapVersion(context.Context, uuid.UUID, string) error { return f.err }
 
-// writeFile creates path, and its parent directories, with some content.
 func writeFile(t *testing.T, path string) {
 	t.Helper()
 
@@ -39,8 +37,6 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// seedVersions writes versions 1 and 2 of map id, each with a tile and an
-// archive.
 func seedVersions(t *testing.T, dataRoot string, id uuid.UUID) {
 	t.Helper()
 
@@ -50,8 +46,6 @@ func seedVersions(t *testing.T, dataRoot string, id uuid.UUID) {
 	}
 }
 
-// checkErr checks err, returned by fn, against the wanted outcome: matching
-// wantErr (if set) and ErrFilesLeft (if wantFilesErr), and nil otherwise.
 func checkErr(t *testing.T, fn string, err, wantErr error, wantFilesErr bool) {
 	t.Helper()
 

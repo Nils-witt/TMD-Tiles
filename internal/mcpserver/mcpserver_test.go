@@ -17,12 +17,10 @@ import (
 const (
 	testUser = "alice"
 
-	// Tool argument names shared by many test cases.
 	argMapID = "mapId"
 	argName  = "name"
 )
 
-// fullAccess grants every area and capability on every map.
 var fullAccess = store.MCPTokenGrants{
 	Maps:       store.MCPTokenAccess{Read: true, Write: true, Delete: true},
 	Layers:     store.MCPTokenAccess{Read: true, Write: true, Delete: true},
@@ -31,10 +29,8 @@ var fullAccess = store.MCPTokenGrants{
 	AllMaps:    true,
 }
 
-// echoHandler stands in for every REST handler: it reports the route it was
-// reached by, the request's escaped path and query, the {name} path value,
-// the authenticated user, and the body with its content type, so a test can
-// see exactly what a tool asked for and as whom.
+// echoHandler stands in for every REST handler, echoing what a tool asked for
+// and as whom.
 var echoHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	_, _ = fmt.Fprintf(w, "%s|%s|%s|%s|%s|%s|%s", r.Pattern, r.URL.EscapedPath(), r.URL.RawQuery, r.PathValue("name"),
@@ -75,9 +71,6 @@ func echoHandlers() Handlers {
 	}
 }
 
-// connect serves NewHandler(h) behind a stand-in for auth.MCPTokenMiddleware
-// that authenticates every request with an MCP token of testUser holding
-// grants, and returns a client session connected to it.
 func connect(t *testing.T, h Handlers, grants store.MCPTokenGrants) *mcp.ClientSession {
 	t.Helper()
 
@@ -86,8 +79,6 @@ func connect(t *testing.T, h Handlers, grants store.MCPTokenGrants) *mcp.ClientS
 	})
 }
 
-// connectAs serves NewHandler(h) with every request's context passed
-// through authenticate, and returns a client session connected to it.
 func connectAs(t *testing.T, h Handlers, authenticate func(context.Context) context.Context) *mcp.ClientSession {
 	t.Helper()
 
@@ -109,7 +100,6 @@ func connectAs(t *testing.T, h Handlers, authenticate func(context.Context) cont
 	return session
 }
 
-// resultText returns the text of a tool result's single text content.
 func resultText(t *testing.T, res *mcp.CallToolResult) string {
 	t.Helper()
 
@@ -125,8 +115,6 @@ func resultText(t *testing.T, res *mcp.CallToolResult) string {
 	return text.Text
 }
 
-// callTool calls tool with args on session, failing the test on a protocol
-// error (as opposed to an error result).
 func callTool(t *testing.T, session *mcp.ClientSession, tool string, args map[string]any) *mcp.CallToolResult {
 	t.Helper()
 

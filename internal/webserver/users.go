@@ -25,7 +25,6 @@ type userRequest struct {
 	IsAdmin             bool   `json:"isAdmin"`
 }
 
-// permissions extracts the global Permissions fields carried by a userRequest.
 func (req userRequest) permissions() store.Permissions {
 	return store.Permissions{
 		CanCreate:           req.CanCreate,
@@ -39,9 +38,6 @@ func (req userRequest) permissions() store.Permissions {
 	}
 }
 
-// userFilterFromQuery builds a store.UserFilter from r's query parameters,
-// writing a 400 response and returning ok=false if any of the boolean
-// params is malformed.
 func userFilterFromQuery(w http.ResponseWriter, r *http.Request) (filter store.UserFilter, ok bool) {
 	isAdmin, ok := httputil.QueryBoolParam(w, r, "isAdmin")
 	if !ok {
@@ -96,10 +92,8 @@ func userFilterFromQuery(w http.ResponseWriter, r *http.Request) (filter store.U
 	}, true
 }
 
-// UsersListHandler serves GET /users: lists all users. Open to any
-// authenticated user (e.g. so a map owner can pick a username to grant a
-// per-map permission to, or to transfer ownership to — see
-// MapPermissionSetHandler and MapOwnerSetHandler).
+// UsersListHandler serves GET /users to any authenticated user, so map owners
+// can pick whom to grant or transfer to.
 func UsersListHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		filter, ok := userFilterFromQuery(w, r)
@@ -117,7 +111,7 @@ func UsersListHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// UserCreateHandler serves POST /users (admin-only): creates a new user.
+// UserCreateHandler serves POST /users (admin-only).
 func UserCreateHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req userRequest
@@ -142,8 +136,7 @@ func UserCreateHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// UserUpdateHandler serves PUT /users/{username} (admin-only): updates the
-// user's permissions (and password, if given).
+// UserUpdateHandler serves PUT /users/{username} (admin-only).
 func UserUpdateHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		username := r.PathValue("username")
@@ -165,8 +158,8 @@ func UserUpdateHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// UserDeleteHandler serves DELETE /users/{username} (admin-only): removes
-// the user (an admin may not delete their own account).
+// UserDeleteHandler serves DELETE /users/{username} (admin-only). Admins can't
+// delete themselves.
 func UserDeleteHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		username := r.PathValue("username")

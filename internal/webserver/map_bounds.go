@@ -13,11 +13,8 @@ import (
 	"nilswitt.dev/tileserve-go/internal/tilearchive"
 )
 
-// tileBounds is the response body of the bounds route: a version's stored
-// store.MapVersionBounds plus its center. CenterLng/CenterLat and MinZoom are
-// meant to be used directly as a map preview's initial view: MinZoom is
-// guaranteed to be a zoom level that actually has tiles, unlike an arbitrary
-// computed zoom that might fall between levels.
+// tileBounds' center and MinZoom make a map preview's initial view: MinZoom is
+// a level that actually has tiles.
 type tileBounds struct {
 	MinZoom   int     `json:"minZoom"`
 	MaxZoom   int     `json:"maxZoom"`
@@ -42,9 +39,7 @@ func newTileBounds(b store.MapVersionBounds) tileBounds {
 	}
 }
 
-// MapVersionBoundsHandler serves GET /maps/{id}/version/{version}/bounds:
-// the tile extent of a map version, gated the same way as archive/geo-objects
-// (getViewableMap).
+// MapVersionBoundsHandler serves GET /maps/{id}/version/{version}/bounds.
 func MapVersionBoundsHandler(st *store.Store, dataRoot string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -81,11 +76,9 @@ func MapVersionBoundsHandler(st *store.Store, dataRoot string) http.HandlerFunc 
 	}
 }
 
-// EnsureMapVersionBounds returns the stored bounds of a map version. For a
-// version recorded before bounds were stored, it computes them from the
-// version's tiles on disk and stores the result, so each version's disk
-// scan happens at most once. It returns store.ErrMapVersionNotFound for an
-// unknown version and tilearchive.ErrNoTiles if the version has no tiles.
+// EnsureMapVersionBounds computes and stores missing bounds from disk, so each
+// version is scanned at most once. It returns store.ErrMapVersionNotFound or
+// tilearchive.ErrNoTiles.
 func EnsureMapVersionBounds(ctx context.Context, st *store.Store, dataRoot string, id uuid.UUID, version string) (*store.MapVersionBounds, error) {
 	bounds, err := st.GetMapVersionBounds(ctx, id, version)
 	if err != nil || bounds != nil {
@@ -107,13 +100,9 @@ func EnsureMapVersionBounds(ctx context.Context, st *store.Store, dataRoot strin
 	return computed, nil
 }
 
-// BackfillMapVersionBounds computes and stores the bounds of every map
-// version that doesn't have them yet, i.e. versions recorded before bounds
-// were stored. It's meant to run once in the background at startup, so
-// version listings carry bounds without waiting for each version's bounds
-// route to be hit. Versions without tiles on disk are skipped (and retried
-// on the next startup); any other per-version failure is logged and skipped
-// so one bad version doesn't block the rest.
+// BackfillMapVersionBounds computes missing bounds once in the background at
+// startup. Versions without tiles are retried next startup, and other failures
+// are logged so one version doesn't block the rest.
 func BackfillMapVersionBounds(ctx context.Context, st *store.Store, dataRoot string) error {
 	refs, err := st.ListMapVersionsWithoutBounds(ctx)
 	if err != nil {

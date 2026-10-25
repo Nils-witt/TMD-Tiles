@@ -11,11 +11,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// currentVersion is the version segment the REST API resolves to a map's
-// current version, used when a tool's version argument is left out.
 const currentVersion = "current"
 
-// Path segments of the per-map and per-version sub-resources.
 const (
 	segAliases         = "aliases"
 	segColor           = "color"
@@ -24,22 +21,16 @@ const (
 	segGeoObjectGroups = "geo-object-groups"
 )
 
-// Content types of request bodies.
 const (
 	contentTypeJSON    = "application/json"
 	contentTypeGeoJSON = "application/geo+json"
 )
 
-// Annotations of the three kinds of tools. None reaches beyond this server,
-// so all are closed-world.
+// No tool reaches beyond this server, so all are closed-world.
 var (
-	// readOnly tools have no side effects, which lets clients run them
-	// without asking the user for confirmation.
-	readOnly = &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(false)}
-	// additive tools create something new on every call.
-	additive = &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)}
-	// destructive tools replace or delete what is there; repeating a call
-	// changes nothing more.
+	// Clients may run readOnly tools without asking the user for confirmation.
+	readOnly    = &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(false)}
+	additive    = &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)}
 	destructive = &mcp.ToolAnnotations{DestructiveHint: new(true), IdempotentHint: true, OpenWorldHint: new(false)}
 )
 
@@ -94,7 +85,6 @@ type updateMapArgs struct {
 	AnonymousAllowed bool   `json:"anonymousAllowed" jsonschema:"whether the map's tiles can be fetched without signing in"`
 }
 
-// mapBody is the body of POST /maps and PUT /maps/{id}.
 type mapBody struct {
 	Name             string `json:"name"`
 	Description      string `json:"description"`
@@ -191,8 +181,6 @@ type updateGeoObjectArgs struct {
 	Groups       []string `json:"groups"            jsonschema:"names of existing geo object groups (see list_geo_object_groups) the object belongs to, or empty"`
 }
 
-// geoObjectBody is the body of POST .../geo-objects and PUT
-// .../geo-objects/{objectId}.
 type geoObjectBody struct {
 	Name         string   `json:"name"`
 	ExternalID   string   `json:"externalId"`
@@ -206,8 +194,8 @@ type geoObjectBody struct {
 	Groups       []string `json:"groups"`
 }
 
-// Tool names, as agents call them. They are part of the MCP contract, so the
-// tests refer to the same constants rather than repeating the strings.
+// Tool names are part of the MCP contract, so the tests use these constants
+// rather than repeating the strings.
 const (
 	toolListMaps            = "list_maps"
 	toolCreateMap           = "create_map"
@@ -244,9 +232,6 @@ const (
 	toolDeleteGeoObjectGroup   = "delete_geo_object_group"
 )
 
-// addTools registers every tool on server. Each one only checks the calling
-// token's grants and maps its arguments to a REST request (see
-// addAPITool); the REST handler does the rest.
 func addTools(server *mcp.Server, api *apiClient) {
 	addMapTools(server, api)
 	addMapVersionTools(server, api)
@@ -257,7 +242,6 @@ func addTools(server *mcp.Server, api *apiClient) {
 	addGeoObjectGroupTools(server, api)
 }
 
-// addMapTools registers the tools about maps themselves.
 func addMapTools(server *mcp.Server, api *apiClient) {
 	addAPITool(server, api, &mcp.Tool{
 		Name:        toolListMaps,
@@ -347,7 +331,6 @@ func addMapTools(server *mcp.Server, api *apiClient) {
 	})
 }
 
-// addMapVersionTools registers the tools about a map's uploaded versions.
 func addMapVersionTools(server *mcp.Server, api *apiClient) {
 	addAPITool(server, api, &mcp.Tool{
 		Name:        toolListMapVersions,
@@ -375,7 +358,6 @@ func addMapVersionTools(server *mcp.Server, api *apiClient) {
 	})
 }
 
-// addMapAliasTools registers the tools about a map's version aliases.
 func addMapAliasTools(server *mcp.Server, api *apiClient) {
 	addAPITool(server, api, &mcp.Tool{
 		Name:        toolListMapAliases,
@@ -412,7 +394,6 @@ func addMapAliasTools(server *mcp.Server, api *apiClient) {
 	})
 }
 
-// addLayerTools registers the tools about a map version's GeoJSON layers.
 func addLayerTools(server *mcp.Server, api *apiClient) {
 	addAPITool(server, api, &mcp.Tool{
 		Name:        toolListLayers,
@@ -460,7 +441,6 @@ func addLayerTools(server *mcp.Server, api *apiClient) {
 	})
 }
 
-// addGeoObjectTools registers the tools about a map version's geo objects.
 func addGeoObjectTools(server *mcp.Server, api *apiClient) {
 	addAPITool(server, api, &mcp.Tool{
 		Name:        toolListGeoObjects,
@@ -529,9 +509,7 @@ func addGeoObjectTools(server *mcp.Server, api *apiClient) {
 	})
 }
 
-// addGeoObjectGroupTools registers the tools about the named groups a map
-// version's geo objects can belong to. They count as part of the geo
-// objects area.
+// Geo object groups count as part of the geo objects area.
 func addGeoObjectGroupTools(server *mcp.Server, api *apiClient) {
 	addAPITool(server, api, &mcp.Tool{
 		Name:        toolListGeoObjectGroups,
@@ -570,10 +548,8 @@ func addGeoObjectGroupTools(server *mcp.Server, api *apiClient) {
 	})
 }
 
-// addAPITool registers tool on server. A call first checks that the calling
-// MCP token holds every grant in needs, then serves the REST request route
-// builds from its arguments. A missing grant or an error from route (such
-// as an empty id) becomes an error result the agent can act on.
+// addAPITool turns a missing grant or an error from route into an error result
+// the agent can act on.
 func addAPITool[In any](server *mcp.Server, api *apiClient, tool *mcp.Tool, needs []requirement, route func(In) (apiRequest, error)) {
 	mcp.AddTool(server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 		if err := checkGrants(ctx, needs); err != nil {
@@ -591,8 +567,6 @@ func addAPITool[In any](server *mcp.Server, api *apiClient, tool *mcp.Tool, need
 	})
 }
 
-// request returns a bodiless request for method at the path made of
-// segments (see apiPath).
 func request(method string, segments ...string) (apiRequest, error) {
 	path, err := apiPath(segments...)
 	if err != nil {
@@ -602,8 +576,6 @@ func request(method string, segments ...string) (apiRequest, error) {
 	return apiRequest{method: method, path: path}, nil
 }
 
-// queryRequest returns a GET request with query at the path made of
-// segments.
 func queryRequest(query url.Values, segments ...string) (apiRequest, error) {
 	req, err := request(http.MethodGet, segments...)
 	req.query = query
@@ -611,8 +583,6 @@ func queryRequest(query url.Values, segments ...string) (apiRequest, error) {
 	return req, err
 }
 
-// jsonRequest returns a request for method at the path made of segments,
-// with body encoded as JSON.
 func jsonRequest(method string, body any, segments ...string) (apiRequest, error) {
 	req, err := request(method, segments...)
 	if err != nil {
@@ -629,26 +599,21 @@ func jsonRequest(method string, body any, segments ...string) (apiRequest, error
 	return req, nil
 }
 
-// colorRequest returns the PUT .../{resource}/{name}/color request that sets
-// (or, with no color, removes) the color of a layer or geo object group.
+// colorRequest removes the color when in has none.
 func colorRequest(in colorArgs, resource string) (apiRequest, error) {
 	return jsonRequest(http.MethodPut, struct {
 		Color *string `json:"color"`
 	}{in.Color}, versionSegments(in.MapID, in.Version, resource, in.Name, segColor)...)
 }
 
-// mapSegments returns the path segments of mapID's sub-resource rest.
 func mapSegments(mapID string, rest ...string) []string {
 	return append([]string{"maps", mapID}, rest...)
 }
 
-// versionSegments returns the path segments of the sub-resource rest of
-// mapID's version, which defaults to the current one.
 func versionSegments(mapID, version string, rest ...string) []string {
 	return append([]string{"maps", mapID, "version", versionOrCurrent(version)}, rest...)
 }
 
-// versionOrCurrent defaults an omitted version argument to the current one.
 func versionOrCurrent(v string) string {
 	if v == "" {
 		return currentVersion
@@ -657,9 +622,7 @@ func versionOrCurrent(v string) string {
 	return v
 }
 
-// geoObjectQuery maps list_geo_objects' filters to the query parameters of
-// GET /maps/{id}/version/{version}/geo-objects. The handler itself checks
-// that the bounding box is given whole or not at all.
+// The handler checks that the bounding box is given whole or not at all.
 func geoObjectQuery(in listGeoObjectsArgs) url.Values {
 	q := url.Values{}
 	setString(q, "name", in.Name)

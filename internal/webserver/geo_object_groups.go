@@ -12,21 +12,15 @@ import (
 	"nilswitt.dev/tileserve-go/internal/store"
 )
 
-// maxGeoObjectGroupColorBodySize caps the body of a group color change.
 const maxGeoObjectGroupColorBodySize = 1 << 10 // 1 KiB
 
-// geoObjectGroupPath is the map, version and group name a geo object group
-// request addresses.
 type geoObjectGroupPath struct {
 	mapID   uuid.UUID
 	version string
 	name    string
 }
 
-// resolveGeoObjectGroupPath parses the {id}, {version} and {name} path
-// values of a geo object group request, writing the error response and
-// returning ok=false if any of them is invalid. It does not check any
-// permission.
+// resolveGeoObjectGroupPath checks no permission.
 func resolveGeoObjectGroupPath(w http.ResponseWriter, r *http.Request, st *store.Store) (p geoObjectGroupPath, ok bool) {
 	mapID, ok := httputil.PathUUID(w, r, "id", "map id")
 	if !ok {
@@ -47,13 +41,9 @@ func resolveGeoObjectGroupPath(w http.ResponseWriter, r *http.Request, st *store
 	return geoObjectGroupPath{mapID: mapID, version: version, name: name}, true
 }
 
-// requireGeoObjectGroupWrite checks that the acting user may create or
-// rewrite geo object groups of the addressed map — the acting user's
-// can_edit_geo_objects permission (global or per-map), the same one that
-// gates the geo objects the groups organize, separate from the map's own
-// can_edit — and that the map isn't mirrored from a sync remote, whose
-// groups the next sync would overwrite. It writes the error response and
-// returns ok=false otherwise.
+// requireGeoObjectGroupWrite requires can_edit_geo_objects, like the geo
+// objects the groups organize, and a map that isn't synced, since the next sync
+// would overwrite its groups.
 func requireGeoObjectGroupWrite(w http.ResponseWriter, r *http.Request, st *store.Store) (p geoObjectGroupPath, ok bool) {
 	mapID, ok := httputil.PathUUID(w, r, "id", "map id")
 	if !ok {
@@ -72,8 +62,7 @@ func requireGeoObjectGroupWrite(w http.ResponseWriter, r *http.Request, st *stor
 }
 
 // GeoObjectGroupsListHandler serves GET
-// /maps/{id}/version/{version}/geo-object-groups: lists the geo object
-// groups of a map version (requires view access to the map).
+// /maps/{id}/version/{version}/geo-object-groups.
 //
 //nolint:dupl // structurally the same as resolveLayerPath/requireLayerWrite/MapLayersListHandler; each per-version sub-resource follows this same idiom, and a shared generic helper isn't worth the indirection here
 func GeoObjectGroupsListHandler(st *store.Store) http.HandlerFunc {
@@ -103,13 +92,9 @@ func GeoObjectGroupsListHandler(st *store.Store) http.HandlerFunc {
 }
 
 // GeoObjectGroupPutHandler serves PUT
-// /maps/{id}/version/{version}/geo-object-groups/{name}: creates the group,
-// or updates its color if it already exists. There is no rename — a group's
-// name is its identity, same as a layer's (see store.ValidGeoObjectGroupName).
-// The optional "color" query parameter ("#rrggbb") sets the group's color;
-// without it an existing group keeps its color and a new one has none.
-// Requires can_edit_geo_objects (global or per-map); groups of a map
-// mirrored from a sync remote are refused with 409.
+// /maps/{id}/version/{version}/geo-object-groups/{name}, creating the group or
+// setting its color from the optional "color" query parameter. Groups have no
+// rename: the name is their identity.
 func GeoObjectGroupPutHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := requireGeoObjectGroupWrite(w, r, st)
@@ -142,11 +127,8 @@ func GeoObjectGroupPutHandler(st *store.Store) http.HandlerFunc {
 }
 
 // GeoObjectGroupColorPutHandler serves PUT
-// /maps/{id}/version/{version}/geo-object-groups/{name}/color: sets the
-// color an existing group is drawn in. The request body is
-// {"color": "#rrggbb"}, or {"color": null} to remove it. Counts as an update
-// of the group, so a sync notices it. Same permission rule, and the same 409
-// for synced maps, as GeoObjectGroupPutHandler.
+// /maps/{id}/version/{version}/geo-object-groups/{name}/color with {"color":
+// "#rrggbb"} or {"color": null}.
 //
 //nolint:dupl // structurally the same as MapLayerColorPutHandler; each per-version sub-resource's color endpoint follows this same idiom, and a shared generic helper isn't worth the indirection here
 func GeoObjectGroupColorPutHandler(st *store.Store) http.HandlerFunc {
@@ -173,21 +155,14 @@ func GeoObjectGroupColorPutHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// readGeoObjectGroupColorBody reads the body of a group color change: the
-// color to store, or nil to remove it. It writes the error response (400
-// for a body without "color" or with something that isn't a "#rrggbb"
-// color) and returns ok=false otherwise.
 func readGeoObjectGroupColorBody(w http.ResponseWriter, r *http.Request) (color *string, ok bool) {
 	return readColorBody(w, r, maxGeoObjectGroupColorBodySize, store.NormalizeGeoObjectGroupColor)
 }
 
 // GeoObjectGroupDeleteHandler serves DELETE
-// /maps/{id}/version/{version}/geo-object-groups/{name}: deletes the group.
-// Its geo objects are not deleted, only ungrouped. Requires
-// can_delete_geo_objects (global or per-map) rather than
-// can_edit_geo_objects, matching GeoObjectDeleteHandler's own split between
-// editing and deleting; groups of a map mirrored from a sync remote are
-// refused with 409.
+// /maps/{id}/version/{version}/geo-object-groups/{name}, ungrouping its geo
+// objects. Like geo objects, it requires can_delete_geo_objects rather than
+// can_edit_geo_objects.
 func GeoObjectGroupDeleteHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		mapID, ok := httputil.PathUUID(w, r, "id", "map id")

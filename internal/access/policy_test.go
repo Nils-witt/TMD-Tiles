@@ -14,7 +14,6 @@ import (
 	"nilswitt.dev/tileserve-go/internal/store"
 )
 
-// The cast every test below runs against.
 const (
 	userAdmin   = "admin"       // global is_admin
 	userEditor  = "editor"      // global can_edit
@@ -28,7 +27,6 @@ const (
 	userGhost   = "ghost"       // doesn't exist, so its permission lookup fails
 )
 
-// Names of the cases that recur across the tables below.
 const (
 	caseUnknownUser = "unknown user fails"
 	caseLookupFails = "lookup fails"
@@ -44,8 +42,6 @@ var (
 	errDown = errors.New("database down")
 )
 
-// policy returns a Policy over the cast, or over a store failing every
-// lookup if failing is set.
 func policy(failing bool) access.Policy {
 	if failing {
 		return access.New(&accesstest.Store{Err: errDown})
@@ -100,7 +96,6 @@ func withToken(username string, grants store.MCPTokenGrants) access.Principal {
 	return access.Principal{Username: username, MCPToken: &store.ResolvedMCPToken{ID: uuid.New(), Username: username, Grants: grants}}
 }
 
-// check compares a (allowed, err) answer with the expected one.
 func check(t *testing.T, got bool, err error, want, wantErr bool) {
 	t.Helper()
 

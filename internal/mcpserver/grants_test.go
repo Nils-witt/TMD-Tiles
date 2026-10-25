@@ -7,15 +7,14 @@ import (
 	"nilswitt.dev/tileserve-go/internal/store"
 )
 
-// Grants as the store hands them out (see store.MCPTokenAccess): write and
-// delete come with read.
+// As the store hands grants out (see store.MCPTokenAccess), write and delete
+// come with read.
 var (
 	readOnlyAccess = store.MCPTokenAccess{Read: true}
 	writeAccess    = store.MCPTokenAccess{Read: true, Write: true}
 	deleteAccess   = store.MCPTokenAccess{Read: true, Delete: true}
 )
 
-// fullAccessWithout returns fullAccess changed by revoke.
 func fullAccessWithout(revoke func(*store.MCPTokenGrants)) store.MCPTokenGrants {
 	g := fullAccess
 	revoke(&g)
@@ -38,11 +37,8 @@ func TestToolGrants(t *testing.T) {
 	noCreate := func(g *store.MCPTokenGrants) { g.CreateMaps = false }
 
 	tests := []struct {
-		tool string
-		// enough is the least a token needs for the call.
-		enough store.MCPTokenGrants
-		// revoke takes the needed grant away from a full-access token,
-		// leaving the error to name missing.
+		tool    string
+		enough  store.MCPTokenGrants
 		revoke  func(*store.MCPTokenGrants)
 		missing requirement
 	}{

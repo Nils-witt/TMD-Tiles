@@ -7,9 +7,7 @@ import (
 	"nilswitt.dev/tileserve-go/internal/auth/oidc"
 )
 
-// ApplicationOIDCConfig is tileserve-go's own configuration for an optional
-// OpenID Connect login, translated into oidc.NewAuthenticator's arguments by
-// NewOIDCAuthenticator.
+// ApplicationOIDCConfig configures the optional OpenID Connect login.
 type ApplicationOIDCConfig struct {
 	IssuerURL    string
 	ClientID     string

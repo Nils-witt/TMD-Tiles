@@ -23,11 +23,8 @@ type mapCopyRequest struct {
 	Name string `json:"name"`
 }
 
-// copyVersionFiles copies the extracted tiles and the pre-built archive of
-// each of versions from srcID's directory to dstID's, which it creates. A
-// version without a directory (nothing was ever extracted for it) is skipped, matching how
-// the row alone is enough for the rest of the server to list it. The copied
-// archives get perms.
+// copyVersionFiles skips a version without a directory, whose row alone is
+// enough to list it.
 func copyVersionFiles(ctx context.Context, dataRoot string, perms tilearchive.ArchivePerms, srcID, dstID uuid.UUID, versions []string) error {
 	if err := os.MkdirAll(tilearchive.MapDir(dataRoot, dstID), 0o750); err != nil {
 		return fmt.Errorf("create map directory: %w", err)
@@ -48,8 +45,8 @@ func copyVersionFiles(ctx context.Context, dataRoot string, perms tilearchive.Ar
 			return fmt.Errorf("copy version %s: %w", v, err)
 		}
 
-		// A version stored before archives existed has none until the
-		// startup backfill builds it; the copy then gets one the same way.
+		// A version without an archive gets one from the startup backfill, the
+		// copy too.
 		err := tilearchive.CopyArchive(tilearchive.MapVersionArchivePath(dataRoot, srcID, v), tilearchive.MapVersionArchivePath(dataRoot, dstID, v), perms.File)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("copy version %s archive: %w", v, err)
@@ -59,7 +56,6 @@ func copyVersionFiles(ctx context.Context, dataRoot string, perms tilearchive.Ar
 	return nil
 }
 
-// mapCopyPlan is what MapCopyHandler has decided to copy.
 type mapCopyPlan struct {
 	name        string
 	actor       string
@@ -67,9 +63,8 @@ type mapCopyPlan struct {
 	permissions bool
 }
 
-// planMapCopy reads the request's optional body and decides what of src the
-// acting user gets in their copy (see MapCopyHandler). It writes the error
-// response and returns ok=false if the request can't go ahead.
+// planMapCopy reads the optional body and decides what of src the acting user's
+// copy gets.
 func planMapCopy(w http.ResponseWriter, r *http.Request, st *store.Store, src store.MapRecord) (plan mapCopyPlan, ok bool) {
 	var req mapCopyRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
@@ -89,8 +84,8 @@ func planMapCopy(w http.ResponseWriter, r *http.Request, st *store.Store, src st
 		return mapCopyPlan{}, false
 	}
 
-	// Whoever may administer the original may list its grants, so they may
-	// carry them over too.
+	// Whoever may administer the original may list its grants, so may carry
+	// them over.
 	permissions, err := access.New(st).CanAdminMap(r.Context(), access.PrincipalFromContext(r.Context()), src.UUID)
 	if err != nil {
 		http.Error(w, "failed to check permissions", http.StatusInternalServerError)
@@ -105,18 +100,13 @@ func planMapCopy(w http.ResponseWriter, r *http.Request, st *store.Store, src st
 	return mapCopyPlan{name: req.Name, actor: actor, versions: names, permissions: permissions}, true
 }
 
-// MapCopyHandler serves POST /maps/{id}/copy: creates a copy of the map,
-// owned by the acting user, and returns it (201). The optional JSON body's
-// "name" names the copy; it defaults to the original's name plus " (copy)".
-// It needs the global can_create permission, like creating a map, and view
-// access to the original. The copy holds the original's visibility flags and
-// every version the acting user may see (see viewableMapVersions) — their
-// tiles, geo objects, layers and aliases. The original's per-user and
-// per-group grants come along only if the acting user could list them (an
-// admin or the original's owner, see access.Policy.CanAdminMap); for anyone else they are
-// left out rather than revealed. A synced map can be copied: the copy is a
-// plain local map that can be edited. A copy made through an MCP token is
-// added to the token's map list (see addCreatedMapToMCPToken).
+// MapCopyHandler serves POST /maps/{id}/copy, creating a copy owned by the
+// acting user. It needs can_create and view access to the original. The copy
+// gets the original's visibility flags and every version the user may see, with
+// tiles, geo objects, layers and aliases. Grants come along only if the user
+// may administer the original, rather than being revealed. A synced map's copy
+// is a local, editable map. A copy made through an MCP token joins the token's
+// map list.
 func MapCopyHandler(st *store.Store, dataRoot string, perms tilearchive.ArchivePerms) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -138,7 +128,7 @@ func MapCopyHandler(st *store.Store, dataRoot string, perms tilearchive.ArchiveP
 			return
 		}
 
-		// Files first, then rows: a map row never points at missing tiles. A
+		// Files first, then rows, so a map row never points at missing tiles. A
 		// failure of either step removes what the other put in place.
 		newID := uuid.Must(uuid.NewV7())
 
@@ -181,7 +171,6 @@ func MapCopyHandler(st *store.Store, dataRoot string, perms tilearchive.ArchiveP
 	}
 }
 
-// removeCopyDir removes a half-made copy's directory and archives.
 func removeCopyDir(dataRoot string, id uuid.UUID) {
 	if err := tilearchive.RemoveMapFiles(dataRoot, id); err != nil {
 		slog.Error("failed to remove map copy directory", "map_id", id, "error", err)

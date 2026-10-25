@@ -7,25 +7,17 @@ import (
 	"gorm.io/gorm"
 )
 
-// mergeDuplicateOIDCSubjects folds every set of accounts linked to the same
-// OIDC subject into the oldest one of the set, so the unique index on
-// users.oidc_subject (see secondaryIndexes) can be built. Such duplicates
-// date from before accounts were keyed by subject alone, when the same
-// subject arriving via two issuers got two accounts. Everything
-// referencing a duplicate is moved to the surviving account, which ends up
-// with the union of both accounts' permissions:
+// mergeDuplicateOIDCSubjects folds accounts sharing an OIDC subject into the
+// oldest, so oidcSubjectIndex can be built. Such duplicates date from when the
+// same subject via two issuers got two accounts. The survivor gets everything
+// of the duplicates:
 //
-//   - owned maps (maps.owner_id) and API keys are reassigned;
-//   - refresh tokens are reassigned, so existing sessions keep working;
-//   - per-map grants are merged, OR-ing each permission flag where both
-//     accounts had a grant on the same map;
-//   - group memberships are merged (the next login's group sync then
-//     settles them against the provider's groups claim);
-//   - global permission flags (including is_admin) are OR-ed.
+//   - owned maps, API keys and refresh tokens are reassigned;
+//   - per-map grants and group memberships are merged, OR-ing flags;
+//   - global permission flags are OR-ed.
 //
-// Free-text attribution columns (created_by, updated_by, granted_by, audit
-// log actors) are history and are left as they were. It all runs in one
-// transaction, and is a no-op when there are no duplicates.
+// Attribution columns (created_by, audit log actors, ...) are history and stay.
+// It runs in one transaction and is a no-op without duplicates.
 func mergeDuplicateOIDCSubjects(db *gorm.DB) error {
 	var users []UserRecord
 
@@ -60,8 +52,6 @@ func mergeDuplicateOIDCSubjects(db *gorm.DB) error {
 	})
 }
 
-// mergeUserInto moves everything referencing dup over to keep, then deletes
-// dup. See mergeDuplicateOIDCSubjects for exactly what is merged and how.
 func mergeUserInto(tx *gorm.DB, dup, keep UserRecord) error {
 	stmts := []struct {
 		sql  string
@@ -90,8 +80,7 @@ func mergeUserInto(tx *gorm.DB, dup, keep UserRecord) error {
 			ON CONFLICT (group_id, username) DO NOTHING`,
 			[]any{keep.Username, dup.Username},
 		},
-		// Deleting dup cascades away its now-copied map_permissions and
-		// group_members rows.
+		// Cascades away dup's already copied map_permissions and group_members.
 		{`DELETE FROM users WHERE id = ?`, []any{dup.ID}},
 		{
 			`UPDATE users SET

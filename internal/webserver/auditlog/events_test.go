@@ -22,8 +22,6 @@ const (
 	testObjID   = "33333333-3333-3333-3333-333333333333"
 )
 
-// changeCase is one constructor call and the audit log entry and event it
-// must produce.
 type changeCase struct {
 	name     string
 	change   Change
@@ -32,8 +30,6 @@ type changeCase struct {
 	event    events.Event // Type is filled in by the tests
 }
 
-// changeCases covers every constructor, and every way the handlers call
-// them.
 func changeCases() []changeCase {
 	mapID, groupID, objID := uuid.MustParse(testMapID), uuid.MustParse(testGroupID), uuid.MustParse(testObjID)
 

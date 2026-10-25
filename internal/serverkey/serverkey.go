@@ -1,5 +1,5 @@
-// Package serverkey ensures this tileserve-go instance has a persistent RSA
-// key pair of its own, stored under the configured keys directory.
+// Package serverkey gives this instance a persistent RSA key pair, stored in
+// the keys directory.
 package serverkey
 
 import (
@@ -13,21 +13,18 @@ import (
 	"path/filepath"
 )
 
-// keyBits is the RSA modulus size generated for this server's own key pair.
-// Larger than generatedKeyBits in internal/webserver/keypair.go (which
-// generates keys on an admin's behalf for short-lived API key registration)
-// since this key pair is meant to persist for the server's lifetime.
+// keyBits is larger than webserver's generatedKeyBits since this key pair
+// persists for the server's lifetime.
 const keyBits = 4096
 
-// PrivateKeyFileName and PublicKeyFileName are the file names EnsureKeyPair
-// reads and writes within the keys directory.
+// The key pair's file names within the keys directory.
 const (
 	PrivateKeyFileName = "server.key"
 	PublicKeyFileName  = "server.pub"
 )
 
-// EnsureLoadPrivateKey ensures a server key pair exists in keysDir, creating
-// one if needed, and returns the loaded private key.
+// EnsureLoadPrivateKey creates the key pair in keysDir if needed and returns
+// its private key.
 func EnsureLoadPrivateKey(keysDir string) (*rsa.PrivateKey, error) {
 	if err := EnsureKeyPair(keysDir); err != nil {
 		return nil, fmt.Errorf("ensure server key pair: %w", err)
@@ -41,11 +38,8 @@ func EnsureLoadPrivateKey(keysDir string) (*rsa.PrivateKey, error) {
 	return serverPrivateKey, nil
 }
 
-// EnsureKeyPair makes sure dir contains a server.key/server.pub RSA key
-// pair, creating dir and generating a fresh 4096-bit pair (PKCS8 private
-// key, PKIX public key, both PEM-encoded) if server.key doesn't already
-// exist. An existing server.key is left untouched, so this is safe to call
-// on every startup.
+// EnsureKeyPair generates a 4096-bit server.key/server.pub pair (PEM, PKCS8 and
+// PKIX) in dir unless server.key exists.
 func EnsureKeyPair(dir string) error {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return fmt.Errorf("create keys dir: %w", err)
@@ -89,13 +83,9 @@ func EnsureKeyPair(dir string) error {
 	return nil
 }
 
-// LoadPrivateKey reads and parses the server.key file EnsureKeyPair creates
-// in dir, returning this server's own persistent RSA private key. Callers
-// (see internal/sync) use it to sign every outbound sync request, rather
-// than a key pair generated per remote — one identity, shared by every
-// remote this server pulls from, matching the public half served by
-// ServerPublicKeyHandler. EnsureKeyPair must have been called successfully
-// against dir first.
+// LoadPrivateKey returns the key that signs every outbound sync request: one
+// identity for all remotes, matching the public half ServerPublicKeyHandler
+// serves. EnsureKeyPair must have run first.
 func LoadPrivateKey(dir string) (*rsa.PrivateKey, error) {
 	privatePath := filepath.Join(dir, PrivateKeyFileName)
 

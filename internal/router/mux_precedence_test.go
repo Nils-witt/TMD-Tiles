@@ -6,18 +6,10 @@ import (
 	"testing"
 )
 
-// TestMuxPrecedence locks in the one part of the direct-mux-registration
-// refactor whose correctness depends on Go's stdlib http.ServeMux
-// precedence rules rather than anything this codebase controls directly:
-// that a literal sub-resource pattern (bounds/archive/download/geo-objects)
-// always wins over the wildcard tile-file pattern for the four reserved
-// path segments, and that both the exact and wildcard tile-file
-// registrations are needed to preserve a plain 404 (rather than a
-// redirect) for a bare "/maps/{id}/version/{version}" request with no
-// trailing file. It builds a minimal mux with the exact same route
-// patterns registered in New, wired to dummy handlers that just report
-// which one matched, and doesn't require a database or any other
-// dependency the real New needs.
+// TestMuxPrecedence locks in the http.ServeMux precedence the route table
+// relies on: the literal sub-resource patterns win over the wildcard tile-file
+// pattern, and the exact plus wildcard tile-file registrations keep a bare
+// "/maps/{id}/version/{version}" a 404 rather than a redirect.
 func TestMuxPrecedence(t *testing.T) {
 	t.Parallel()
 
@@ -88,10 +80,9 @@ func TestMuxPrecedence(t *testing.T) {
 	}
 }
 
-// TestMuxPrecedenceVersionDelete locks in that the method-pinned
-// "DELETE /maps/{id}/version/{version}" route coexists with the unpinned
-// tile-file catch-all on the same path: DELETE reaches the delete handler,
-// while every other method still falls through to the tile-file handler.
+// TestMuxPrecedenceVersionDelete locks in that "DELETE
+// /maps/{id}/version/{version}" coexists with the unpinned tile-file catch-all
+// on the same path.
 func TestMuxPrecedenceVersionDelete(t *testing.T) {
 	t.Parallel()
 
@@ -142,20 +133,9 @@ func TestMuxPrecedenceVersionDelete(t *testing.T) {
 	}
 }
 
-// TestMuxPrecedenceSPACatchAll locks in the frontend-embedding refactor's
-// equivalent assumption: registering the SPA handler at the least-specific
-// possible pattern, bare "/" (no method), never shadows a more specific API
-// route registered anywhere else on the mux (registration order shouldn't
-// matter, but this registers "/" first specifically to prove that), and
-// still catches every path -- "/", "/login", "/ui", a deep "/ui/..." link,
-// and any other unmatched path -- that no more specific route claims. "/"
-// must stay unpinned rather than "GET /": pairing "GET /" against another
-// route that is itself registered without a method (like /healthz here, or
-// /refresh and the OIDC routes in the real mux) is an ambiguous conflict
-// ServeMux rejects at startup -- "GET /" is more specific on method (GET
-// only vs. every method) but less specific on path ("/" vs. "/healthz"),
-// and neither pattern dominates the other. Bare "/" avoids this because it
-// is the strict superset of every other pattern on both axes.
+// TestMuxPrecedenceSPACatchAll locks in that the unpinned "/" SPA pattern,
+// registered first here on purpose, never shadows a more specific route and
+// catches everything else. routes.go explains why it must not be "GET /".
 func TestMuxPrecedenceSPACatchAll(t *testing.T) {
 	t.Parallel()
 

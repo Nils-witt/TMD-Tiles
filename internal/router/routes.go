@@ -10,8 +10,6 @@ import (
 	"nilswitt.dev/tileserve-go/internal/webserver/auditlog"
 )
 
-// register wires up the full route table. See the mux.Handle calls below
-// for the route table itself.
 func (r *routes) register() {
 	mux, st := r.mux, r.Store
 
@@ -30,17 +28,10 @@ func (r *routes) register() {
 		mux.HandleFunc("/login/oidc/backchannel-logout", oidc.BackchannelLogoutHandler(r.OIDC, st))
 	}
 
-	// The SPA's own page (index.html, plus its JS/CSS asset chunks) is
-	// public — it must be reachable before a token exists. "/" (no method)
-	// is the least-specific pattern http.ServeMux can match on both path
-	// and method, so it catches "/", "/login", "/ui" and any "/ui/..."
-	// deep link without ever shadowing a more specific API route
-	// registered elsewhere, regardless of registration order. It must stay
-	// unpinned rather than "GET /": since some other routes here (e.g.
-	// /healthz, /refresh) are themselves registered without a method,
-	// pairing "GET /" against them is an ambiguous conflict ServeMux
-	// rejects at startup — more specific in method, less specific in path,
-	// and neither dominates the other.
+	// The unpinned "/" catches "/", "/login", "/ui" and deep links without
+	// shadowing any more specific route. It must not be "GET /": against routes
+	// registered without a method (e.g. /healthz), that is more specific in
+	// method but less in path, an ambiguity ServeMux rejects at startup.
 	mux.Handle("/", r.SPA)
 
 	r.registerServiceRoutes()
@@ -50,8 +41,6 @@ func (r *routes) register() {
 	r.registerAdminRoutes()
 }
 
-// registerMapRoutes wires up the routes for maps themselves and their
-// map-level sub-resources: permissions, aliases and owner.
 func (r *routes) registerMapRoutes() {
 	mux, st := r.mux, r.Store
 
@@ -83,10 +72,8 @@ func (r *routes) registerMapRoutes() {
 	mux.Handle("PUT /maps/{id}/owner", r.guardAuth(webserver.MapOwnerSetHandler(st)))
 }
 
-// registerVersionRoutes wires up the literal sub-resource routes under
-// /maps/{id}/version/{version}. mux_precedence_test.go locks in that these
-// win over the wildcard tile-file route (registerTileFileRoutes) on the same
-// path prefix; keep it in sync when adding one.
+// mux_precedence_test.go locks in that these win over the wildcard tile-file
+// route; keep it in sync when adding one.
 func (r *routes) registerVersionRoutes() {
 	mux, st := r.mux, r.Store
 
@@ -105,8 +92,6 @@ func (r *routes) registerVersionRoutes() {
 	r.registerGeoObjectGroupRoutes()
 }
 
-// registerLayerRoutes wires up the routes for the GeoJSON layers of a map
-// version.
 func (r *routes) registerLayerRoutes() {
 	mux, st := r.mux, r.Store
 
@@ -117,8 +102,6 @@ func (r *routes) registerLayerRoutes() {
 	mux.Handle("DELETE /maps/{id}/version/{version}/layers/{name}", r.guardAuth(webserver.MapLayerDeleteHandler(st)))
 }
 
-// registerGeoObjectGroupRoutes wires up the routes for the named groups geo
-// objects of a map version may belong to.
 func (r *routes) registerGeoObjectGroupRoutes() {
 	mux, st := r.mux, r.Store
 
@@ -128,22 +111,16 @@ func (r *routes) registerGeoObjectGroupRoutes() {
 	mux.Handle("DELETE /maps/{id}/version/{version}/geo-object-groups/{name}", r.guardAuth(webserver.GeoObjectGroupDeleteHandler(st)))
 }
 
-// registerTileFileRoutes wires up raw extracted tile file serving, the one
-// route reachable without a bearer token (map.AnonymousAllowed, unless
-// AnonymousTileAccess says otherwise), hence checkAuth not guardAuth. Method
-// intentionally unpinned, matching prior behavior (only http.FileServer
-// decides). Both patterns point at the same handler: the exact pattern
-// preserves a 404 for a no-trailing-slash/no-file request instead of
-// ServeMux's redirect-to-trailing-slash that a lone "..." wildcard
-// registration would otherwise trigger.
+// registerTileFileRoutes uses checkAuth, as tiles may be served anonymously.
+// The method is left to http.FileServer. The exact pattern keeps a request
+// without a file a 404 instead of the redirect a lone "..." wildcard would
+// trigger.
 func (r *routes) registerTileFileRoutes() {
 	serveTile := r.checkAuth(webserver.ServeMapVersionFileHandler(r.Store, r.DataRoot, r.AnonymousTileAccess))
 	r.mux.Handle("/maps/{id}/version/{version}", serveTile)
 	r.mux.Handle("/maps/{id}/version/{version}/{filepath...}", serveTile)
 }
 
-// registerAdminRoutes wires up user, group, API key and sync remote
-// management and the other server-wide administration routes.
 func (r *routes) registerAdminRoutes() {
 	mux, st := r.mux, r.Store
 
@@ -183,26 +160,16 @@ func (r *routes) registerAdminRoutes() {
 	mux.Handle("GET /permissions/me", r.guardAuth(webserver.CurrentPermissionsHandler(st)))
 }
 
-// registerServiceRoutes wires up the routes that aren't about a domain entity:
-// the API description, the WebSocket over which entity changes are pushed and
-// the MCP server.
 func (r *routes) registerServiceRoutes() {
 	r.mux.Handle("GET /openapi.yaml", webserver.OpenAPIHandler())
 	r.mux.Handle("GET /ws", r.guardAuth(webserver.WebSocketHandler(r.Store, r.Hub, r.CORSAllowedOrigins)))
 	r.registerMCPRoutes()
 }
 
-// registerMCPRoutes wires up the MCP server and the management of the MCP
-// tokens that authenticate on it. The MCP tools delegate to the REST
-// handlers (see mcpHandlers), unwrapped, since the /mcp request itself is
-// authenticated once, by an MCP token (auth.MCPTokenMiddleware); no other
-// kind of bearer token is accepted there. See mcpserver.NewHandler. The
-// /mcp method is left unpinned so that a GET (the optional SSE stream,
-// unsupported by this stateless server) gets the MCP handler's 405 rather
-// than the SPA.
-//
-// The token routes take only regular tokens (guardAuth/guardAdmin), so an
-// MCP token can't be used to mint or list more of them.
+// The /mcp request is authenticated once by an MCP token, so its REST handlers
+// run unwrapped (see mcpHandlers). Its method is unpinned so a GET gets the MCP
+// handler's 405 rather than the SPA. The token routes take only regular tokens,
+// so an MCP token can't mint more.
 func (r *routes) registerMCPRoutes() {
 	mux, st := r.mux, r.Store
 
@@ -215,9 +182,8 @@ func (r *routes) registerMCPRoutes() {
 	mux.Handle("DELETE /users/{username}/mcp-tokens/{id}", r.guardAdmin(webserver.UserMCPTokenDeleteHandler(st)))
 }
 
-// mcpHandlers are the REST handlers behind the MCP tools: the same ones
-// registered on the matching public routes, with the same admin-only gate
-// on deleting a version, but without the auth middleware.
+// mcpHandlers keeps the admin-only gate on deleting a version, which the REST
+// route applies at registration.
 func (r *routes) mcpHandlers() mcpserver.Handlers {
 	st, dataRoot := r.Store, r.DataRoot
 

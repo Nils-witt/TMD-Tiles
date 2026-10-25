@@ -22,11 +22,8 @@ import (
 	"nilswitt.dev/tileserve-go/internal/tilearchive"
 )
 
-// currentVersionKeyword, used in place of a literal version segment,
-// resolves to the map's MapRecord.CurrentVersion.
 const currentVersionKeyword = "current"
 
-// maxMapDescriptionLen caps a map description, in runes.
 const maxMapDescriptionLen = 4000
 
 type mapRequest struct {
@@ -37,15 +34,10 @@ type mapRequest struct {
 	AnonymousAllowed bool   `json:"anonymousAllowed"`
 }
 
-// validMapDescription reports whether description is within
-// maxMapDescriptionLen runes. An empty description is valid.
 func validMapDescription(description string) bool {
 	return utf8.RuneCountInString(description) <= maxMapDescriptionLen
 }
 
-// writeStoreError maps a Store error to an HTTP response: sentinel maps to
-// sentinelStatus with sentinelMsg (e.g. a not-found or validation error),
-// any other non-nil error maps to a 500 with failMsg.
 func writeStoreError(w http.ResponseWriter, err, sentinel error, sentinelStatus int, sentinelMsg, failMsg string) {
 	if errors.Is(err, sentinel) {
 		http.Error(w, sentinelMsg, sentinelStatus)
@@ -55,15 +47,9 @@ func writeStoreError(w http.ResponseWriter, err, sentinel error, sentinelStatus 
 	http.Error(w, failMsg, http.StatusInternalServerError)
 }
 
-// readColorBody reads the body of a "set the color" request — a JSON object
-// {"color": "#rrggbb" | null} — returning the color to store, or nil to
-// remove it. normalize (store.NormalizeLayerColor or
-// store.NormalizeGeoObjectGroupColor) validates and normalizes a non-null
-// color, carrying its own sentinel error for the message. It writes the
-// error response (400 for a body without "color" or with something that
-// isn't a valid color) and returns ok=false otherwise. Shared by the layer
-// and geo object group color handlers, which differ only in maxSize (though
-// currently equal) and normalize.
+// readColorBody reads {"color": "#rrggbb" | null}, returning nil to remove the
+// color. normalize validates a non-null color. It answers 400 for a body
+// without "color" or with an invalid one.
 func readColorBody(w http.ResponseWriter, r *http.Request, maxSize int64, normalize func(string) (string, error)) (color *string, ok bool) {
 	var body struct {
 		Color json.RawMessage `json:"color"`
@@ -98,18 +84,16 @@ func readColorBody(w http.ResponseWriter, r *http.Request, maxSize int64, normal
 	return &c, true
 }
 
-// requireMapPermission checks that the acting user may perform act on mapID
-// (see access.Policy.CanActOnMap), writing a 403, or a 500 if that can't be
-// checked, and returning false if not.
+// requireMapPermission answers 403, or 500 if the check fails (see
+// access.Policy.CanActOnMap).
 func requireMapPermission(w http.ResponseWriter, r *http.Request, st access.Store, mapID uuid.UUID, act access.Action) bool {
 	allowed, err := access.New(st).CanActOnMap(r.Context(), access.PrincipalFromContext(r.Context()), mapID, act)
 
 	return requireAllowed(w, allowed, err)
 }
 
-// requireAllowed answers a request an access.Policy check refused: a 500 if
-// the check itself failed, a 403 if it said no. It returns true when the
-// caller may continue.
+// requireAllowed turns a refused access.Policy check into a 500 or 403,
+// returning whether to continue.
 func requireAllowed(w http.ResponseWriter, allowed bool, err error) bool {
 	if err != nil {
 		http.Error(w, "failed to check permissions", http.StatusInternalServerError)
@@ -124,13 +108,10 @@ func requireAllowed(w http.ResponseWriter, allowed bool, err error) bool {
 	return true
 }
 
-// requireNotSynced refuses, with a 409, a change to a map that is mirrored
-// from a sync remote: the next sync tick would overwrite it. Only a map's
-// permissions and its owner stay changeable locally. Call it
-// after the permission check, so a caller who couldn't change the map anyway
-// gets the same 403 whether or not it is synced. It writes the error
-// response (404 for an unknown map, 409, 500) and returns false if the
-// caller should stop.
+// requireNotSynced answers 409 for a synced map, since the next sync would
+// overwrite the change; only permissions and owner stay changeable locally.
+// Call it after the permission check, so a caller who couldn't change the map
+// gets the same 403 either way.
 func requireNotSynced(w http.ResponseWriter, r *http.Request, st *store.Store, mapID uuid.UUID) bool {
 	m, err := st.GetMap(r.Context(), mapID)
 	if err != nil {
@@ -146,28 +127,24 @@ func requireNotSynced(w http.ResponseWriter, r *http.Request, st *store.Store, m
 	return true
 }
 
-// requireMapAdmin checks that the acting user may administer mapID (see
-// access.Policy.CanAdminMap), writing a 403, or a 500 if that can't be
-// checked, and returning false if not. Like requireMapPermission, the 403
-// doesn't reveal whether mapID exists.
+// requireMapAdmin answers 403 without revealing whether mapID exists, or 500 if
+// the check fails (see access.Policy.CanAdminMap).
 func requireMapAdmin(w http.ResponseWriter, r *http.Request, st access.Store, mapID uuid.UUID) bool {
 	allowed, err := access.New(st).CanAdminMap(r.Context(), access.PrincipalFromContext(r.Context()), mapID)
 
 	return requireAllowed(w, allowed, err)
 }
 
-// requireMapView checks that the acting user may see m (see
-// access.Policy.CanViewMap), writing a 403, or a 500 if that can't be
-// checked, and returning false if not.
+// requireMapView answers 403, or 500 if the check fails (see
+// access.Policy.CanViewMap).
 func requireMapView(w http.ResponseWriter, r *http.Request, st access.Store, m store.MapRecord) bool {
 	allowed, err := access.New(st).CanViewMap(r.Context(), access.PrincipalFromContext(r.Context()), m)
 
 	return requireAllowed(w, allowed, err)
 }
 
-// getViewableMap fetches id and checks the acting user may view it, writing
-// the appropriate error response (404/403/500) if not. ok is false when the
-// caller should stop.
+// getViewableMap answers 404, 403 or 500, returning ok false when the caller
+// should stop.
 func getViewableMap(w http.ResponseWriter, r *http.Request, st access.Store, id uuid.UUID) (m store.MapRecord, ok bool) {
 	m, err := st.GetMap(r.Context(), id)
 	if err != nil {
@@ -182,36 +159,26 @@ func getViewableMap(w http.ResponseWriter, r *http.Request, st access.Store, id 
 	return m, true
 }
 
-// AnonymousTileAccess is the server-wide policy for anonymous tile requests,
-// applied on top of each map's own anonymousAllowed flag.
+// AnonymousTileAccess is the server-wide policy on top of each map's
+// anonymousAllowed flag.
 type AnonymousTileAccess struct {
-	// Disabled turns anonymous tile access off regardless of any map's flag.
 	Disabled bool
 
-	// AllowedSubnets restricts anonymous access to clients inside one of
-	// these subnets; empty means unrestricted.
+	// AllowedSubnets empty means unrestricted.
 	AllowedSubnets []*net.IPNet
 
-	// TrustedProxies lists the reverse proxies whose forwarding headers are
-	// believed when working out the client IP (see httputil.ClientIP).
 	TrustedProxies []*net.IPNet
 }
 
-// allows reports whether r may fetch tiles of m without authenticating.
 func (a AnonymousTileAccess) allows(r *http.Request, m store.MapRecord) bool {
 	return m.AnonymousAllowed && !a.Disabled &&
 		httputil.IPInSubnets(httputil.ClientIP(r, a.TrustedProxies), a.AllowedSubnets)
 }
 
-// ServeMapVersionFileHandler serves a single extracted tile file from a map
-// version's directory. It's the one route reachable without a bearer token,
-// when the map itself opts in via anonymousAllowed and anonymous allows it
-// (see AnonymousTileAccess). Registered
-// twice in main.go: once for the exact "/maps/{id}/version/{version}"
-// pattern (no trailing slash, no file — falls through to a 404 via
-// http.StripPrefix's prefix-mismatch) and once for the
-// "/maps/{id}/version/{version}/{filepath...}" wildcard that serves the
-// actual tile files. Both point at this same handler.
+// ServeMapVersionFileHandler serves an extracted tile file, the only route
+// reachable without a token when the map and AnonymousTileAccess allow it. The
+// router registers it for both the exact version pattern, which ends in a 404,
+// and the wildcard file pattern.
 func ServeMapVersionFileHandler(st *store.Store, dataRoot string, anonymous AnonymousTileAccess) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -246,11 +213,9 @@ func ServeMapVersionFileHandler(st *store.Store, dataRoot string, anonymous Anon
 	}
 }
 
-// resolveCurrentVersion fetches m for id and returns its current version,
-// writing a 404 and returning ok=false if the map doesn't exist or has no
-// current version yet (an empty CurrentVersion must never be used as a path
-// segment — tilearchive.MapVersionDir would silently resolve to the map's root
-// directory, exposing every version).
+// resolveCurrentVersion answers 404 for a map without a current version: an
+// empty version would make tilearchive.MapVersionDir resolve to the map's root
+// directory, exposing every version.
 func resolveCurrentVersion(w http.ResponseWriter, r *http.Request, st *store.Store, id uuid.UUID) (version string, ok bool) {
 	version, err := st.GetCurrentVersion(r.Context(), id)
 	if err != nil {
@@ -266,8 +231,6 @@ func resolveCurrentVersion(w http.ResponseWriter, r *http.Request, st *store.Sto
 	return version, true
 }
 
-// versionSegmentKind classifies a {version} path segment into the branch of
-// resolveVersionSegment that handles it.
 type versionSegmentKind int
 
 const (
@@ -276,10 +239,8 @@ const (
 	versionSegmentAlias
 )
 
-// classifyVersionSegment reports which resolution branch segment falls
-// into, without performing any I/O. Real version identifiers are always the
-// string form of an incrementing integer (see IncrementMapVersion), so any
-// non-numeric, non-"current" segment is unambiguously an alias candidate.
+// Versions are always stringified integers, so any other segment but "current"
+// is an alias candidate.
 func classifyVersionSegment(segment string) versionSegmentKind {
 	switch {
 	case segment == currentVersionKeyword:
@@ -291,9 +252,8 @@ func classifyVersionSegment(segment string) versionSegmentKind {
 	}
 }
 
-// requireVersionView checks that the acting user may see version of mapID
-// (see access.Policy.CanViewVersion), writing a 404 for an unknown map, a
-// 403, or a 500 if that can't be checked, and returning false if not.
+// requireVersionView answers 404 for an unknown map, 403, or 500 if the check
+// fails (see access.Policy.CanViewVersion).
 func requireVersionView(w http.ResponseWriter, r *http.Request, st access.Store, mapID uuid.UUID, version string) bool {
 	allowed, err := access.New(st).CanViewVersion(r.Context(), access.PrincipalFromContext(r.Context()), mapID, version)
 	if errors.Is(err, store.ErrMapNotFound) {
@@ -304,20 +264,11 @@ func requireVersionView(w http.ResponseWriter, r *http.Request, st access.Store,
 	return requireAllowed(w, allowed, err)
 }
 
-// resolveVersionSegment resolves a {version} path segment to an actual
-// version identifier: the literal keyword "current" resolves via
-// resolveCurrentVersion, a purely numeric segment is a real version
-// identifier and is used as-is, and anything else is looked up as a
-// user-defined alias for id. It writes the appropriate error response (404
-// for an unknown map/alias/missing current version, 500 on lookup failure)
-// and returns ok=false if resolution fails; the caller must stop handling
-// the request in that case. Once resolved, a version other than the current
-// one additionally requires the right to view all versions (see
-// requireVersionView), and a request authenticated by an API key or MCP
-// token requires the resulting version to be within its scope for id (see
-// access.Policy.ScopeAllowsVersion) — this is the single chokepoint behind every
-// version-scoped route (tile file serving, bounds, archive, geo-objects,
-// layers), so both restrictions are enforced here once.
+// resolveVersionSegment resolves "current", a version number or an alias to a
+// version, answering 404 or 500 if that fails. It is the single chokepoint
+// behind every version-scoped route, so it also enforces that a non-current
+// version requires seeing all versions and that the version is within an API
+// key's or MCP token's scope.
 func resolveVersionSegment(w http.ResponseWriter, r *http.Request, st *store.Store, id uuid.UUID, segment string) (version string, ok bool) {
 	switch classifyVersionSegment(segment) {
 	case versionSegmentCurrent:
@@ -340,7 +291,7 @@ func resolveVersionSegment(w http.ResponseWriter, r *http.Request, st *store.Sto
 		return "", false
 	}
 
-	// "current" resolved to the current version just above, so it needs no check.
+	// "current" resolved to the current version above, so it needs no check.
 	if segment != currentVersionKeyword && !requireVersionView(w, r, st, id, version) {
 		return "", false
 	}
@@ -353,9 +304,8 @@ func resolveVersionSegment(w http.ResponseWriter, r *http.Request, st *store.Sto
 	return version, true
 }
 
-// MapsListHandler serves GET /maps: lists the maps visible to the caller,
-// honoring both stored visibility rules and any API-key or MCP token scope
-// restriction.
+// MapsListHandler serves GET /maps: the maps the caller may see, within any API
+// key or MCP token scope.
 func MapsListHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		username := auth.UsernameFromContext(r.Context())
@@ -400,9 +350,8 @@ func MapsListHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// MapCreateHandler serves POST /maps: creates a new map. A map created
-// through an MCP token is added to the token's map list (see
-// addCreatedMapToMCPToken).
+// MapCreateHandler serves POST /maps. A map created through an MCP token joins
+// the token's map list.
 func MapCreateHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !RequirePermission(w, r, st, func(p store.Permissions) bool { return p.CanCreate }) {
@@ -437,8 +386,7 @@ func MapCreateHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// GetMapHandler serves GET /maps/{id}: fetch the map itself (requires view
-// access).
+// GetMapHandler serves GET /maps/{id}.
 func GetMapHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -453,8 +401,7 @@ func GetMapHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// UpdateMapHandler serves PUT /maps/{id}: update the map itself. Synced maps
-// are refused with 409 (see requireNotSynced).
+// UpdateMapHandler serves PUT /maps/{id}.
 func UpdateMapHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -466,9 +413,7 @@ func UpdateMapHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// DeleteMapHandler serves DELETE /maps/{id}: delete the map itself. Synced
-// maps are refused with 409 (see requireNotSynced); the sync deletes them
-// itself once their remote stops listing them.
+// DeleteMapHandler serves DELETE /maps/{id}.
 func DeleteMapHandler(st *store.Store, dataRoot string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -520,7 +465,7 @@ func deleteMapItem(w http.ResponseWriter, r *http.Request, st *store.Store, data
 		return
 	}
 
-	// Only the sync removes a synced map, once its remote no longer lists it.
+	// The sync removes a synced map once its remote stops listing it.
 	if !requireNotSynced(w, r, st, id) {
 		return
 	}
@@ -543,12 +488,8 @@ func deleteMapItem(w http.ResponseWriter, r *http.Request, st *store.Store, data
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// MapVersionsHandler serves GET /maps/{id}/versions: the upload history for
-// a map. Unless the acting user may view all versions (see
-// access.Policy.CanViewAllVersions), only the map's current version is listed. If the request is authenticated by a scoped API key that carries a
-// version whitelist for id, the result is filtered down to just those
-// versions (see store.APIKeyScopedVersions) — getViewableMap has already
-// rejected the request outright if id itself isn't within the key's scope.
+// MapVersionsHandler serves GET /maps/{id}/versions, narrowed to the versions
+// the caller may see (see viewableMapVersions).
 func MapVersionsHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -571,10 +512,9 @@ func MapVersionsHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// viewableMapVersions lists m's versions, most recent first, narrowed to the
-// ones the acting user may see (see access.Policy.ViewableVersions). The
-// caller must already have checked that the user may view m itself. It
-// returns store.ErrMapNotFound if m is gone.
+// viewableMapVersions lists m's versions newest first, narrowed by
+// access.Policy.ViewableVersions. The caller must have checked that the user
+// may view m.
 func viewableMapVersions(ctx context.Context, st *store.Store, m store.MapRecord) ([]store.MapVersionRecord, error) {
 	versions, err := st.ListMapVersions(ctx, m.UUID)
 	if err != nil {
@@ -584,12 +524,9 @@ func viewableMapVersions(ctx context.Context, st *store.Store, m store.MapRecord
 	return access.New(st).ViewableVersions(ctx, access.PrincipalFromContext(ctx), m, versions)
 }
 
-// MapVersionDeleteHandler serves DELETE /maps/{id}/version/{version}: removes
-// one uploaded version — its history row, geo objects, aliases and extracted
-// files (admin-only, gated via guardAdmin at registration). Only a literal
-// numeric version is accepted, never "current" or an alias, so the target is
-// always unambiguous. The map's current version and versions of synced maps
-// are refused with 409 (see store.DeleteMapVersion).
+// MapVersionDeleteHandler serves DELETE /maps/{id}/version/{version}
+// (admin-only), removing the version's rows and files. Only a version number is
+// accepted, never "current" or an alias, so the target is unambiguous.
 func MapVersionDeleteHandler(st *store.Store, dataRoot string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -645,20 +582,16 @@ type mapPermissionRequest struct {
 	CanViewAllVersions  bool `json:"canViewAllVersions"`
 }
 
-// grant is the per-map permission req asks for.
 func (req mapPermissionRequest) grant() store.MapPermission {
 	return store.MapPermission(req)
 }
 
-// describeGrant renders mp for an audit log entry.
 func describeGrant(mp store.MapPermission) string {
 	return fmt.Sprintf("view=%v edit=%v delete=%v editGeo=%v deleteGeo=%v viewAllVersions=%v", mp.CanView, mp.CanEdit, mp.CanDelete, mp.CanEditGeoObjects, mp.CanDeleteGeoObjects, mp.CanViewAllVersions)
 }
 
-// MapPermissionsListHandler serves GET /maps/{id}/permissions: a map's
-// per-user permission grants. Managing per-map permissions requires either
-// the global is_admin permission (same as the Users API) or being the map's
-// own owner.
+// MapPermissionsListHandler serves GET /maps/{id}/permissions. Managing a map's
+// grants requires being an admin or its owner.
 func MapPermissionsListHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -680,10 +613,7 @@ func MapPermissionsListHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// MapPermissionSetHandler serves PUT /maps/{id}/permissions/{username}:
-// grants a single user's per-map permission. Managing per-map permissions
-// requires either the global is_admin permission (same as the Users API) or
-// being the map's own owner.
+// MapPermissionSetHandler serves PUT /maps/{id}/permissions/{username}.
 func MapPermissionSetHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -714,9 +644,7 @@ func MapPermissionSetHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// MapPermissionDeleteHandler serves DELETE /maps/{id}/permissions/{username}:
-// revokes a single user's per-map permission. See MapPermissionSetHandler for
-// the access rule.
+// MapPermissionDeleteHandler serves DELETE /maps/{id}/permissions/{username}.
 func MapPermissionDeleteHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -741,13 +669,10 @@ func MapPermissionDeleteHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// groupMapPermissionRequest has the same shape as mapPermissionRequest: a
-// group's grant is what each of its members would get.
+// A group's grant is what each of its members gets.
 type groupMapPermissionRequest = mapPermissionRequest
 
-// GroupMapPermissionsListHandler serves GET /maps/{id}/group-permissions: a
-// map's per-group permission grants. See MapPermissionsListHandler for the
-// access rule.
+// GroupMapPermissionsListHandler serves GET /maps/{id}/group-permissions.
 func GroupMapPermissionsListHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -770,9 +695,7 @@ func GroupMapPermissionsListHandler(st *store.Store) http.HandlerFunc {
 }
 
 // GroupMapPermissionSetHandler serves PUT
-// /maps/{id}/group-permissions/{groupId}: grants a single group's per-map
-// permission, inherited by every current member of that group. See
-// MapPermissionSetHandler for the access rule.
+// /maps/{id}/group-permissions/{groupId}.
 func GroupMapPermissionSetHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -807,8 +730,7 @@ func GroupMapPermissionSetHandler(st *store.Store) http.HandlerFunc {
 }
 
 // GroupMapPermissionDeleteHandler serves DELETE
-// /maps/{id}/group-permissions/{groupId}: revokes a single group's per-map
-// permission. See MapPermissionSetHandler for the access rule.
+// /maps/{id}/group-permissions/{groupId}.
 func GroupMapPermissionDeleteHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -840,8 +762,7 @@ type mapOwnerRequest struct {
 	Owner string `json:"owner"`
 }
 
-// MapOwnerGetHandler serves GET /maps/{id}/owner: fetches a map's owner
-// (requires view access).
+// MapOwnerGetHandler serves GET /maps/{id}/owner.
 func MapOwnerGetHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
@@ -858,11 +779,8 @@ func MapOwnerGetHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// MapOwnerSetHandler serves PUT /maps/{id}/owner: transfers a map's owner.
-// Transferring ownership requires the same access as managing the map's
-// permission grants (requireMapAdmin: global admin or the map's current
-// owner) — an owner able to do everything with their own map, including
-// handing it off to someone else.
+// MapOwnerSetHandler serves PUT /maps/{id}/owner. Like managing grants, it
+// requires being an admin or the current owner.
 func MapOwnerSetHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")

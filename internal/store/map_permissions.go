@@ -10,12 +10,9 @@ import (
 	"github.com/google/uuid"
 )
 
-// ErrMapPermissionInvalid is returned when granting a permission references a map or username that does not exist.
+// ErrMapPermissionInvalid reports a map or username that doesn't exist.
 var ErrMapPermissionInvalid = errors.New("map or username does not exist")
 
-// mapPermissionModel is the GORM-mapped form of one row in map_permissions;
-// MapPermissionRecord (the public type) omits MapUUID since every caller
-// already knows it from context.
 type mapPermissionModel struct {
 	MapUUID             uuid.UUID `gorm:"column:map_uuid;type:uuid;primaryKey"`
 	Username            string    `gorm:"column:username;primaryKey"`
@@ -31,17 +28,10 @@ type mapPermissionModel struct {
 
 func (mapPermissionModel) TableName() string { return "map_permissions" }
 
-// MapPermission is a user's per-map view/edit/delete grant. It only adds
-// capability on top of a user's global Permissions (see Permissions in
-// store.go); a grant is only consulted for a user who lacks the matching
-// global flag, so it can never take capability away. Edit and delete grants
-// also imply view, since granting someone the ability to modify a map
-// without letting them see it first would be nonsensical. CanEditGeoObjects
-// and CanDeleteGeoObjects are separate from CanEdit/CanDelete: they grant
-// (and imply view via) geo object write access specifically, without also
-// granting the ability to edit/delete the map itself, its versions, or its
-// aliases. CanView only covers the map's current version; CanViewAllVersions
-// (which also implies view) extends that to every version.
+// MapPermission is a per-map grant. It only adds to the global Permissions,
+// never takes away. Every grant implies view. The geo object grants don't
+// extend to the map itself, its versions or aliases. CanView only covers the
+// current version; CanViewAllVersions extends it to all.
 type MapPermission struct {
 	CanView             bool
 	CanEdit             bool
@@ -57,15 +47,13 @@ func (mp MapPermission) GrantsVisibility() bool {
 	return mp.CanView || mp.GrantsAllVersions()
 }
 
-// GrantsAllVersions reports whether mp, on its own, lets its holder see every
-// version of its map rather than just the current one: besides
-// CanViewAllVersions itself, the edit and delete grants do, since they let
-// their holder act on versions other than the current one.
+// GrantsAllVersions also counts the edit and delete grants, since they act on
+// versions other than the current one.
 func (mp MapPermission) GrantsAllVersions() bool {
 	return mp.CanEdit || mp.CanDelete || mp.CanEditGeoObjects || mp.CanDeleteGeoObjects || mp.CanViewAllVersions
 }
 
-// MapPermissionRecord is the persisted form of a per-map permission grant.
+// MapPermissionRecord is a persisted per-map grant.
 type MapPermissionRecord struct {
 	Username            string    `json:"username"`
 	CanView             bool      `json:"canView"`
@@ -78,25 +66,18 @@ type MapPermissionRecord struct {
 	GrantedBy           string    `json:"grantedBy"`
 }
 
-// GetMapPermission returns username's per-map grant for mapID, OR'd together
-// with the per-map grant of every group username currently belongs to (see
-// group_members/group_map_permissions), or the zero value (no
-// view/edit/delete from any source) if none exists. Results are cached for
-// cacheTTL, since this is on the tile-serving/map-view hot path.
+// GetMapPermission ORs username's grant on mapID with those of their groups, or
+// returns the zero value. Results are cached, since this is on the tile-serving
+// hot path.
 func (s *Store) GetMapPermission(ctx context.Context, mapID uuid.UUID, username string) (MapPermission, error) {
 	key := mapPermKey{mapID: mapID, username: username}
 	if mp, ok := s.mapPermCache.get(key); ok {
 		return mp, nil
 	}
 
-	// Unlike GetPermissions, "no grant from any source" is the common case
-	// here, and the UNION ALL below always returns exactly one row (an
-	// aggregate with no GROUP BY never returns zero rows) — so, unlike a
-	// plain SELECT, there's no not-found case, only an all-NULL row when
-	// neither source has a matching grant. Each column scans into
-	// sql.NullBool rather than plain bool for that reason; NullBool.Bool is
-	// already false when Valid is false, which correctly collapses to the
-	// same zero-value MapPermission{} a not-found row would give.
+	// An aggregate without GROUP BY always returns one row, all NULL when no
+	// source has a grant. NullBool.Bool is false then, giving the zero
+	// MapPermission.
 	var canView, canEdit, canDelete, canEditGeo, canDeleteGeo, canViewAllVersions sql.NullBool
 
 	err := s.db.WithContext(ctx).Raw(`
@@ -131,16 +112,14 @@ func (s *Store) GetMapPermission(ctx context.Context, mapID uuid.UUID, username 
 	return mp, nil
 }
 
-// MapPermissionEntry pairs a per-map permission grant with the map it
-// applies to, letting an admin audit every per-map grant across every map
-// (see ListAllMapPermissions) without listing them one map at a time.
+// MapPermissionEntry pairs a grant with its map, for auditing grants across
+// every map.
 type MapPermissionEntry struct {
 	Map        MapRecord           `json:"map"`
 	Permission MapPermissionRecord `json:"permission"`
 }
 
-// ListAllMapPermissions returns every per-map permission grant across every
-// map, oldest-granted first, each paired with the map it applies to.
+// ListAllMapPermissions returns every per-map grant, oldest first.
 func (s *Store) ListAllMapPermissions(ctx context.Context) ([]MapPermissionEntry, error) {
 	rows, err := s.db.WithContext(ctx).Raw(`
 		SELECT
@@ -179,7 +158,7 @@ func (s *Store) ListAllMapPermissions(ctx context.Context) ([]MapPermissionEntry
 	return entries, nil
 }
 
-// ListMapPermissions returns every per-map grant for mapID, oldest first.
+// ListMapPermissions returns mapID's per-user grants, oldest first.
 func (s *Store) ListMapPermissions(ctx context.Context, mapID uuid.UUID) ([]MapPermissionRecord, error) {
 	perms := []MapPermissionRecord{}
 
@@ -194,8 +173,8 @@ func (s *Store) ListMapPermissions(ctx context.Context, mapID uuid.UUID) ([]MapP
 	return perms, nil
 }
 
-// SetMapPermission creates or replaces username's per-map grant for mapID.
-// It returns ErrMapPermissionInvalid if mapID or username don't exist.
+// SetMapPermission creates or replaces username's grant on mapID, returning
+// ErrMapPermissionInvalid for an unknown map or user.
 func (s *Store) SetMapPermission(ctx context.Context, mapID uuid.UUID, username string, mp MapPermission, grantedBy string) (MapPermissionRecord, error) {
 	var grantedAt time.Time
 
@@ -231,7 +210,7 @@ func (s *Store) SetMapPermission(ctx context.Context, mapID uuid.UUID, username 
 	}, nil
 }
 
-// DeleteMapPermission revokes username's per-map grant for mapID, if any.
+// DeleteMapPermission revokes username's grant on mapID, if any.
 func (s *Store) DeleteMapPermission(ctx context.Context, mapID uuid.UUID, username string) error {
 	err := s.db.WithContext(ctx).
 		Where("map_uuid = ? AND username = ?", mapID, username).

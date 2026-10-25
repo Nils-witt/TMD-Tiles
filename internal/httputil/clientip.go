@@ -7,20 +7,14 @@ import (
 	"strings"
 )
 
-// ClientIP returns the request's client IP. The forwarding headers are only
-// believed when the connection itself comes from one of trustedProxies:
-// anyone can send X-Forwarded-For, so trusting it from an arbitrary peer
-// would let that peer claim any address, e.g. one inside an IP allowlist.
+// ClientIP returns the request's client IP. Forwarding headers are only
+// believed from trustedProxies, since anyone can send X-Forwarded-For.
+// X-Forwarded-For is walked right to left, as each proxy appends its peer, and
+// the first entry that isn't a trusted proxy is the client; X-Real-IP is used
+// when it's absent.
 //
-// For a request from a trusted proxy, X-Forwarded-For is walked right to
-// left, since each proxy appends the address it received the request from.
-// The first entry that isn't itself a trusted proxy is the client; anything
-// left of it was supplied by that client and can't be trusted. X-Real-IP is
-// used when there is no X-Forwarded-For. An empty trustedProxies trusts no
-// one, so ClientIP is then always the connection's remote address.
-//
-// It returns nil if the deciding address doesn't parse, which callers using
-// it for an allowlist must treat as not allowed.
+// It returns nil if the deciding address doesn't parse, which an allowlist must
+// treat as not allowed.
 func ClientIP(r *http.Request, trustedProxies []*net.IPNet) net.IP {
 	remote := remoteIP(r)
 	if remote == nil || !ipInAnySubnet(remote, trustedProxies) {
@@ -54,7 +48,6 @@ func ClientIP(r *http.Request, trustedProxies []*net.IPNet) net.IP {
 	return net.ParseIP(hops[0])
 }
 
-// remoteIP returns the IP of the request's underlying connection.
 func remoteIP(r *http.Request) net.IP {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -64,10 +57,8 @@ func remoteIP(r *http.Request) net.IP {
 	return net.ParseIP(host)
 }
 
-// forwardedHops flattens one or more X-Forwarded-For header values into
-// their comma-separated entries, in order, with whitespace trimmed and blank
-// entries dropped. A proxy may add its own header line rather than append to
-// an existing one, so every line counts.
+// A proxy may add its own header line instead of appending to an existing one,
+// so every line counts.
 func forwardedHops(values []string) []string {
 	var hops []string
 
@@ -82,8 +73,7 @@ func forwardedHops(values []string) []string {
 	return hops
 }
 
-// ipInAnySubnet reports whether ip falls within one of subnets. Unlike
-// IPInSubnets, an empty list matches nothing.
+// Unlike IPInSubnets, an empty list matches nothing.
 func ipInAnySubnet(ip net.IP, subnets []*net.IPNet) bool {
 	for _, subnet := range subnets {
 		if subnet.Contains(ip) {
@@ -94,8 +84,7 @@ func ipInAnySubnet(ip net.IP, subnets []*net.IPNet) bool {
 	return false
 }
 
-// IPInSubnets reports whether ip falls within one of subnets. An empty
-// subnets list means unrestricted and always reports true; a nil ip never
+// IPInSubnets treats an empty subnets list as unrestricted. A nil ip never
 // matches a non-empty list.
 func IPInSubnets(ip net.IP, subnets []*net.IPNet) bool {
 	if len(subnets) == 0 {

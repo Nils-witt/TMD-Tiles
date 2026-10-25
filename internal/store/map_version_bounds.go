@@ -11,17 +11,13 @@ import (
 	"github.com/google/uuid"
 )
 
-// MapVersionBounds is the real-world extent of a map version's tile pyramid,
-// stored in map_versions.bounds so it is computed once (from the extracted
-// tiles, at upload or sync time) instead of by rescanning disk on every
-// request. MinZoom is the lowest zoom level with tiles, which is also the
-// level the bounding box was derived from; MaxZoom is the highest. Its field
-// set matches tilearchive.Bounds, so a computed value converts directly.
+// MapVersionBounds is a version's tile extent, computed once at upload or sync
+// time instead of rescanning disk on every request. The bounding box is derived
+// from MaxZoom. Its fields match tilearchive.Bounds, so a computed value
+// converts directly.
 //
-// It's stored as a single nullable jsonb column rather than six nullable
-// scalar columns: the fields are only ever read and written together, and a
-// NULL cleanly means "not computed yet" (a version stored before bounds were
-// recorded, or one without any tiles).
+// It's one nullable jsonb column since the fields are only used together, and
+// NULL means "not computed yet".
 type MapVersionBounds struct {
 	MinZoom int     `json:"minZoom"`
 	MaxZoom int     `json:"maxZoom"`
@@ -31,7 +27,7 @@ type MapVersionBounds struct {
 	North   float64 `json:"north"`
 }
 
-// Value implements driver.Valuer, storing the bounds as JSON.
+// Value stores the bounds as JSON.
 func (b MapVersionBounds) Value() (driver.Value, error) {
 	data, err := json.Marshal(b)
 	if err != nil {
@@ -41,9 +37,8 @@ func (b MapVersionBounds) Value() (driver.Value, error) {
 	return string(data), nil
 }
 
-// Scan implements sql.Scanner. A NULL column never reaches Scan when the
-// destination is a *MapVersionBounds field: GORM and database/sql leave the
-// pointer nil instead.
+// Scan never sees NULL for a *MapVersionBounds field: the pointer stays nil
+// instead.
 func (b *MapVersionBounds) Scan(src any) error {
 	switch v := src.(type) {
 	case []byte:
@@ -55,9 +50,8 @@ func (b *MapVersionBounds) Scan(src any) error {
 	}
 }
 
-// GetMapVersionBounds returns the stored bounds of one map version, or nil
-// if they haven't been computed yet. It returns ErrMapVersionNotFound if the
-// map has no such version.
+// GetMapVersionBounds returns nil bounds if they haven't been computed, or
+// ErrMapVersionNotFound.
 func (s *Store) GetMapVersionBounds(ctx context.Context, id uuid.UUID, version string) (*MapVersionBounds, error) {
 	var bounds *MapVersionBounds
 
@@ -75,11 +69,8 @@ func (s *Store) GetMapVersionBounds(ctx context.Context, id uuid.UUID, version s
 	return bounds, nil
 }
 
-// SetMapVersionBounds stores the bounds of one map version, overwriting any
-// previous value. Used to backfill versions recorded before bounds were
-// stored; new versions get theirs at insert time (IncrementMapVersion,
-// RecordSyncedMapVersion). It returns ErrMapVersionNotFound if the map has
-// no such version.
+// SetMapVersionBounds backfills versions recorded before bounds were stored. It
+// returns ErrMapVersionNotFound.
 func (s *Store) SetMapVersionBounds(ctx context.Context, id uuid.UUID, version string, bounds MapVersionBounds) error {
 	res := s.db.WithContext(ctx).
 		Exec(`UPDATE map_versions SET bounds = ? WHERE map_uuid = ? AND version = ?`, bounds, id, version)
@@ -100,8 +91,7 @@ type MapVersionRef struct {
 	Version string
 }
 
-// ListMapVersionsWithoutBounds returns every map version whose bounds
-// haven't been computed yet, for the startup backfill.
+// ListMapVersionsWithoutBounds feeds the startup backfill.
 func (s *Store) ListMapVersionsWithoutBounds(ctx context.Context) ([]MapVersionRef, error) {
 	var refs []MapVersionRef
 

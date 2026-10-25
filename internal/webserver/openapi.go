@@ -8,7 +8,7 @@ import (
 //go:embed openapi.yaml
 var openapiSpec []byte
 
-// OpenAPIHandler serves the raw OpenAPI 3.0 spec (public, unauthenticated).
+// OpenAPIHandler serves the OpenAPI spec, unauthenticated.
 func OpenAPIHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {

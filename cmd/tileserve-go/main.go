@@ -38,8 +38,6 @@ type ApplicationConfig struct {
 	DataRoot string
 	KeysDir  string
 
-	// ArchivePerms are the permissions of the pre-built version archives
-	// under DataRoot (see tilearchive.ArchivePerms).
 	ArchivePerms tilearchive.ArchivePerms
 
 	JWTSecret string
@@ -51,35 +49,25 @@ type ApplicationConfig struct {
 
 	Port string
 
-	// InstanceName is an optional human-readable name for this instance,
-	// shown in the startup log, /version and the UI.
 	InstanceName string
 
-	// AnonymousDisabled, when true, disables anonymous tile access
-	// server-wide, overriding any individual map's AnonymousAllowed flag.
+	// AnonymousDisabled overrides every map's AnonymousAllowed flag.
 	AnonymousDisabled bool
 
-	// AnonymousAllowedSubnets, when non-empty, restricts anonymous tile
-	// access to clients whose IP falls within one of these subnets. An
-	// empty list means unrestricted.
+	// AnonymousAllowedSubnets limits anonymous tile access to these subnets;
+	// empty means unrestricted.
 	AnonymousAllowedSubnets []*net.IPNet
 
-	// TrustedProxies lists the reverse proxies (as CIDR subnets) whose
-	// X-Forwarded-For/X-Real-IP headers are believed when working out a
-	// request's client IP. Empty trusts none, so the connection's remote
-	// address is always used.
+	// TrustedProxies are the proxies whose X-Forwarded-For/X-Real-IP headers
+	// are believed; empty trusts none.
 	TrustedProxies []*net.IPNet
 
-	// CORSAllowedOrigins lists the origins (or "*") allowed to call the API
-	// cross-origin. Empty disables CORS entirely, leaving browsers to block
-	// cross-origin requests as before.
+	// CORSAllowedOrigins may contain "*"; empty disables CORS.
 	CORSAllowedOrigins []string
 
 	OIDC auth.ApplicationOIDCConfig
 }
 
-// envOrDefault returns the value of the environment variable key, or
-// fallback if it is unset or empty.
 func envOrDefault(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
@@ -88,15 +76,10 @@ func envOrDefault(key, fallback string) string {
 	return fallback
 }
 
-// envBool returns whether the environment variable key is set to "true",
-// for the common case of a boolean flag whose default comes from an env var.
 func envBool(key string) bool {
 	return os.Getenv(key) == "true"
 }
 
-// splitList splits a comma-separated list, trimming whitespace around each
-// entry and skipping blank ones. An empty or all-blank raw value returns a
-// nil slice.
 func splitList(raw string) []string {
 	var values []string
 
@@ -109,10 +92,8 @@ func splitList(raw string) []string {
 	return values
 }
 
-// parseFileMode parses raw, an octal permission mode such as 0644, 644 or
-// 0o644, as used by -archive-file-mode and -archive-dir-mode. Only
-// permission bits are accepted: setuid, setgid and the sticky bit have no
-// business on archive files.
+// parseFileMode accepts 0644, 644 or 0o644. Setuid, setgid and the sticky bit
+// are rejected: they have no business on archive files.
 func parseFileMode(raw string) (fs.FileMode, error) {
 	digits := strings.TrimPrefix(strings.TrimSpace(raw), "0o")
 
@@ -128,9 +109,6 @@ func parseFileMode(raw string) (fs.FileMode, error) {
 	return fs.FileMode(mode), nil
 }
 
-// parseArchivePerms parses the -archive-file-mode and -archive-dir-mode
-// values (see parseFileMode). Split out of main to keep that function's
-// length in check.
 func parseArchivePerms(fileRaw, dirRaw string) (tilearchive.ArchivePerms, error) {
 	file, err := parseFileMode(fileRaw)
 	if err != nil {
@@ -145,11 +123,8 @@ func parseArchivePerms(fileRaw, dirRaw string) (tilearchive.ArchivePerms, error)
 	return tilearchive.ArchivePerms{File: file, Dir: dir}, nil
 }
 
-// parseSubnets parses a comma-separated list of CIDR subnets (e.g.
-// "10.0.0.0/8,192.168.1.0/24") into their parsed form, skipping blank
-// entries. An empty or all-blank raw value returns a nil slice. A bare IP
-// address is accepted as a single-host subnet, since a list of trusted
-// proxies is often just their addresses.
+// parseSubnets accepts a bare IP as a single-host subnet, since a list of
+// trusted proxies is often just their addresses.
 func parseSubnets(raw string) ([]*net.IPNet, error) {
 	var subnets []*net.IPNet
 
@@ -181,9 +156,6 @@ func parseSubnets(raw string) ([]*net.IPNet, error) {
 	return subnets, nil
 }
 
-// main parses configuration (flags/env), connects to and migrates the
-// database, optionally seeds an initial user, then wires up and starts the
-// HTTP server. The route table itself lives in internal/router.
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "status" {
 		statusCmd(os.Args[2:])
@@ -260,10 +232,8 @@ func main() {
 	}
 }
 
-// statusCmd implements `tileserve-go status`, a lightweight check for
-// whether a tileserve-go server is already listening locally: it hits
-// /healthz on the given port and reports up/down via exit code (0 up, 1
-// down), without touching the database or any other server dependency.
+// statusCmd probes /healthz on a local port and exits 0 if a server is up, 1 if
+// not, without touching the database.
 func statusCmd(args []string) {
 	fs := flag.NewFlagSet("status", flag.ExitOnError)
 	port := fs.String("port", envOrDefault("PORT", "80"), "port the local server is expected to listen on (env PORT)")
@@ -298,10 +268,9 @@ func statusCmd(args []string) {
 	fmt.Printf("tileserve-go is running on port %s\n", *port)
 }
 
-// ensureServerUUID loads (or creates) this instance's persistent server UUID
-// and, when serverid.EnsureServerUUID had to replace a legacy non-v7 one,
-// warns the operator: every sync remote this instance was registered on
-// still knows it by the old id and rejects its requests until re-registered.
+// ensureServerUUID warns when a legacy non-v7 UUID was replaced: every sync
+// remote still knows this instance by the old one and rejects it until
+// re-registered.
 func ensureServerUUID(keysDir string) (uuid.UUID, error) {
 	id, replaced, err := serverid.EnsureServerUUID(keysDir)
 	if err != nil {
@@ -323,10 +292,6 @@ func run(config *ApplicationConfig) error {
 
 	secret := []byte(config.JWTSecret)
 
-	// ctx is canceled on SIGINT/SIGTERM, giving the sync manager and the
-	// HTTP server a chance to shut down cleanly (see the goroutine after
-	// srv is constructed below) rather than being killed mid-request or
-	// mid-sync.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -346,9 +311,8 @@ func run(config *ApplicationConfig) error {
 	}
 	defer st.Close()
 
-	// hub fans entity-change notices out to WebSocket clients. The store (for
-	// handler mutations, via auditlog.Record) and the sync manager both
-	// publish through st; it must be set before anything else uses st.
+	// The store and the sync manager both publish through the hub, so it must
+	// be set on st before anything else uses st.
 	hub := events.NewHub()
 	st.SetPublisher(hub)
 
@@ -467,10 +431,8 @@ func initStore(ctx context.Context, dbDSN, seedUsername, seedPassword, oidcAdmin
 	return st, nil
 }
 
-// ensureOIDCAdminGroup gives the group linked to the OIDC groups claim
-// value adminGroup admin (see store.EnsureOIDCAdminGroup), if one is
-// configured. It runs on every startup so the configuration stays
-// authoritative even if the flag was cleared in the UI meanwhile.
+// ensureOIDCAdminGroup runs on every startup so the configuration stays
+// authoritative even if the flag was cleared in the UI.
 func ensureOIDCAdminGroup(ctx context.Context, st *store.Store, adminGroup string) error {
 	if adminGroup == "" {
 		return nil
@@ -488,9 +450,8 @@ func ensureOIDCAdminGroup(ctx context.Context, st *store.Store, adminGroup strin
 	return nil
 }
 
-// newAccessTokenAuthenticator builds the authenticator for OIDC access
-// tokens presented directly as API bearer tokens, or returns a nil
-// interface (not a typed nil) if that isn't enabled.
+// newAccessTokenAuthenticator returns an untyped nil when access tokens aren't
+// enabled.
 func newAccessTokenAuthenticator(ctx context.Context, st *store.Store, oidcAuth *oidc.Authenticator, oidcConfig auth.ApplicationOIDCConfig) (auth.AccessTokenAuthenticator, error) {
 	a, err := oidc.NewAccessTokenAuthenticator(ctx, st, oidcAuth, oidcConfig.AccessTokenIssuers, oidcConfig.AccessTokenAudiences)
 	if err != nil {

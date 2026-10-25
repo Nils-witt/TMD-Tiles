@@ -11,31 +11,23 @@ import (
 )
 
 var (
-	// ErrUserNotFound is returned when a user lookup finds no matching row.
+	// ErrUserNotFound reports a missing user.
 	ErrUserNotFound = errors.New("user not found")
-	// ErrUserExists is returned when creating a user whose username is already taken.
+	// ErrUserExists reports a username that is already taken.
 	ErrUserExists = errors.New("user already exists")
-	// ErrUserOwnsMaps is returned by DeleteUser when username still owns
-	// one or more maps (maps.owner_id references users(id) with no cascade,
-	// see the fk_maps_owner constraint) — ownership must be transferred to
-	// someone else first via UpdateMapOwner.
+	// ErrUserOwnsMaps refuses deleting a user who owns maps; transfer them
+	// first with UpdateMapOwner.
 	ErrUserOwnsMaps = errors.New("user owns one or more maps")
 )
 
-// SyncUsername is the fixed local account every map, map version, and alias
-// mirrored by internal/sync is created/updated/owned by (see
-// Store.EnsureSyncUser) — one shared account across every configured
-// remote, rather than one per remote, so ownership of mirrored content
-// stays stable even if a remote is later renamed or removed (which remote a
-// given map, in particular, came from is already tracked separately via
-// maps.sync_remote_id).
+// SyncUsername owns everything internal/sync mirrors: one account for all
+// remotes, so ownership stays stable if a remote is renamed or removed.
 const SyncUsername = "sync"
 
-// UserRecord is the persisted form of a user account.
+// UserRecord is a user account.
 type UserRecord struct {
-	// ID has no public accessor: every relationship in this schema keys off
-	// Username, not this numeric id, except maps.owner_id — a real column
-	// GORM needs a primary key to reference, but never surfaced to callers.
+	// ID is only referenced by maps.owner_id; everything else keys off
+	// Username.
 	ID                  int64     `json:"-" gorm:"column:id;primaryKey;autoIncrement"`
 	Username            string    `json:"username" gorm:"column:username;not null;uniqueIndex"`
 	PasswordHash        string    `json:"-" gorm:"column:password_hash;not null"`
@@ -55,8 +47,7 @@ type UserRecord struct {
 // TableName implements the gorm.Tabler interface.
 func (UserRecord) TableName() string { return "users" }
 
-// UserFilter holds optional filters for ListUsers. A zero value matches
-// every user.
+// UserFilter filters ListUsers; its zero value matches every user.
 type UserFilter struct {
 	Search              string // substring match against username, case-insensitive
 	IsAdmin             *bool
@@ -69,7 +60,7 @@ type UserFilter struct {
 	CanViewAllVersions  *bool
 }
 
-// Scope applies f's set filters to db as additional WHERE conditions.
+// Scope applies f's set filters as WHERE conditions.
 func (f UserFilter) Scope() func(*gorm.DB) *gorm.DB {
 	return func(db *gorm.DB) *gorm.DB {
 		if f.Search != "" {
@@ -112,8 +103,7 @@ func (f UserFilter) Scope() func(*gorm.DB) *gorm.DB {
 	}
 }
 
-// ListUsers returns every user matching filter, oldest first. filter's zero
-// value matches everyone.
+// ListUsers returns the users matching filter, oldest first.
 func (s *Store) ListUsers(ctx context.Context, filter UserFilter) ([]UserRecord, error) {
 	users := []UserRecord{}
 
@@ -125,8 +115,7 @@ func (s *Store) ListUsers(ctx context.Context, filter UserFilter) ([]UserRecord,
 	return users, nil
 }
 
-// CreateUser creates a new user. It returns ErrUserExists if username is
-// already taken.
+// CreateUser returns ErrUserExists if username is taken.
 func (s *Store) CreateUser(ctx context.Context, username, password string, perms Permissions) (UserRecord, error) {
 	hash, err := hashPassword(password)
 	if err != nil {
@@ -157,9 +146,8 @@ func (s *Store) CreateUser(ctx context.Context, username, password string, perms
 	return u, nil
 }
 
-// UpdateUser sets username's permissions, and its password too if
-// newPassword is non-empty. It returns ErrUserNotFound if username doesn't
-// exist.
+// UpdateUser also sets the password if newPassword is non-empty. It returns
+// ErrUserNotFound.
 func (s *Store) UpdateUser(ctx context.Context, username string, perms Permissions, newPassword string) (UserRecord, error) {
 	updates := map[string]any{
 		"can_create":             perms.CanCreate,
@@ -200,21 +188,10 @@ func (s *Store) UpdateUser(ctx context.Context, username string, perms Permissio
 	return u, nil
 }
 
-// EnsureSyncUser creates the fixed SyncUsername ("sync") account if it
-// doesn't already exist yet, for internal/sync to attribute (as owner,
-// created_by, and updated_by) every map/version/alias it mirrors from a
-// remote. Idempotent and safe to call repeatedly — a no-op once the row
-// exists, so callers (see sync.Manager's reconcile loop) can just call it
-// unconditionally whenever sync is in use rather than tracking whether
-// they've done so before.
-//
-// Its password_hash is left empty, which no password matches (see
-// Store.Authenticate): with no usable local password, and (having no
-// oidc_subject either) no identity provider it's linked to, the account can never sign in through any login path. It's created
-// with no global permissions (can_create/edit/delete and is_admin all
-// false) — nothing it does goes through a permission check, since
-// internal/sync calls Store methods directly rather than through the
-// authenticated HTTP API.
+// EnsureSyncUser creates the SyncUsername account if needed, so callers can
+// call it unconditionally. The account has no password hash and no OIDC
+// subject, so it can never sign in, and no permissions, since internal/sync
+// calls the store directly.
 func (s *Store) EnsureSyncUser(ctx context.Context) error {
 	u := UserRecord{Username: SyncUsername, PasswordHash: ""}
 
@@ -226,8 +203,7 @@ func (s *Store) EnsureSyncUser(ctx context.Context) error {
 	return nil
 }
 
-// DeleteUser deletes username. It returns ErrUserNotFound if it doesn't
-// exist, or ErrUserOwnsMaps if username still owns one or more maps.
+// DeleteUser returns ErrUserNotFound or ErrUserOwnsMaps.
 func (s *Store) DeleteUser(ctx context.Context, username string) error {
 	res := s.db.WithContext(ctx).Where("username = ?", username).Delete(&UserRecord{})
 	if res.Error != nil {

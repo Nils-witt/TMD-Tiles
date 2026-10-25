@@ -9,10 +9,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// syncRemoteMapModel is the GORM-mapped form of one row in
-// sync_remote_maps — there's no public record type for it since callers
-// only ever see the plain []uuid.UUID selection (see
-// ListSyncRemoteSelectedMaps).
 type syncRemoteMapModel struct {
 	RemoteID  uuid.UUID `gorm:"column:remote_id;type:uuid;primaryKey"`
 	MapUUID   uuid.UUID `gorm:"column:map_uuid;type:uuid;primaryKey"`
@@ -21,10 +17,8 @@ type syncRemoteMapModel struct {
 
 func (syncRemoteMapModel) TableName() string { return "sync_remote_maps" }
 
-// ListSyncRemoteSelectedMaps returns the admin's explicit map selection for
-// remoteID — the subset of the remote's maps to mirror when its
-// SyncAllMaps is false (see internal/sync.mapsToSync). An id with no rows
-// simply has an empty selection, same as a freshly created remote.
+// ListSyncRemoteSelectedMaps returns the maps to mirror when SyncAllMaps is
+// false.
 func (s *Store) ListSyncRemoteSelectedMaps(ctx context.Context, remoteID uuid.UUID) ([]uuid.UUID, error) {
 	ids := []uuid.UUID{}
 
@@ -39,13 +33,8 @@ func (s *Store) ListSyncRemoteSelectedMaps(ctx context.Context, remoteID uuid.UU
 	return ids, nil
 }
 
-// SetSyncRemoteSelectedMaps replaces remoteID's explicit map selection with
-// mapUUIDs, delete-then-insert within a single transaction so a sync tick
-// reading the selection concurrently never observes a partially-cleared
-// one. It doesn't check that remoteID exists — callers only ever invoke it
-// right after a create/update of the same row, so a nonexistent id would
-// only happen for an already-deleted remote, for which replacing an empty
-// selection with another empty one is a harmless no-op.
+// SetSyncRemoteSelectedMaps replaces the selection in one transaction, so a
+// concurrent sync never sees it half cleared.
 func (s *Store) SetSyncRemoteSelectedMaps(ctx context.Context, remoteID uuid.UUID, mapUUIDs []uuid.UUID) error {
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("remote_id = ?", remoteID).Delete(&syncRemoteMapModel{}).Error; err != nil {

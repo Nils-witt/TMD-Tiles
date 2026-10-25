@@ -11,12 +11,9 @@ import (
 	"nilswitt.dev/tileserve-go/internal/store"
 )
 
-// syncMapGeoObjectGroups reconciles rm's geo object groups for every one of
-// remoteVersions, if remote.SyncGeoObjects is enabled — a no-op otherwise,
-// since groups only matter alongside the geo objects they organize (compare
-// syncMapLayers, which is unconditional). It must run before
-// syncMapGeoObjects: a geo object's group membership references these rows
-// by name, and UpsertSyncedGeoObject requires them to already exist locally.
+// syncMapGeoObjectGroups only runs with SyncGeoObjects, since groups only
+// matter with their geo objects. It must run before syncMapGeoObjects, whose
+// memberships reference the groups by name.
 func syncMapGeoObjectGroups(ctx context.Context, st *store.Store, client *Client, remote store.SyncRemote, rm store.MapRecord, remoteVersions []store.MapVersionRecord, logs *LogStore) error {
 	if !remote.SyncGeoObjects {
 		return nil
@@ -39,8 +36,6 @@ func syncMapGeoObjectGroups(ctx context.Context, st *store.Store, client *Client
 	return nil
 }
 
-// syncGeoObjectGroupsForVersion reconciles mapID's geo object groups for
-// version against the remote, via reconcileGeoObjectGroups.
 func syncGeoObjectGroupsForVersion(ctx context.Context, st *store.Store, client *Client, mapID uuid.UUID, version string, remoteID uuid.UUID, logs *LogStore) error {
 	remoteGroups, err := client.ListGeoObjectGroups(ctx, mapID, version)
 	if err != nil {
@@ -62,7 +57,7 @@ func syncGeoObjectGroupsForVersion(ctx context.Context, st *store.Store, client 
 		logs.logf(remoteID, "sync map %s: upserting %d geo object group(s), deleting %d geo object group(s) for version %s", mapID, len(toUpsert), len(toDelete), version)
 	}
 
-	// One notice per version, not per group, and even if a later group fails.
+	// One notice per version, even if a later group fails.
 	if len(toUpsert) > 0 || len(toDelete) > 0 {
 		defer publishSynced(st, events.EntityGeoObjectGroup, mapID, version)
 	}
@@ -84,12 +79,8 @@ func syncGeoObjectGroupsForVersion(ctx context.Context, st *store.Store, client 
 	return nil
 }
 
-// reconcileGeoObjectGroups compares local against remote geo object group
-// state for one map version and reports what's needed to make local match:
-// groups to create or overwrite (toUpsert — new, or whose UpdatedAt differs
-// from the local copy) and names to delete (present locally, absent
-// remotely). Remote groups whose name isn't a valid group name are ignored.
-// Pure and DB-free so it's directly unit-testable. Mirrors reconcileLayers.
+// reconcileGeoObjectGroups returns groups to upsert (new, or UpdatedAt differs)
+// and names to delete, ignoring remote groups with invalid names.
 //
 //nolint:dupl // structurally the same as reconcileLayers; both reconcile a named, versioned, timestamped entity by the same rule, and a shared generic helper isn't worth the indirection here
 func reconcileGeoObjectGroups(local, remote []store.GeoObjectGroupInfo) (toUpsert []store.GeoObjectGroupInfo, toDelete []string) {

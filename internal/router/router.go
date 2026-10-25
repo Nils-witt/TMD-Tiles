@@ -1,9 +1,7 @@
-// Package router builds tileserve-go's HTTP route table: every route on one
-// stdlib http.ServeMux, each wrapped in the auth guard it needs, behind the
-// CORS handling. It is the one package that knows about every handler
-// package (webserver, auditlog, auth, oidc, mcpserver) and the sync manager,
-// which keeps those packages from having to import each other just to be
-// wired together.
+// Package router builds the HTTP route table on one http.ServeMux, each route
+// in the auth guard it needs, behind CORS. It is the only package that knows
+// every handler package, so they don't have to import each other to be wired
+// together.
 package router
 
 import (
@@ -22,15 +20,11 @@ import (
 	"nilswitt.dev/tileserve-go/internal/webserver"
 )
 
-// corsExcludedPaths never get CORS headers, whatever CORSAllowedOrigins
-// says: the login and token endpoints and the embedded UI are only meant to
-// be used same-origin, from the UI itself.
+// corsExcludedPaths are only meant to be used same-origin, from the UI itself.
 var corsExcludedPaths = []string{"/login", "/refresh", "/auth/methods", "/ui"}
 
-// Deps is everything the route table is built from: the services the
-// handlers call and the part of the application config they read. OIDC and
-// AccessTokens are nil when that kind of login or bearer token isn't
-// configured.
+// Deps is what the route table is built from. OIDC and AccessTokens are nil
+// when not configured.
 type Deps struct {
 	Store        *store.Store
 	JWTSecret    []byte
@@ -39,10 +33,8 @@ type Deps struct {
 	SyncManager  *sync.Manager
 	Hub          *events.Hub
 
-	// SPA serves the embedded frontend on the "/" catch-all.
 	SPA http.Handler
 
-	// ServerUUID and InstanceName identify this instance on /version.
 	ServerUUID   uuid.UUID
 	InstanceName string
 
@@ -50,21 +42,17 @@ type Deps struct {
 	KeysDir      string
 	ArchivePerms tilearchive.ArchivePerms
 
-	// AnonymousTileAccess decides who may fetch tile files without a token.
 	AnonymousTileAccess webserver.AnonymousTileAccess
 
-	// TrustedProxies are believed for the client IP the login rate limiter
-	// keys on.
+	// TrustedProxies decide the client IP the login rate limiter keys on.
 	TrustedProxies []*net.IPNet
 
-	// CORSAllowedOrigins lists the origins (or "*") allowed to call the API
-	// and open /ws cross-origin. Empty disables CORS.
+	// CORSAllowedOrigins may contain "*"; empty disables CORS.
 	CORSAllowedOrigins []string
 }
 
-// New builds the full route table from d and wraps it in the CORS handling.
-// http.ServeMux panics on conflicting patterns, so New panics if a route
-// added here is ambiguous with another; TestNew catches that before it ships.
+// New wraps the route table in CORS. It panics if a route is ambiguous with
+// another; TestNew catches that before it ships.
 func New(d Deps) http.Handler {
 	r := &routes{mux: http.NewServeMux(), Deps: d}
 	r.register()
@@ -72,28 +60,24 @@ func New(d Deps) http.Handler {
 	return httputil.CORS(d.CORSAllowedOrigins, corsExcludedPaths, r.mux)
 }
 
-// routes carries the mux and the dependencies through the register*
-// methods, which are split up only to keep each within funlen's limit.
+// routes is split across register* methods only to keep each within funlen.
 type routes struct {
 	Deps
 
 	mux *http.ServeMux
 }
 
-// guardAuth requires a valid bearer token.
 func (r *routes) guardAuth(h http.Handler) http.Handler {
 	return auth.Middleware(r.JWTSecret, r.Store, r.AccessTokens, h, true)
 }
 
-// checkAuth resolves a bearer token if there is one but lets the request
-// through without one, leaving the handler to decide on anonymous access.
+// checkAuth leaves the decision on anonymous access to the handler.
 func (r *routes) checkAuth(h http.Handler) http.Handler {
 	return auth.Middleware(r.JWTSecret, r.Store, r.AccessTokens, h, false)
 }
 
-// guardAdmin requires a valid bearer token (guardAuth) AND the global
-// is_admin permission, gating admin-only routes once, here, at registration
-// time rather than inside each handler.
+// guardAdmin gates admin-only routes at registration rather than inside each
+// handler.
 func (r *routes) guardAdmin(h http.Handler) http.Handler {
 	return r.guardAuth(webserver.AdminOnly(r.Store, h))
 }

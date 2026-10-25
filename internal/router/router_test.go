@@ -10,11 +10,8 @@ import (
 	"nilswitt.dev/tileserve-go/internal/events"
 )
 
-// TestNew builds the real route table. http.ServeMux panics at registration
-// on two patterns that conflict, so merely constructing it guards every route
-// (including GET /ws next to the "/" SPA catch-all) against an ambiguity
-// introduced by a new registration. No handler runs, so no database is
-// needed.
+// TestNew catches conflicting patterns, which make http.ServeMux panic at
+// registration. No handler runs, so no database is needed.
 func TestNew(t *testing.T) {
 	t.Parallel()
 
@@ -29,9 +26,8 @@ func TestNew(t *testing.T) {
 		ServerUUID: uuid.New(),
 	})
 
-	// Both are answered before any handler needing a store runs: the SPA
-	// catch-all for an unknown path, and the auth guard for /ws without a
-	// token (which must not fall through to the SPA).
+	// Both are answered before any handler needing a store runs. /ws without a
+	// token must not fall through to the SPA.
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/some/spa/route", nil))
 

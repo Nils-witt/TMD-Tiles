@@ -10,8 +10,6 @@ import (
 
 const testRefreshTTL = time.Hour
 
-// mustCreateOIDCUser provisions an OIDC-linked account for a fresh subject
-// and returns its username and that subject.
 func mustCreateOIDCUser(t *testing.T, s *Store) (username, subject string) {
 	t.Helper()
 
@@ -36,7 +34,6 @@ func mustCreateLoginSession(t *testing.T, s *Store, username, oidcSID string) Ne
 	return session
 }
 
-// assertSessionActive checks LoginSessionActive(id) against want.
 func assertSessionActive(t *testing.T, s *Store, id uuid.UUID, want bool) {
 	t.Helper()
 
@@ -80,7 +77,7 @@ func TestLoginSessionActiveUnknown(t *testing.T) {
 }
 
 // TestRotateLegacyRefreshToken covers a refresh token issued before login
-// sessions existed: redeeming it starts a session.
+// sessions existed.
 func TestRotateLegacyRefreshToken(t *testing.T) {
 	t.Parallel()
 
@@ -186,8 +183,7 @@ func TestRevokeOIDCLoginSessionsSubjectAndSID(t *testing.T) {
 	assertSessionActive(t, s, theirs.ID, true)
 }
 
-// TestRevokeOIDCLoginSessionsIssuedBefore covers a replayed logout token: it
-// mustn't end a session started after the logout it announced.
+// TestRevokeOIDCLoginSessionsIssuedBefore covers a replayed logout token.
 func TestRevokeOIDCLoginSessionsIssuedBefore(t *testing.T) {
 	t.Parallel()
 

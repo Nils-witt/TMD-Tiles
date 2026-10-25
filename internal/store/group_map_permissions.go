@@ -8,9 +8,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// groupMapPermissionModel is the GORM-mapped form of one row in
-// group_map_permissions; GroupMapPermissionRecord (the public type) omits
-// MapUUID since every caller already knows it from context.
 type groupMapPermissionModel struct {
 	MapUUID             uuid.UUID `gorm:"column:map_uuid;type:uuid;primaryKey"`
 	GroupID             uuid.UUID `gorm:"column:group_id;type:uuid;primaryKey"`
@@ -26,10 +23,8 @@ type groupMapPermissionModel struct {
 
 func (groupMapPermissionModel) TableName() string { return "group_map_permissions" }
 
-// GroupMapPermissionRecord is the persisted form of a per-map permission
-// grant made to a group — identical in shape to MapPermissionRecord, but
-// every current member of the group inherits it (see
-// Store.GetMapPermission's UNION ALL query).
+// GroupMapPermissionRecord is a per-map grant every member of the group
+// inherits.
 type GroupMapPermissionRecord struct {
 	GroupID             uuid.UUID `json:"groupId"`
 	CanView             bool      `json:"canView"`
@@ -42,7 +37,7 @@ type GroupMapPermissionRecord struct {
 	GrantedBy           string    `json:"grantedBy"`
 }
 
-// ListGroupMapPermissions returns every group grant for mapID, oldest first.
+// ListGroupMapPermissions returns mapID's group grants, oldest first.
 func (s *Store) ListGroupMapPermissions(ctx context.Context, mapID uuid.UUID) ([]GroupMapPermissionRecord, error) {
 	perms := []GroupMapPermissionRecord{}
 
@@ -57,10 +52,9 @@ func (s *Store) ListGroupMapPermissions(ctx context.Context, mapID uuid.UUID) ([
 	return perms, nil
 }
 
-// SetGroupMapPermission creates or replaces groupID's per-map grant for
-// mapID. It returns ErrMapPermissionInvalid if mapID or groupID don't exist.
-// Every cached per-map permission entry is cleared (see
-// Store.UpdateGroup for why a targeted invalidation isn't possible here).
+// SetGroupMapPermission creates or replaces groupID's grant on mapID, returning
+// ErrMapPermissionInvalid for an unknown map or group. It clears the whole
+// per-map permission cache, as UpdateGroup does.
 func (s *Store) SetGroupMapPermission(ctx context.Context, mapID, groupID uuid.UUID, mp MapPermission, grantedBy string) (GroupMapPermissionRecord, error) {
 	var grantedAt time.Time
 
@@ -96,7 +90,7 @@ func (s *Store) SetGroupMapPermission(ctx context.Context, mapID, groupID uuid.U
 	}, nil
 }
 
-// DeleteGroupMapPermission revokes groupID's per-map grant for mapID, if any.
+// DeleteGroupMapPermission revokes groupID's grant on mapID, if any.
 func (s *Store) DeleteGroupMapPermission(ctx context.Context, mapID, groupID uuid.UUID) error {
 	err := s.db.WithContext(ctx).
 		Where("map_uuid = ? AND group_id = ?", mapID, groupID).

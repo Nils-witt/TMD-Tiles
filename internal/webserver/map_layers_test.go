@@ -49,9 +49,8 @@ func TestReadLayerColorBody(t *testing.T) {
 	testColorBodyReader(t, readLayerColorBody)
 }
 
-// testColorBodyReader exercises read against the shared rules readColorBody
-// enforces (see readLayerColorBody/readGeoObjectGroupColorBody, its two
-// callers): a JSON object with a "#rrggbb" (or null) "color" field.
+// testColorBodyReader covers the rules readColorBody enforces for both its
+// callers.
 func testColorBodyReader(t *testing.T, read func(http.ResponseWriter, *http.Request) (*string, bool)) {
 	t.Helper()
 

@@ -8,8 +8,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// AuditLogEntry is one recorded administrative action: who (Actor) did what
-// (Action) to which resource (EntityType/EntityID), and when.
+// AuditLogEntry is one recorded administrative action.
 type AuditLogEntry struct {
 	ID         int64     `json:"id" gorm:"column:id;primaryKey;autoIncrement"`
 	OccurredAt time.Time `json:"occurredAt" gorm:"column:occurred_at;not null;default:now()"`
@@ -28,8 +27,7 @@ const (
 	maxAuditLogLimit     = 500
 )
 
-// AuditLogFilter holds optional filters for ListAuditLogs. A zero value
-// matches every entry, most recent first, capped at defaultAuditLogLimit.
+// AuditLogFilter filters ListAuditLogs; its zero value matches every entry.
 type AuditLogFilter struct {
 	Actor      string
 	Action     string
@@ -41,7 +39,7 @@ type AuditLogFilter struct {
 	Offset     int
 }
 
-// Scope applies f's set filters to db as additional WHERE conditions.
+// Scope applies f's set filters as WHERE conditions.
 func (f AuditLogFilter) Scope() func(*gorm.DB) *gorm.DB {
 	return func(db *gorm.DB) *gorm.DB {
 		if f.Actor != "" {
@@ -72,9 +70,8 @@ func (f AuditLogFilter) Scope() func(*gorm.DB) *gorm.DB {
 	}
 }
 
-// RecordAuditLog appends one entry to the audit log. Callers treat this as
-// best-effort observability (see internal/webserver/auditlog.Record): a failure
-// here is logged but never fails the mutating request it's describing.
+// RecordAuditLog appends one entry. Callers log a failure rather than fail the
+// request it describes (see auditlog.Record).
 func (s *Store) RecordAuditLog(ctx context.Context, actor, action, entityType, entityID, detail string) error {
 	e := AuditLogEntry{Actor: actor, Action: action, EntityType: entityType, EntityID: entityID, Detail: detail}
 
@@ -85,10 +82,8 @@ func (s *Store) RecordAuditLog(ctx context.Context, actor, action, entityType, e
 	return nil
 }
 
-// ListAuditLogs returns entries matching filter, most recent first. filter's
-// zero value matches every entry. filter.Limit defaults to
-// defaultAuditLogLimit and is capped at maxAuditLogLimit; filter.Offset below
-// zero is treated as zero.
+// ListAuditLogs returns entries newest first. filter.Limit defaults to
+// defaultAuditLogLimit and is capped at maxAuditLogLimit.
 func (s *Store) ListAuditLogs(ctx context.Context, filter AuditLogFilter) ([]AuditLogEntry, error) {
 	limit := filter.Limit
 	if limit <= 0 {

@@ -25,7 +25,6 @@ type groupRequest struct {
 	OIDCGroupClaim      string `json:"oidcGroupClaim"`
 }
 
-// permissions extracts the global Permissions fields carried by a groupRequest.
 func (req groupRequest) permissions() store.Permissions {
 	return store.Permissions{
 		CanCreate:           req.CanCreate,
@@ -39,14 +38,12 @@ func (req groupRequest) permissions() store.Permissions {
 	}
 }
 
-// groupFilterFromQuery builds a store.GroupFilter from r's query parameters.
 func groupFilterFromQuery(r *http.Request) store.GroupFilter {
 	return store.GroupFilter{Search: r.URL.Query().Get("search")}
 }
 
-// GroupsListHandler serves GET /groups: lists all groups. Open to any
-// authenticated user, same rationale as UsersListHandler (e.g. so a map
-// owner can pick a group to grant a per-map permission to).
+// GroupsListHandler serves GET /groups to any authenticated user, so map owners
+// can pick groups to grant.
 func GroupsListHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		groups, err := st.ListGroups(r.Context(), groupFilterFromQuery(r))
@@ -59,8 +56,7 @@ func GroupsListHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// GroupGetHandler serves GET /groups/{id}: fetches a single group. Open to
-// any authenticated user, same rationale as GroupsListHandler.
+// GroupGetHandler serves GET /groups/{id} to any authenticated user.
 func GroupGetHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "group id")
@@ -78,7 +74,7 @@ func GroupGetHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// GroupCreateHandler serves POST /groups (admin-only): creates a new group.
+// GroupCreateHandler serves POST /groups (admin-only).
 func GroupCreateHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req groupRequest
@@ -103,8 +99,7 @@ func GroupCreateHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// GroupUpdateHandler serves PUT /groups/{id} (admin-only): updates the
-// group's name, permission bundle, and OIDC linking field.
+// GroupUpdateHandler serves PUT /groups/{id} (admin-only).
 func GroupUpdateHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "group id")
@@ -140,9 +135,7 @@ func GroupUpdateHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// GroupDeleteHandler serves DELETE /groups/{id} (admin-only): removes the
-// group. Its memberships and per-map grants are removed via ON DELETE
-// CASCADE.
+// GroupDeleteHandler serves DELETE /groups/{id} (admin-only).
 //
 //nolint:dupl // structurally the same simple "delete by id" handler as SyncRemoteDeleteHandler; each entity's own delete endpoint follows this same idiom throughout the package, and a shared generic helper isn't worth the indirection for a handful of lines
 func GroupDeleteHandler(st *store.Store) http.HandlerFunc {

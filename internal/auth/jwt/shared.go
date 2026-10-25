@@ -1,5 +1,3 @@
-// Package jwt issues and verifies the JWTs tileserve-go uses for both human
-// login/refresh sessions (HS256, shared secret) and API-key authentication
-// (RS256, per-key registered public key) — see APIKeySigningKeyResolver and
-// ParseBearerToken.
+// Package jwt issues and verifies login JWTs (HS256, shared secret) and API-key
+// JWTs (RS256, per-key registered public key).
 package jwt

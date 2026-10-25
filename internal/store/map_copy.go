@@ -9,39 +9,31 @@ import (
 	"gorm.io/gorm"
 )
 
-// ErrMapCopyStale is returned by CopyMap when one of the versions to copy no
-// longer exists, i.e. it was deleted after the caller chose it.
+// ErrMapCopyStale reports a version deleted after the caller chose it.
 var ErrMapCopyStale = errors.New("a version disappeared while copying the map")
 
 // MapCopy describes one CopyMap call.
 type MapCopy struct {
-	// SourceID is the map to copy. The copy is always a plain, local map,
-	// even if the source is mirrored from a sync remote.
+	// The copy is always a local map, even if the source is synced.
 	SourceID uuid.UUID
-	// NewID is the copy's UUID. The caller picks it so it can put the
-	// version files in place under it before the rows are inserted.
+	// The caller picks NewID so it can put the version files in place before
+	// the rows are inserted.
 	NewID uuid.UUID
-	// Name is the copy's name.
-	Name string
-	// Versions are the versions to copy, with their geo object groups, geo
-	// objects (and their group membership), layers and the aliases pointing
-	// at them. It is the caller's job to pass only versions the acting user
-	// may see.
+	Name  string
+	// Versions are copied with everything attached to them. The caller must
+	// pass only versions the actor may see.
 	Versions []string
-	// Permissions copies the source's per-user and per-group grants too.
+	// Permissions copies the per-user and per-group grants too.
 	Permissions bool
 	// Actor creates and owns the copy.
 	Actor string
 }
 
-// CopyMap creates a copy of m.SourceID as a new map owned by m.Actor, in one
-// transaction. The copy keeps the source's visibility flags, and the chosen
-// versions keep their numbers, timestamps and authors; its current version
-// is the source's if that one is among them, and empty otherwise. Geo
-// objects get new UUIDs. Grants get the actor and the current time as
-// grantor and grant time. It returns ErrMapNotFound if the source doesn't
-// exist, ErrUserNotFound if the actor doesn't, and ErrMapCopyStale if any of
-// m.Versions is gone. It does not touch any files on disk.
+// CopyMap copies m.SourceID in one transaction, without touching files.
+// Visibility flags, version numbers, timestamps and authors are kept; the
+// current version only if it's among those copied. Geo objects get new UUIDs,
+// and grants the actor and the current time. It returns ErrMapNotFound,
+// ErrUserNotFound or ErrMapCopyStale.
 func (s *Store) CopyMap(ctx context.Context, m MapCopy) (MapRecord, error) {
 	ownerID, err := lookupUserID(ctx, s.db, m.Actor)
 	if err != nil {
@@ -65,7 +57,7 @@ func (s *Store) CopyMap(ctx context.Context, m MapCopy) (MapRecord, error) {
 		}
 
 		// Uploads number themselves from last_version, so it must stay above
-		// every version the copy holds and above any number the source retired.
+		// every copied version and every number the source retired.
 		var lastVersion int
 
 		err = tx.Raw(`
@@ -109,19 +101,15 @@ func (s *Store) CopyMap(ctx context.Context, m MapCopy) (MapRecord, error) {
 	return copied, nil
 }
 
-// copyStep is one INSERT ... SELECT of copyMapContents.
 type copyStep struct {
 	what string
 	sql  string
 	args []any
 }
 
-// copyMapContents copies m's versions and everything attached to them (geo
-// object groups, geo objects and their group membership, layers, aliases)
-// and, if asked, the source's grants, into the already-inserted copy
-// m.NewID. The version rows go first: everything else references them. Geo
-// object groups go before geo objects: their membership join rows FK-
-// reference the groups by name (see copyGeoObjectsAndGroupMembers).
+// copyMapContents inserts the version rows first, since everything references
+// them, and geo object groups before geo objects, whose memberships reference
+// the groups.
 func copyMapContents(tx *gorm.DB, m MapCopy) error {
 	res := tx.Exec(`
 		INSERT INTO map_versions (map_uuid, version, created_at, created_by, bounds)
@@ -193,20 +181,13 @@ func copyMapContents(tx *gorm.DB, m MapCopy) error {
 	return nil
 }
 
-// copyGeoObjectsAndGroupMembers copies m's geo objects (assigning each a
-// fresh UUID, as CopyMap documents) together with their geo object group
-// membership, which is keyed by that UUID and must therefore be rewritten to
-// match. The new UUIDs are UUIDv7s minted here rather than in SQL, since
-// Postgres only gained uuidv7() in version 18; they are minted in the source
-// rows' creation order so the copies sort the same way the originals do. The
-// old-to-new mapping is passed in as two parallel arrays that unnest pairs
-// back up, and a CTE carries it, so one statement can both insert the copied
-// objects and, joining geo_object_group_members back against the old UUID,
-// their membership under the new one. src is referenced twice (by the
-// geo_objects insert and by the final membership insert) but, per Postgres's
-// WITH semantics, is evaluated only once, so both see the same mapping; ins
-// (the geo_objects insert) isn't referenced again but, being a
-// data-modifying CTE, still runs to completion regardless.
+// copyGeoObjectsAndGroupMembers mints UUIDv7s in Go, since Postgres only gained
+// uuidv7() in version 18, in the source rows' creation order so the copies sort
+// the same way. The old-to-new mapping is passed as two parallel arrays
+// unnested into a CTE, so one statement inserts the objects and their
+// memberships. Postgres evaluates the src CTE once, so both inserts see the
+// same mapping, and runs the data-modifying ins CTE even though nothing
+// references it.
 func copyGeoObjectsAndGroupMembers(tx *gorm.DB, m MapCopy) error {
 	var oldIDs []string
 

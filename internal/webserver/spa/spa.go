@@ -1,8 +1,6 @@
-// Package spa serves a Vite-built single-page app out of an embedded
-// filesystem: a real file (a JS/CSS chunk, favicon, etc.) is served
-// directly, and any other path falls back to index.html so the app's own
-// client-side router (react-router) can take over — including a deep link
-// like /ui/ or a browser refresh on /login.
+// Package spa serves the embedded Vite single-page app, falling back to
+// index.html for any path that isn't a file so the client-side router handles
+// deep links and refreshes.
 package spa
 
 import (
@@ -13,8 +11,7 @@ import (
 	"strings"
 )
 
-// Handler builds an http.Handler serving the SPA built into distFS at the
-// "dist" subdirectory (see frontend/embed.go).
+// Handler serves the SPA in distFS's "dist" subdirectory.
 func Handler(distFS embed.FS) (http.Handler, error) {
 	sub, err := fs.Sub(distFS, "dist")
 	if err != nil {

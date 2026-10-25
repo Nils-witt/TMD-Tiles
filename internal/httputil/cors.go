@@ -14,24 +14,15 @@ const (
 	corsWildcardOrigin = "*"
 )
 
-// CORS wraps next with Cross-Origin Resource Sharing support for the given
-// allowedOrigins: exact origins such as "https://app.example.com", or "*"
-// to allow any origin. An empty list returns next unchanged, so CORS stays
-// off unless explicitly configured.
+// CORS allows exact origins or "*"; an empty allowedOrigins returns next
+// unchanged. Paths at or below one of excludedPaths, matched by whole segments,
+// bypass it, keeping same-origin endpoints such as login and the UI out of
+// cross-origin reach.
 //
-// Requests whose path is one of excludedPaths, or lies below one (segment
-// aware: "/login" covers "/login/oidc" but not "/loginfoo"), are passed to
-// next untouched. That keeps endpoints meant for same-origin use only, such
-// as login and the embedded UI, out of cross-origin reach.
-//
-// Access-Control-Allow-Credentials is never set: the API authenticates with
-// bearer tokens in the Authorization header, which a cross-origin caller
-// sends explicitly, and the only cookies (the OIDC login flow) are used in
-// top-level navigations that CORS doesn't govern.
-//
-// A preflight from an allowed origin is answered directly with 204 rather
-// than handed to next, since the method-scoped routes and RequireMethod
-// would otherwise reject the OPTIONS request with 405.
+// Access-Control-Allow-Credentials is never set: the API uses bearer tokens,
+// and the only cookies (the OIDC flow) are used in top-level navigations CORS
+// doesn't govern. Preflights are answered with 204 directly, since the
+// method-scoped routes would reject OPTIONS with 405.
 func CORS(allowedOrigins, excludedPaths []string, next http.Handler) http.Handler {
 	if len(allowedOrigins) == 0 {
 		return next
@@ -76,8 +67,6 @@ func CORS(allowedOrigins, excludedPaths []string, next http.Handler) http.Handle
 	})
 }
 
-// pathExcluded reports whether path equals one of excluded or lies below
-// one of them, matching on whole path segments.
 func pathExcluded(path string, excluded []string) bool {
 	for _, prefix := range excluded {
 		if path == prefix || strings.HasPrefix(path, prefix+"/") {

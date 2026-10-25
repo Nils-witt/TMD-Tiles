@@ -238,7 +238,6 @@ func TestMapsToSyncNewMapsDisabledExcludesUnselected(t *testing.T) {
 	}
 }
 
-// layerRoutes is a layer name shared by the reconcileLayers tests.
 const layerRoutes = "routes"
 
 func TestReconcileLayersUpsertNew(t *testing.T) {
@@ -333,8 +332,6 @@ func TestReconcileLayersEmptyBothSides(t *testing.T) {
 	}
 }
 
-// groupResidential is a geo object group name shared by the
-// reconcileGeoObjectGroups tests.
 const groupResidential = "residential"
 
 func TestReconcileGeoObjectGroupsUpsertNew(t *testing.T) {

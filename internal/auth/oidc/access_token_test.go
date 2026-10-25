@@ -17,8 +17,6 @@ import (
 
 const testKeyID = "test-key"
 
-// fakeProvider serves an OIDC discovery document and a JWKS holding key's
-// public half, so tokens signed with key verify against it.
 func fakeProvider(t *testing.T, key *rsa.PrivateKey) *httptest.Server {
 	t.Helper()
 
@@ -79,9 +77,6 @@ func testKey(t *testing.T) *rsa.PrivateKey {
 	return key
 }
 
-// accessTokenFixture is an AccessTokenAuthenticator trusting a login
-// provider and one additional issuer, each with its own signing key, and
-// accepting two audiences.
 type accessTokenFixture struct {
 	a                  *AccessTokenAuthenticator
 	loginIssuer, extra string
@@ -124,9 +119,6 @@ func accessClaims(issuer string, overrides jwt.MapClaims) jwt.MapClaims {
 	return c
 }
 
-// TestAccessTokenAuthenticatorVerify covers tokens that pass verification,
-// from either trusted issuer and with any accepted audience. It stops short
-// of account resolution, the only step that needs a database.
 func TestAccessTokenAuthenticatorVerify(t *testing.T) {
 	t.Parallel()
 
@@ -163,8 +155,6 @@ func TestAccessTokenAuthenticatorVerify(t *testing.T) {
 	}
 }
 
-// TestAccessTokenAuthenticatorRejects covers every path that must reject
-// (or decline to handle) a token before account resolution.
 func TestAccessTokenAuthenticatorRejects(t *testing.T) {
 	t.Parallel()
 

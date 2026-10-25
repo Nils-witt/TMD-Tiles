@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// mustExec runs sql against st's database, failing the test on error.
 func mustExec(t *testing.T, st *Store, sql string, args ...any) {
 	t.Helper()
 
@@ -18,8 +17,6 @@ func mustExec(t *testing.T, st *Store, sql string, args ...any) {
 	}
 }
 
-// insertTestUser inserts an OIDC-linked user created at createdAt, returning
-// its id.
 func insertTestUser(t *testing.T, st *Store, username, issuer, subject string, createdAt time.Time, canCreate, isAdmin bool) int64 {
 	t.Helper()
 
@@ -41,8 +38,7 @@ func TestMergeDuplicateOIDCSubjects(t *testing.T) {
 	subject, other := "sub-"+sfx, "other-"+sfx
 	keep, dup, alone := "keep-"+sfx, "dup-"+sfx, "alone-"+sfx
 
-	// Recreate the pre-merge state: two accounts sharing a subject, which
-	// the unique index would otherwise forbid.
+	// Recreate the pre-merge state of two accounts sharing a subject.
 	mustExec(t, st, `DROP INDEX `+oidcSubjectIndex)
 
 	now := time.Now()
@@ -157,9 +153,8 @@ func TestCreateOIDCUserConcurrentSameSubject(t *testing.T) {
 		t.Fatalf("FindUserByOIDCSubject = (%q, %v), want %q", found, err, usernames[0])
 	}
 
-	// A late loser of the race, deterministically: the subject is already
-	// linked, so the insert hits the unique index and the existing account
-	// comes back.
+	// A deterministic late loser: the subject is already linked, so the
+	// existing account comes back.
 	late, err := st.CreateOIDCUser(t.Context(), "late-"+sfx, "https://late.example.com", subject)
 	if err != nil || late.Username != usernames[0] {
 		t.Fatalf("CreateOIDCUser for a linked subject = (%q, %v), want %q", late.Username, err, usernames[0])

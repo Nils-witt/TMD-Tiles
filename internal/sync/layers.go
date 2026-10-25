@@ -12,10 +12,8 @@ import (
 	"nilswitt.dev/tileserve-go/internal/store"
 )
 
-// syncMapLayers reconciles rm's GeoJSON layers for every one of
-// remoteVersions. Unlike geo objects it isn't behind a remote setting: layers
-// are always mirrored. A remote that predates layers (404 on the list call)
-// is skipped without error, since it has none.
+// syncMapLayers always runs, unlike geo objects. A remote predating layers
+// (404) is skipped.
 func syncMapLayers(ctx context.Context, st *store.Store, client *Client, remote store.SyncRemote, rm store.MapRecord, remoteVersions []store.MapVersionRecord, logs *LogStore) error {
 	for _, v := range remoteVersions {
 		err := syncLayersForVersion(ctx, st, client, rm.UUID, v.Version, remote.ID, logs)
@@ -34,16 +32,13 @@ func syncMapLayers(ctx context.Context, st *store.Store, client *Client, remote 
 	return nil
 }
 
-// isNotFound reports whether err is the remote answering 404.
 func isNotFound(err error) bool {
 	statusErr, ok := errors.AsType[*StatusError](err)
 
 	return ok && statusErr.Status == http.StatusNotFound
 }
 
-// syncLayersForVersion reconciles mapID's layers for version against the
-// remote, via reconcileLayers. The remote's data is fetched only for layers
-// that are new or changed.
+// syncLayersForVersion only fetches data for new or changed layers.
 func syncLayersForVersion(ctx context.Context, st *store.Store, client *Client, mapID uuid.UUID, version string, remoteID uuid.UUID, logs *LogStore) error {
 	remoteLayers, err := client.ListMapLayers(ctx, mapID, version)
 	if err != nil {
@@ -65,7 +60,7 @@ func syncLayersForVersion(ctx context.Context, st *store.Store, client *Client, 
 		logs.logf(remoteID, "sync map %s: upserting %d layer(s), deleting %d layer(s) for version %s", mapID, len(toUpsert), len(toDelete), version)
 	}
 
-	// One notice per version, not per layer, and even if a later layer fails.
+	// One notice per version, even if a later layer fails.
 	if len(toUpsert) > 0 || len(toDelete) > 0 {
 		defer publishSynced(st, events.EntityMapVersionLayer, mapID, version)
 	}
@@ -86,9 +81,8 @@ func syncLayersForVersion(ctx context.Context, st *store.Store, client *Client, 
 	return nil
 }
 
-// pullLayer downloads one layer's document and stores it under the remote's
-// metadata. A layer that vanished on the remote since it was listed is
-// skipped; the next sync sees it gone.
+// pullLayer skips a layer that vanished on the remote since it was listed; the
+// next sync sees it gone.
 func pullLayer(ctx context.Context, st *store.Store, client *Client, mapID uuid.UUID, version string, info store.MapLayerInfo, remoteID uuid.UUID, logs *LogStore) error {
 	data, err := client.GetMapLayer(ctx, mapID, version, info.Name)
 	if isNotFound(err) {
@@ -108,12 +102,8 @@ func pullLayer(ctx context.Context, st *store.Store, client *Client, mapID uuid.
 	return nil
 }
 
-// reconcileLayers compares local against remote layer state for one map
-// version and reports what's needed to make local match: layers to create or
-// overwrite (toUpsert — new, or whose UpdatedAt differs from the local copy)
-// and names to delete (present locally, absent remotely). Remote layers whose
-// name isn't a valid layer name are ignored. Pure and DB-free so it's
-// directly unit-testable.
+// reconcileLayers returns layers to upsert (new, or UpdatedAt differs) and
+// names to delete, ignoring remote layers with invalid names.
 //
 //nolint:dupl // structurally the same as reconcileGeoObjectGroups; see that function's nolint for why
 func reconcileLayers(local, remote []store.MapLayerInfo) (toUpsert []store.MapLayerInfo, toDelete []string) {

@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -17,6 +18,11 @@ import (
 
 // ErrInvalidRefreshToken reports an unknown, expired or revoked refresh token.
 var ErrInvalidRefreshToken = errors.New("invalid refresh token")
+
+// errRefreshTokenReused marks, inside RotateRefreshToken, a token that was
+// already rotated while its session lives on. Callers only see
+// ErrInvalidRefreshToken.
+var errRefreshTokenReused = fmt.Errorf("%w: already used", ErrInvalidRefreshToken)
 
 type refreshTokenModel struct {
 	TokenHash string `gorm:"column:token_hash;primaryKey"`
@@ -77,78 +83,119 @@ type RotatedRefreshToken struct {
 // RotateRefreshToken revokes oldToken and issues its replacement in one
 // transaction, so each token is single-use. The replacement lives
 // lifetimes.Idle, but never past the session's lifetimes.Max. It returns
-// ErrInvalidRefreshToken for an unknown, expired or revoked token (reuse
-// signals theft) or a revoked or expired session. A token without a session
-// gets one, making it revocable from then on.
+// ErrInvalidRefreshToken for an unknown, expired or revoked token or a revoked
+// or expired session. Reuse of an already rotated token signals theft, so it
+// is also logged and audited. A token without a session gets one, making it
+// revocable from then on.
 func (s *Store) RotateRefreshToken(ctx context.Context, oldToken string, lifetimes SessionLifetimes) (RotatedRefreshToken, error) {
 	oldHash := hashRefreshToken(oldToken)
 
 	var rotated RotatedRefreshToken
 
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var (
-			oldExpiresAt     time.Time
-			sessionID        uuid.NullUUID
-			sessionStartedAt sql.NullTime
-			sessionRevoked   bool
-		)
-
-		// Checking the session here closes the race where a rotation commits
-		// between RevokeOIDCLoginSessions's two statements.
-		scanErr := tx.Raw(`
-			SELECT rt.username, rt.expires_at, rt.session_id, ls.created_at, ls.revoked_at IS NOT NULL
-			FROM refresh_tokens rt
-			LEFT JOIN login_sessions ls ON ls.id = rt.session_id
-			WHERE rt.token_hash = ? AND rt.revoked_at IS NULL
-			FOR UPDATE OF rt
-		`, oldHash).Row().Scan(&rotated.Username, &oldExpiresAt, &sessionID, &sessionStartedAt, &sessionRevoked)
-		if errors.Is(scanErr, sql.ErrNoRows) {
-			return ErrInvalidRefreshToken
+		old, err := lockRefreshToken(tx, oldHash)
+		if err != nil {
+			return err
 		}
 
-		if scanErr != nil {
-			return fmt.Errorf("look up refresh token: %w", scanErr)
-		}
+		rotated.Username, rotated.SessionID = old.username, old.sessionID.UUID
 
 		now := time.Now()
-		sessionExpired := sessionStartedAt.Valid && !now.Before(sessionStartedAt.Time.Add(lifetimes.Max))
-
-		if sessionRevoked || sessionExpired || now.After(oldExpiresAt) {
-			return ErrInvalidRefreshToken
+		if err := old.redeemable(now, lifetimes); err != nil {
+			return err
 		}
 
 		if err := tx.Model(&refreshTokenModel{}).Where("token_hash = ?", oldHash).Update("revoked_at", gorm.Expr("now()")).Error; err != nil {
 			return fmt.Errorf("revoke refresh token: %w", err)
 		}
 
-		rotated.SessionID = sessionID.UUID
-		startedAt := sessionStartedAt.Time
+		startedAt := old.sessionStartedAt.Time
 
-		if !sessionID.Valid {
-			id, newStartedAt, err := insertLoginSession(tx, rotated.Username, "")
+		if !old.sessionID.Valid {
+			rotated.SessionID, startedAt, err = insertLoginSession(tx, rotated.Username, "")
 			if err != nil {
 				return err
 			}
-
-			rotated.SessionID, startedAt = id, newStartedAt
 		}
 
 		rotated.ExpiresAt = lifetimes.refreshTokenExpiry(now, startedAt)
 		rotated.SessionExpiresAt = startedAt.Add(lifetimes.Max)
-
-		var err error
-
 		rotated.Token, err = insertRefreshToken(tx, rotated.Username, rotated.SessionID, rotated.ExpiresAt)
 
 		return err
 	})
-	if err != nil {
-		if errors.Is(err, ErrInvalidRefreshToken) {
-			return RotatedRefreshToken{}, ErrInvalidRefreshToken
-		}
+	if errors.Is(err, errRefreshTokenReused) {
+		s.recordRefreshTokenReuse(ctx, rotated.Username, rotated.SessionID)
+	}
 
+	if errors.Is(err, ErrInvalidRefreshToken) {
+		return RotatedRefreshToken{}, ErrInvalidRefreshToken
+	}
+
+	if err != nil {
 		return RotatedRefreshToken{}, err
 	}
 
 	return rotated, nil
+}
+
+// lockedRefreshToken is a refresh token row, locked for rotation, with its
+// session's state.
+type lockedRefreshToken struct {
+	username         string
+	expiresAt        time.Time
+	sessionID        uuid.NullUUID
+	sessionStartedAt sql.NullTime
+	isRevoked        bool
+	isSessionRevoked bool
+}
+
+// lockRefreshToken returns ErrInvalidRefreshToken for an unknown hash.
+// Checking the session here closes the race where a rotation commits between
+// RevokeOIDCLoginSessions's two statements.
+func lockRefreshToken(tx *gorm.DB, hash string) (lockedRefreshToken, error) {
+	var t lockedRefreshToken
+
+	err := tx.Raw(`
+		SELECT rt.username, rt.expires_at, rt.session_id, ls.created_at, rt.revoked_at IS NOT NULL, ls.revoked_at IS NOT NULL
+		FROM refresh_tokens rt
+		LEFT JOIN login_sessions ls ON ls.id = rt.session_id
+		WHERE rt.token_hash = ?
+		FOR UPDATE OF rt
+	`, hash).Row().Scan(&t.username, &t.expiresAt, &t.sessionID, &t.sessionStartedAt, &t.isRevoked, &t.isSessionRevoked)
+	if errors.Is(err, sql.ErrNoRows) {
+		return lockedRefreshToken{}, ErrInvalidRefreshToken
+	}
+
+	if err != nil {
+		return lockedRefreshToken{}, fmt.Errorf("look up refresh token: %w", err)
+	}
+
+	return t, nil
+}
+
+// redeemable reports errRefreshTokenReused for a token already rotated within
+// a live session, and ErrInvalidRefreshToken for any other reason it can't be
+// redeemed at now.
+func (t lockedRefreshToken) redeemable(now time.Time, lifetimes SessionLifetimes) error {
+	isSessionExpired := t.sessionStartedAt.Valid && !now.Before(t.sessionStartedAt.Time.Add(lifetimes.Max))
+
+	switch {
+	case t.isSessionRevoked || isSessionExpired:
+		return ErrInvalidRefreshToken
+	case t.isRevoked:
+		return errRefreshTokenReused
+	case now.After(t.expiresAt):
+		return ErrInvalidRefreshToken
+	}
+
+	return nil
+}
+
+// recordRefreshTokenReuse logs and audits a rotated refresh token presented
+// again. Either the legitimate client or a thief holds the newer token; which
+// one can't be told, so the session itself is left alone.
+func (s *Store) recordRefreshTokenReuse(ctx context.Context, username string, sessionID uuid.UUID) {
+	slog.WarnContext(ctx, "refresh token reused", "user", username, "session_id", sessionID)
+	s.recordAccountChange(ctx, "", "reuse_refresh_token", username, "session="+sessionID.String())
 }

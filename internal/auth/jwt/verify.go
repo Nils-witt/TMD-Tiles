@@ -113,6 +113,19 @@ func BearerTokenFromRequest(r *http.Request) string {
 	return tokenString
 }
 
+// UnverifiedKeyID returns the `kid` header of raw without verifying it, ""
+// for a token without one or no JWT at all. It is only fit for logging.
+func UnverifiedKeyID(raw string) string {
+	token, _, err := jwt.NewParser().ParseUnverified(raw, jwt.MapClaims{})
+	if err != nil {
+		return ""
+	}
+
+	kid, _ := token.Header["kid"].(string)
+
+	return kid
+}
+
 // ParseBearerToken validates the request's bearer token (see
 // BearerTokenFromRequest). A token without `kid` is a login JWT: it must name
 // a login session that hasn't been revoked, and its lifetime is capped at

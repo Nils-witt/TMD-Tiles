@@ -108,42 +108,56 @@ func CallbackHandler(auth *Authenticator, secret []byte, st *store.Store, lifeti
 
 		redirectTo, expectedState, expectedNonce := consumeOIDCFlowCookies(w, r)
 
+		ctx := r.Context()
+
 		if errParam := r.URL.Query().Get("error"); errParam != "" {
+			slog.WarnContext(ctx, "oidc login failed", "reason", "provider_error", "provider_error", errParam)
 			http.Error(w, "sign-in failed: "+errParam, http.StatusUnauthorized)
+
 			return
 		}
 
 		state := r.URL.Query().Get("state")
 		if expectedState == "" || subtle.ConstantTimeCompare([]byte(state), []byte(expectedState)) != 1 {
+			slog.WarnContext(ctx, "oidc login failed", "reason", "invalid_state")
 			http.Error(w, "invalid sign-in state", http.StatusBadRequest)
+
 			return
 		}
 
 		code := r.URL.Query().Get("code")
 		if code == "" {
+			slog.WarnContext(ctx, "oidc login failed", "reason", "missing_code")
 			http.Error(w, "missing authorization code", http.StatusBadRequest)
+
 			return
 		}
 
-		ctx := r.Context()
-
 		idToken, claims, err := auth.exchangeAndVerify(ctx, code, expectedNonce)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusUnauthorized)
+			slog.WarnContext(ctx, "oidc login failed", "reason", "token_verification", "error", err)
+			http.Error(w, "sign-in failed", http.StatusUnauthorized)
+
 			return
 		}
 
 		username, err := resolveOIDCUsername(ctx, st, idToken, claims, true)
 		if err != nil {
+			slog.ErrorContext(ctx, "failed to resolve oidc account", "oidc_subject", idToken.Subject, "error", err)
 			http.Error(w, "failed to resolve account", http.StatusInternalServerError)
+
 			return
 		}
 
 		token, refreshToken, err := issueOIDCSession(ctx, st, secret, username, claims.SID, lifetimes)
 		if err != nil {
+			slog.ErrorContext(ctx, "failed to start login session", "user", username, "error", err)
 			http.Error(w, "failed to issue token", http.StatusInternalServerError)
+
 			return
 		}
+
+		slog.InfoContext(ctx, "oidc login", "user", username, "oidc_issuer", idToken.Issuer)
 
 		fragment := url.Values{}
 		fragment.Set("token", token)
@@ -183,7 +197,7 @@ type oidcClaims struct {
 func (auth *Authenticator) exchangeAndVerify(ctx context.Context, code, expectedNonce string) (*oidc.IDToken, oidcClaims, error) {
 	oauth2Token, err := auth.oauth2Config.Exchange(ctx, code)
 	if err != nil {
-		return nil, oidcClaims{}, errors.New("failed to exchange authorization code")
+		return nil, oidcClaims{}, fmt.Errorf("exchange authorization code: %w", err)
 	}
 
 	rawIDToken, ok := oauth2Token.Extra("id_token").(string)
@@ -193,7 +207,7 @@ func (auth *Authenticator) exchangeAndVerify(ctx context.Context, code, expected
 
 	idToken, err := auth.verifier.Verify(ctx, rawIDToken)
 	if err != nil {
-		return nil, oidcClaims{}, errors.New("failed to verify id token")
+		return nil, oidcClaims{}, fmt.Errorf("verify id token: %w", err)
 	}
 
 	if expectedNonce == "" || subtle.ConstantTimeCompare([]byte(idToken.Nonce), []byte(expectedNonce)) != 1 {
@@ -202,7 +216,7 @@ func (auth *Authenticator) exchangeAndVerify(ctx context.Context, code, expected
 
 	var claims oidcClaims
 	if err := idToken.Claims(&claims); err != nil {
-		return nil, oidcClaims{}, errors.New("failed to read id token claims")
+		return nil, oidcClaims{}, fmt.Errorf("read id token claims: %w", err)
 	}
 
 	return idToken, claims, nil

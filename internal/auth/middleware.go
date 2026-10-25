@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -36,7 +37,9 @@ func Middleware(verifier jwt.Verifier, accessTokens AccessTokenAuthenticator, ne
 		}
 
 		if hadToken && !valid {
+			logRejectedToken(r)
 			http.Error(w, "invalid or expired token", http.StatusUnauthorized)
+
 			return
 		}
 
@@ -65,11 +68,25 @@ func serveAccessToken(w http.ResponseWriter, r *http.Request, accessTokens Acces
 	}
 
 	if err != nil {
+		slog.WarnContext(r.Context(), "rejected oidc access token", "error", err)
 		http.Error(w, "invalid or expired token", http.StatusUnauthorized)
+
 		return true
 	}
 
 	next.ServeHTTP(w, r.WithContext(ContextWithUsername(r.Context(), username)))
 
 	return true
+}
+
+// logRejectedToken warns of a rejected API-key JWT, naming the key it claims.
+// A rejected login JWT is usually one that expired, which clients handle by
+// refreshing, so it is only logged at debug level.
+func logRejectedToken(r *http.Request) {
+	if keyID := jwt.UnverifiedKeyID(jwt.BearerTokenFromRequest(r)); keyID != "" {
+		slog.WarnContext(r.Context(), "rejected api key token", "api_key_id", keyID)
+		return
+	}
+
+	slog.DebugContext(r.Context(), "rejected login token")
 }

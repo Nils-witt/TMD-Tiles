@@ -166,6 +166,17 @@ After a mutation succeeds, a handler calls `auditlog.Record` with a `Change` bui
 
 A mutation that skips `Record` sends no realtime notification.
 
+A few account changes come from no handler's mutation, so the store records them itself (`recordAccountChange`,
+the same audit row and events as `Record`), and logs them:
+
+- provisioning an account on its first OIDC login (`provision`)
+- group membership changing at sign-in to follow the IdP (`sync_groups`), and admin status with it (`grant_admin`,
+  `revoke_admin`), all with the actor `oidc-sync`
+- a rotated refresh token presented again (`reuse_refresh_token`), which hints at a stolen token
+
+Sign-ins, failed sign-ins, sign-outs and rejected API-key or OIDC access tokens are only logged. Audit log entries
+older than `-audit-log-retention` (365 days by default) are deleted daily.
+
 `events` has no dependencies on `store` or `webserver`, so both can publish to it without an import cycle. Events
 carry only identifiers, never entity data, so clients refetch through the permission-checked REST API. Publishing
 never blocks. A subscriber that falls behind gets a `resync` message instead.

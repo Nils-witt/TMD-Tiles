@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -78,12 +79,17 @@ func (s *Store) userByOIDCSubject(ctx context.Context, subject string) (UserReco
 	return u, nil
 }
 
+// insertOIDCUser records the provisioning in the audit log once the account
+// exists.
 func (s *Store) insertOIDCUser(ctx context.Context, username, issuer, subject string) (UserRecord, error) {
 	u := UserRecord{Username: username, OIDCIssuer: issuer, OIDCSubject: subject}
 
 	if err := s.db.WithContext(ctx).Create(&u).Error; err != nil {
 		return UserRecord{}, err
 	}
+
+	slog.InfoContext(ctx, "provisioned oidc account", "user", u.Username, "oidc_issuer", issuer)
+	s.recordAccountChange(ctx, oidcSyncActor, "provision", u.Username, fmt.Sprintf("issuer=%q", issuer))
 
 	return u, nil
 }

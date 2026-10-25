@@ -6,6 +6,7 @@ package auth
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"nilswitt.dev/tileserve-go/internal/auth/jwt"
@@ -91,9 +92,17 @@ func LogoutHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		if _, err := st.RevokeLoginSession(r.Context(), refreshToken); err != nil && !errors.Is(err, store.ErrInvalidRefreshToken) {
+		username, err := st.RevokeLoginSession(r.Context(), refreshToken)
+
+		switch {
+		case errors.Is(err, store.ErrInvalidRefreshToken):
+		case err != nil:
+			slog.ErrorContext(r.Context(), "failed to end login session", "error", err)
 			http.Error(w, "failed to sign out", http.StatusInternalServerError)
+
 			return
+		default:
+			slog.InfoContext(r.Context(), "signed out", "user", username)
 		}
 
 		w.WriteHeader(http.StatusNoContent)

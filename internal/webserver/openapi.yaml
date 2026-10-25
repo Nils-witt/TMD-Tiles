@@ -1828,7 +1828,11 @@ paths:
         Requires the acting user's `is_admin` permission. Returns entries most
         recent first. Every mutating admin/API action across users, maps,
         map permissions, aliases, version uploads, geo objects, api keys, and
-        sync remotes appends one entry here.
+        sync remotes appends one entry here. So do account changes made at
+        sign-in (entity type `user`, actions `provision`, `sync_groups`,
+        `grant_admin` and `revoke_admin`, actor `oidc-sync`) and a reused
+        refresh token (`reuse_refresh_token`, no actor). Entries older than
+        `-audit-log-retention` (365 days by default) are deleted.
       parameters:
         - name: actor
           in: query

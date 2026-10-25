@@ -25,7 +25,8 @@ version. A web UI is built into the binary, and the data lives in Postgres.
   without polling.
 - **MCP server.** `/mcp` lets AI agents read and edit maps, layers and geo objects. They use per-user MCP tokens,
   each limited to the grants it was created with.
-- **Audit log.** The server records every mutation, and admins can view the log in the UI.
+- **Audit log.** The server records every mutation, plus account changes made at sign-in and reused refresh tokens.
+  Admins can view the log in the UI, and entries are kept for a configurable time.
 - **Web UI.** A React app at `/ui/` covers maps (with a preview), users, groups, API keys, sync remotes and
   the audit log.
 
@@ -96,6 +97,7 @@ options are required.
 | `-oidc-admin-group` | `OIDC_ADMIN_GROUP` | `groups` claim value whose members are admins |
 | `-session-max-lifetime` | `SESSION_MAX_LIFETIME` | How long a login session lasts at most from sign-in, however often it is refreshed (default `168h`) |
 | `-session-idle-timeout` | `SESSION_IDLE_TIMEOUT` | How long a login session survives without being refreshed (default `24h`, at most the max lifetime) |
+| `-audit-log-retention` | `AUDIT_LOG_RETENTION` | How long audit log entries are kept (default `8760h`, 365 days; `0` keeps them forever) |
 
 Run `tileserve-go -h` to see the details of each option.
 

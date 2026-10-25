@@ -6,7 +6,7 @@ import { ApiClient, ApiError } from '../api/ApiClient.ts';
 import { AuthContext, type AuthState } from './AuthContext.ts';
 import { ROUTES } from '../routes.ts';
 
-/** A client for the unauthenticated refresh endpoint. */
+/** A client for the unauthenticated refresh and logout endpoints. */
 const anonymousApi = () => new ApiClient({ getToken: () => null });
 
 /** Reads the OIDC callback's hash fragment without touching it, so it is safe
@@ -52,6 +52,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [queryClient]);
 
   const logout = useCallback(() => {
+    const refreshToken = SessionManager.getRefreshToken();
+    if (refreshToken) {
+      // Signing out locally must not wait for, or depend on, the server;
+      // a failed request leaves the session to expire on its own.
+      anonymousApi()
+        .logout(refreshToken)
+        .catch(() => {});
+    }
     endSession();
     setSessionMessage(null);
   }, [endSession]);

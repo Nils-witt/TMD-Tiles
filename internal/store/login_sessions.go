@@ -28,31 +28,77 @@ type loginSessionModel struct {
 
 func (loginSessionModel) TableName() string { return "login_sessions" }
 
+// DefaultSessionLifetimes ends a session a week after sign-in, or a day after
+// it was last refreshed, whichever comes first.
+var DefaultSessionLifetimes = SessionLifetimes{Max: 7 * 24 * time.Hour, Idle: 24 * time.Hour}
+
+// SessionLifetimes bound how long a login session lasts.
+type SessionLifetimes struct {
+	// Max caps a session's age from sign-in, however often it is refreshed.
+	Max time.Duration
+	// Idle is each refresh token's lifetime, so a session that isn't
+	// refreshed within it ends.
+	Idle time.Duration
+}
+
+// Validate rejects non-positive lifetimes and an Idle longer than Max.
+func (l SessionLifetimes) Validate() error {
+	if l.Max <= 0 || l.Idle <= 0 {
+		return fmt.Errorf("session lifetimes must be positive, got max %s and idle %s", l.Max, l.Idle)
+	}
+
+	if l.Idle > l.Max {
+		return fmt.Errorf("session idle timeout %s exceeds the max lifetime %s", l.Idle, l.Max)
+	}
+
+	return nil
+}
+
+// refreshTokenExpiry gives a refresh token issued at now in a session started
+// at sessionStart Idle to live, but never past the session's end.
+func (l SessionLifetimes) refreshTokenExpiry(now, sessionStart time.Time) time.Time {
+	expiresAt := now.Add(l.Idle)
+	if sessionEnd := sessionStart.Add(l.Max); sessionEnd.Before(expiresAt) {
+		return sessionEnd
+	}
+
+	return expiresAt
+}
+
 // NewLoginSession is a started login session. Its ID goes into the login
 // JWT's "sid" claim.
 type NewLoginSession struct {
 	ID                    uuid.UUID
 	RefreshToken          string
 	RefreshTokenExpiresAt time.Time
+	// ExpiresAt is the session's end, which refreshing can't extend.
+	ExpiresAt time.Time
 }
 
 // CreateLoginSession starts a login session with its first refresh token.
 // oidcSID is "" for a provider that sends no sid.
-func (s *Store) CreateLoginSession(ctx context.Context, username, oidcSID string, refreshTTL time.Duration) (NewLoginSession, error) {
+func (s *Store) CreateLoginSession(ctx context.Context, username, oidcSID string, lifetimes SessionLifetimes) (NewLoginSession, error) {
 	var created NewLoginSession
 
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		id, err := insertLoginSession(tx, username, oidcSID)
+		id, startedAt, err := insertLoginSession(tx, username, oidcSID)
 		if err != nil {
 			return err
 		}
 
-		token, expiresAt, err := insertRefreshToken(tx, username, id, refreshTTL)
+		expiresAt := lifetimes.refreshTokenExpiry(startedAt, startedAt)
+
+		token, err := insertRefreshToken(tx, username, id, expiresAt)
 		if err != nil {
 			return err
 		}
 
-		created = NewLoginSession{ID: id, RefreshToken: token, RefreshTokenExpiresAt: expiresAt}
+		created = NewLoginSession{
+			ID:                    id,
+			RefreshToken:          token,
+			RefreshTokenExpiresAt: expiresAt,
+			ExpiresAt:             startedAt.Add(lifetimes.Max),
+		}
 
 		return nil
 	})
@@ -63,18 +109,75 @@ func (s *Store) CreateLoginSession(ctx context.Context, username, oidcSID string
 	return created, nil
 }
 
-func insertLoginSession(tx *gorm.DB, username, oidcSID string) (uuid.UUID, error) {
-	id, err := uuid.NewV7()
+// insertLoginSession sets created_at from this process's clock, which the
+// session's lifetime is later measured against.
+func insertLoginSession(tx *gorm.DB, username, oidcSID string) (id uuid.UUID, startedAt time.Time, err error) {
+	id, err = uuid.NewV7()
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("generate login session id: %w", err)
+		return uuid.Nil, time.Time{}, fmt.Errorf("generate login session id: %w", err)
 	}
 
-	ls := loginSessionModel{ID: id, Username: username, OIDCSID: oidcSID}
+	startedAt = time.Now()
+
+	ls := loginSessionModel{ID: id, Username: username, OIDCSID: oidcSID, CreatedAt: startedAt}
 	if err := tx.Create(&ls).Error; err != nil {
-		return uuid.Nil, fmt.Errorf("insert login session: %w", err)
+		return uuid.Nil, time.Time{}, fmt.Errorf("insert login session: %w", err)
 	}
 
-	return id, nil
+	return id, startedAt, nil
+}
+
+// RevokeLoginSession ends the login session refreshToken belongs to, with all
+// its refresh tokens and login JWTs, as signing out does, and returns the
+// session's account. A token that was already rotated still names its
+// session, so it ends it too: whoever holds an old token of a session may end
+// it, never continue it. It returns ErrInvalidRefreshToken for an unknown
+// token.
+func (s *Store) RevokeLoginSession(ctx context.Context, refreshToken string) (username string, err error) {
+	hash := hashRefreshToken(refreshToken)
+
+	var sessionID uuid.NullUUID
+
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		scanErr := tx.Raw(`SELECT username, session_id FROM refresh_tokens WHERE token_hash = ?`, hash).
+			Row().Scan(&username, &sessionID)
+		if errors.Is(scanErr, sql.ErrNoRows) {
+			return ErrInvalidRefreshToken
+		}
+
+		if scanErr != nil {
+			return fmt.Errorf("look up refresh token: %w", scanErr)
+		}
+
+		// A token from before login sessions existed is its own session.
+		if !sessionID.Valid {
+			return tx.Model(&refreshTokenModel{}).
+				Where("token_hash = ? AND revoked_at IS NULL", hash).
+				Update("revoked_at", gorm.Expr("now()")).Error
+		}
+
+		err := tx.Model(&loginSessionModel{}).
+			Where("id = ? AND revoked_at IS NULL", sessionID.UUID).
+			Update("revoked_at", gorm.Expr("now()")).Error
+		if err != nil {
+			return fmt.Errorf("revoke login session: %w", err)
+		}
+
+		return revokeSessionRefreshTokens(tx, []loginSessionModel{{ID: sessionID.UUID}})
+	})
+	if errors.Is(err, ErrInvalidRefreshToken) {
+		return "", ErrInvalidRefreshToken
+	}
+
+	if err != nil {
+		return "", fmt.Errorf("revoke login session: %w", err)
+	}
+
+	if sessionID.Valid {
+		s.loginSessionCache.invalidate(sessionID.UUID)
+	}
+
+	return username, nil
 }
 
 // LoginSessionActive runs on every login-JWT request, so results are cached. A

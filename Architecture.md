@@ -83,7 +83,9 @@ between the literal `/maps/{id}/version/{version}/<sub-resource>` routes and the
 request context. It accepts three kinds of token:
 
 1. **Login JWTs.** HS256 with the shared secret, issued by the OIDC callback and `/refresh`, and backed by
-   a login session row.
+   a login session row. A session ends when it is revoked (`/logout`, OIDC back-channel logout), when it isn't
+   refreshed within `-session-idle-timeout`, or `-session-max-lifetime` after sign-in. A login JWT never outlives
+   its session.
 2. **API-key JWTs.** RS256, signed by the client, with the API key's UUID as `kid`. The token is verified against the
    registered public key. The identity comes from the key's database row, not from `sub`, and the lifetime is capped.
 3. **OIDC access tokens** (optional). These are tried first, picked by issuer, and verified against that issuer's
@@ -212,7 +214,7 @@ through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`. The page an
 | `internal/router` | The route table: every route, its auth guard, and the CORS wrapper |
 | `internal/store` | Postgres persistence, schema migration, read caches |
 | `internal/access` | Permission rules (`Policy`) and the test fake `accesstest` |
-| `internal/auth` | Refresh, bearer-token middleware, MCP-token middleware |
+| `internal/auth` | Refresh, logout, bearer-token middleware, MCP-token middleware |
 | `internal/auth/jwt` | Issuing and verifying login and API-key JWTs |
 | `internal/auth/oidc` | OIDC login, account provisioning, group sync, back-channel logout, access tokens |
 | `internal/webserver` | REST handlers (one file per resource), `/ws`, the OpenAPI spec |

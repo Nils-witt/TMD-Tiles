@@ -49,20 +49,18 @@ func hashRefreshToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func insertRefreshToken(tx *gorm.DB, username string, sessionID uuid.UUID, ttl time.Duration) (token string, expiresAt time.Time, err error) {
-	token, err = newRefreshTokenValue()
+func insertRefreshToken(tx *gorm.DB, username string, sessionID uuid.UUID, expiresAt time.Time) (string, error) {
+	token, err := newRefreshTokenValue()
 	if err != nil {
-		return "", time.Time{}, err
+		return "", err
 	}
-
-	expiresAt = time.Now().Add(ttl)
 
 	rt := refreshTokenModel{TokenHash: hashRefreshToken(token), Username: username, SessionID: &sessionID, ExpiresAt: expiresAt}
 	if err := tx.Create(&rt).Error; err != nil {
-		return "", time.Time{}, fmt.Errorf("insert refresh token: %w", err)
+		return "", fmt.Errorf("insert refresh token: %w", err)
 	}
 
-	return token, expiresAt, nil
+	return token, nil
 }
 
 // RotatedRefreshToken is the account and login session of the redeemed token,
@@ -72,34 +70,38 @@ type RotatedRefreshToken struct {
 	SessionID uuid.UUID
 	Token     string
 	ExpiresAt time.Time
+	// SessionExpiresAt is the session's end, which refreshing can't extend.
+	SessionExpiresAt time.Time
 }
 
 // RotateRefreshToken revokes oldToken and issues its replacement in one
-// transaction, so each token is single-use. It returns ErrInvalidRefreshToken
-// for an unknown, expired or revoked token (reuse signals theft) or a revoked
-// session. A token without a session gets one, making it revocable from then
-// on.
-func (s *Store) RotateRefreshToken(ctx context.Context, oldToken string, ttl time.Duration) (RotatedRefreshToken, error) {
+// transaction, so each token is single-use. The replacement lives
+// lifetimes.Idle, but never past the session's lifetimes.Max. It returns
+// ErrInvalidRefreshToken for an unknown, expired or revoked token (reuse
+// signals theft) or a revoked or expired session. A token without a session
+// gets one, making it revocable from then on.
+func (s *Store) RotateRefreshToken(ctx context.Context, oldToken string, lifetimes SessionLifetimes) (RotatedRefreshToken, error) {
 	oldHash := hashRefreshToken(oldToken)
 
 	var rotated RotatedRefreshToken
 
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var (
-			oldExpiresAt   time.Time
-			sessionID      uuid.NullUUID
-			sessionRevoked bool
+			oldExpiresAt     time.Time
+			sessionID        uuid.NullUUID
+			sessionStartedAt sql.NullTime
+			sessionRevoked   bool
 		)
 
 		// Checking the session here closes the race where a rotation commits
 		// between RevokeOIDCLoginSessions's two statements.
 		scanErr := tx.Raw(`
-			SELECT rt.username, rt.expires_at, rt.session_id, ls.revoked_at IS NOT NULL
+			SELECT rt.username, rt.expires_at, rt.session_id, ls.created_at, ls.revoked_at IS NOT NULL
 			FROM refresh_tokens rt
 			LEFT JOIN login_sessions ls ON ls.id = rt.session_id
 			WHERE rt.token_hash = ? AND rt.revoked_at IS NULL
 			FOR UPDATE OF rt
-		`, oldHash).Row().Scan(&rotated.Username, &oldExpiresAt, &sessionID, &sessionRevoked)
+		`, oldHash).Row().Scan(&rotated.Username, &oldExpiresAt, &sessionID, &sessionStartedAt, &sessionRevoked)
 		if errors.Is(scanErr, sql.ErrNoRows) {
 			return ErrInvalidRefreshToken
 		}
@@ -108,7 +110,10 @@ func (s *Store) RotateRefreshToken(ctx context.Context, oldToken string, ttl tim
 			return fmt.Errorf("look up refresh token: %w", scanErr)
 		}
 
-		if sessionRevoked || time.Now().After(oldExpiresAt) {
+		now := time.Now()
+		sessionExpired := sessionStartedAt.Valid && !now.Before(sessionStartedAt.Time.Add(lifetimes.Max))
+
+		if sessionRevoked || sessionExpired || now.After(oldExpiresAt) {
 			return ErrInvalidRefreshToken
 		}
 
@@ -117,18 +122,23 @@ func (s *Store) RotateRefreshToken(ctx context.Context, oldToken string, ttl tim
 		}
 
 		rotated.SessionID = sessionID.UUID
+		startedAt := sessionStartedAt.Time
+
 		if !sessionID.Valid {
-			id, err := insertLoginSession(tx, rotated.Username, "")
+			id, newStartedAt, err := insertLoginSession(tx, rotated.Username, "")
 			if err != nil {
 				return err
 			}
 
-			rotated.SessionID = id
+			rotated.SessionID, startedAt = id, newStartedAt
 		}
+
+		rotated.ExpiresAt = lifetimes.refreshTokenExpiry(now, startedAt)
+		rotated.SessionExpiresAt = startedAt.Add(lifetimes.Max)
 
 		var err error
 
-		rotated.Token, rotated.ExpiresAt, err = insertRefreshToken(tx, rotated.Username, rotated.SessionID, ttl)
+		rotated.Token, err = insertRefreshToken(tx, rotated.Username, rotated.SessionID, rotated.ExpiresAt)
 
 		return err
 	})

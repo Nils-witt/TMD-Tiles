@@ -18,9 +18,10 @@ func (r *routes) register() {
 		_, _ = w.Write([]byte("ok"))
 	})
 	mux.HandleFunc("/version", webserver.VersionHandler(r.InstanceName, r.ServerUUID))
-	mux.HandleFunc("/refresh", auth.RefreshHandler(r.JWTSecret, st))
+	mux.HandleFunc("/refresh", auth.RefreshHandler(r.JWTSecret, st, r.SessionLifetimes))
+	mux.HandleFunc("/logout", auth.LogoutHandler(st))
 	mux.HandleFunc("/login/oidc", oidc.LoginHandler(r.OIDC))
-	mux.HandleFunc("/login/oidc/callback", oidc.CallbackHandler(r.OIDC, r.JWTSecret, st))
+	mux.HandleFunc("/login/oidc/callback", oidc.CallbackHandler(r.OIDC, r.JWTSecret, st, r.SessionLifetimes))
 	mux.HandleFunc("/login/oidc/backchannel-logout", oidc.BackchannelLogoutHandler(r.OIDC, st))
 
 	// The unpinned "/" catches "/", "/login", "/ui" and deep links without

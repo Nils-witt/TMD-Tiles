@@ -171,6 +171,24 @@ export class ApiClient {
     return (await res.json()) as LoginResponse;
   }
 
+  /** POST /logout: ends the login session the refresh token belongs to, so
+   * its tokens stop working on the server too. `keepalive` lets the request
+   * finish even if the page navigates away right after. */
+  async logout(refreshToken: string): Promise<void> {
+    const res = await fetch('/logout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+      keepalive: true,
+    });
+    if (!res.ok) {
+      throw new ApiError(
+        (await res.text()) || `logout failed with status ${res.status}`,
+        res.status,
+      );
+    }
+  }
+
   private async getPublicJson<T>(path: string): Promise<T> {
     const res = await fetch(path);
     if (!res.ok) throw new ApiError(`request failed with status ${res.status}`, res.status);

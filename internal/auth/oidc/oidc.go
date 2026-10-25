@@ -100,7 +100,7 @@ func LoginHandler(auth *Authenticator) http.HandlerFunc {
 // and issues a login JWT and refresh token. They are handed over in the
 // redirect's URL fragment, never a query parameter, so they stay out of server
 // logs and Referer headers.
-func CallbackHandler(auth *Authenticator, secret []byte, st *store.Store) http.HandlerFunc {
+func CallbackHandler(auth *Authenticator, secret []byte, st *store.Store, lifetimes store.SessionLifetimes) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !httputil.RequireMethod(w, r, http.MethodGet) {
 			return
@@ -139,7 +139,7 @@ func CallbackHandler(auth *Authenticator, secret []byte, st *store.Store) http.H
 			return
 		}
 
-		token, refreshToken, err := issueOIDCSession(ctx, st, secret, username, claims.SID)
+		token, refreshToken, err := issueOIDCSession(ctx, st, secret, username, claims.SID, lifetimes)
 		if err != nil {
 			http.Error(w, "failed to issue token", http.StatusInternalServerError)
 			return
@@ -247,13 +247,13 @@ func syncOIDCGroups(ctx context.Context, st *store.Store, username string, claim
 	}
 }
 
-func issueOIDCSession(ctx context.Context, st *store.Store, secret []byte, username, sid string) (token, refreshToken string, err error) {
-	session, err := st.CreateLoginSession(ctx, username, sid, jwt.RefreshTokenTTL)
+func issueOIDCSession(ctx context.Context, st *store.Store, secret []byte, username, sid string, lifetimes store.SessionLifetimes) (token, refreshToken string, err error) {
+	session, err := st.CreateLoginSession(ctx, username, sid, lifetimes)
 	if err != nil {
 		return "", "", err
 	}
 
-	token, err = jwt.IssueLoginToken(secret, username, session.ID)
+	token, err = jwt.IssueLoginToken(secret, username, session.ID, session.ExpiresAt)
 	if err != nil {
 		return "", "", err
 	}

@@ -23,17 +23,19 @@ import (
 )
 
 // corsExcludedPaths are only meant to be used same-origin, from the UI itself.
-var corsExcludedPaths = []string{"/login", "/refresh", "/ui"}
+var corsExcludedPaths = []string{"/login", "/logout", "/refresh", "/ui"}
 
 // Deps is what the route table is built from. AccessTokens is nil when not
 // configured.
 type Deps struct {
-	Store        *store.Store
-	JWTSecret    []byte
-	OIDC         *oidc.Authenticator
-	AccessTokens auth.AccessTokenAuthenticator
-	SyncManager  *sync.Manager
-	Hub          *events.Hub
+	Store     *store.Store
+	JWTSecret []byte
+	// SessionLifetimes bound login sessions started by OIDC login.
+	SessionLifetimes store.SessionLifetimes
+	OIDC             *oidc.Authenticator
+	AccessTokens     auth.AccessTokenAuthenticator
+	SyncManager      *sync.Manager
+	Hub              *events.Hub
 
 	SPA http.Handler
 

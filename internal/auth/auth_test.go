@@ -246,12 +246,12 @@ func TestParseBearerTokenLoginSession(t *testing.T) {
 	activeID := uuid.New()
 	revokedID := uuid.New()
 
-	activeToken, err := authjwt.IssueLoginToken(secret, testUsername, activeID)
+	activeToken, err := authjwt.IssueLoginToken(secret, testUsername, activeID, time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatalf("IssueLoginToken: %v", err)
 	}
 
-	revokedToken, err := authjwt.IssueLoginToken(secret, testUsername, revokedID)
+	revokedToken, err := authjwt.IssueLoginToken(secret, testUsername, revokedID, time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatalf("IssueLoginToken: %v", err)
 	}

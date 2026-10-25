@@ -91,8 +91,11 @@ paths:
         or a previous call to this endpoint) for a new login JWT, without re-sending credentials.
         The refresh token is single-use: this call also revokes it and
         returns a new one to use next time. Both continue the same login
-        session, so a refresh token whose session was ended by an OIDC
-        back-channel logout is rejected.
+        session, so a refresh token whose session was ended (by POST /logout
+        or an OIDC back-channel logout) is rejected. A refresh token lives
+        -session-idle-timeout (24h by default), and a session ends
+        -session-max-lifetime (7 days by default) after sign-in however often
+        it is refreshed; the login JWT never outlives its session.
       security: []
       requestBody:
         required: true
@@ -115,6 +118,45 @@ paths:
                 $ref: "#/components/schemas/ErrorMessage"
         "401":
           description: Invalid, expired, or already-used refresh token
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "413":
+          description: Request body larger than 1 MiB
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+  /logout:
+    post:
+      tags: [auth]
+      summary: Sign out, ending the login session
+      description: >-
+        Ends the login session the refresh token belongs to: its refresh
+        tokens and login JWTs stop working at once. A refresh token that was
+        already rotated still names its session and ends it too. An unknown
+        token also gets 204, so the endpoint reveals nothing about which
+        tokens exist, and signing out twice isn't an error.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+      responses:
+        "204":
+          description: Signed out, or the token was unknown
+        "400":
+          description: Invalid request body
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "413":
+          description: Request body larger than 1 MiB
           content:
             text/plain:
               schema:

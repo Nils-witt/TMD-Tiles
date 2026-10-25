@@ -48,7 +48,15 @@ func RequirePermission(w http.ResponseWriter, r *http.Request, st *store.Store, 
 }
 
 // RequireAdmin answers 403 for a non-admin, returning whether to continue.
+// A request authenticated with an API key is refused even if the key's user is
+// an admin: API keys serve automation and sync, which never need admin
+// routes, so a leaked key can't manage users, keys or sync remotes.
 func RequireAdmin(w http.ResponseWriter, r *http.Request, st *store.Store) bool {
+	if _, isAPIKey := auth.APIKeyIDFromContext(r.Context()); isAPIKey {
+		http.Error(w, "forbidden: api keys can't use admin routes", http.StatusForbidden)
+		return false
+	}
+
 	return RequirePermission(w, r, st, func(p store.Permissions) bool { return p.IsAdmin })
 }
 

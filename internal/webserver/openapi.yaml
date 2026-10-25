@@ -2742,7 +2742,8 @@ components:
         key's id. API key tokens must be short-lived (no more than 15
         minutes between `iat` and `exp`) — the caller mints and signs a
         fresh one for each use rather than reusing a single long-lived
-        token. If the server is configured with
+        token. API key tokens never reach admin-only routes, even when the
+        key's user is an admin: those answer 403. If the server is configured with
         `-oidc-access-token-audience`, a third kind is also accepted: an
         access token issued by the OpenID Connect login provider or one of
         `-oidc-access-token-issuers` (recognized by its `iss` claim),

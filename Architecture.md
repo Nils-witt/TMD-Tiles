@@ -106,6 +106,9 @@ permissions combine:
 - version visibility (older versions can be hidden from viewers)
 - the narrower scope of an API key (maps and versions) or an MCP token (maps)
 
+Admin-only routes (`guardAdmin`) also refuse API keys, whoever they belong to: they serve automation and sync, which
+never need those routes, so a leaked key can't manage users, keys or sync remotes.
+
 The `require*` helpers in `webserver` (`authz.go`, `maps.go`) only turn `Policy`'s answers into 403, 404 or 500
 responses. The REST handlers, the WebSocket event filter and the map copy all go through the same `Policy`, so they
 apply the same rules. `accesstest.Store` is an in-memory fake that lets the rules be tested without Postgres.

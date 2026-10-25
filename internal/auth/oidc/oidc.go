@@ -10,7 +10,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -255,8 +255,7 @@ func resolveOIDCUsername(ctx context.Context, st *store.Store, idToken *oidc.IDT
 // doesn't lock its members out.
 func syncOIDCGroups(ctx context.Context, st *store.Store, username string, claims oidcClaims) {
 	if err := st.SyncGroupMembershipByOIDCClaims(ctx, username, claims.Groups); err != nil {
-		//nolint:gosec // G706 false positive: username here is always either an already-resolved local account name or one just assigned by CreateOIDCUser, never raw ID-token claim text; %q also quotes/escapes it against log-line forgery, matching this file's other log.Printf calls
-		log.Printf("oidc: %q: sync group membership failed: %v", username, err)
+		slog.Error("failed to sync oidc group membership", "user", username, "error", err)
 	}
 }
 

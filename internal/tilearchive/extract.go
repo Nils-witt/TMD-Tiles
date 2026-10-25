@@ -8,7 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -212,7 +212,7 @@ func extractTar(tarPath, destDir string, gzipped bool, budget *extractBudget) er
 // invalid name).
 func extractTarEntry(tr *tar.Reader, hdr *tar.Header, cleanDest string, budget *extractBudget) error {
 	if hdr.Typeflag == tar.TypeSymlink || hdr.Typeflag == tar.TypeLink {
-		log.Printf("tilearchive: skipping symlink entry %q", hdr.Name)
+		slog.Warn("skipping symlink archive entry", "entry", hdr.Name)
 		return nil
 	}
 
@@ -220,7 +220,7 @@ func extractTarEntry(tr *tar.Reader, hdr *tar.Header, cleanDest string, budget *
 
 	name := hdr.Name
 	if strings.Contains(name, "..") {
-		log.Printf("tilearchive: skipping tar entry with parent traversal %q", name)
+		slog.Warn("skipping archive entry with parent traversal", "entry", name)
 		return nil
 	}
 
@@ -238,7 +238,7 @@ func extractTarEntry(tr *tar.Reader, hdr *tar.Header, cleanDest string, budget *
 	}
 
 	if hdr.Typeflag != tar.TypeReg {
-		log.Printf("tilearchive: skipping non-regular entry %q", hdr.Name)
+		slog.Warn("skipping non-regular archive entry", "entry", hdr.Name)
 		return nil
 	}
 
@@ -263,12 +263,12 @@ func extractZip(zipPath, destDir string, budget *extractBudget) error {
 
 	for _, f := range zr.File {
 		if f.Mode()&os.ModeSymlink != 0 {
-			log.Printf("tilearchive: skipping symlink entry %q", f.Name)
+			slog.Warn("skipping symlink archive entry", "entry", f.Name)
 			continue
 		}
 
 		if strings.Contains(f.Name, "..") {
-			log.Printf("tilearchive: skipping zip entry with parent traversal %q", f.Name)
+			slog.Warn("skipping archive entry with parent traversal", "entry", f.Name)
 			continue
 		}
 
@@ -301,13 +301,13 @@ func extractZip(zipPath, destDir string, budget *extractBudget) error {
 // or a path escaping cleanDest.
 func resolveExtractTarget(cleanDest, name string) (targetPath string, ok bool) {
 	if err := validateExtractedEntryName(name); err != nil {
-		log.Printf("tilearchive: skipping entry: %v", err)
+		slog.Warn("skipping invalid archive entry", "entry", name, "error", err)
 		return "", false
 	}
 
 	targetPath = filepath.Join(cleanDest, strings.Trim(name, "/"))
 	if targetPath != cleanDest && !strings.HasPrefix(targetPath, cleanDest+string(os.PathSeparator)) {
-		log.Printf("tilearchive: skipping entry with illegal path %q", name)
+		slog.Warn("skipping archive entry with illegal path", "entry", name)
 		return "", false
 	}
 

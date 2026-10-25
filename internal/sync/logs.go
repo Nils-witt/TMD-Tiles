@@ -2,7 +2,7 @@ package sync
 
 import (
 	"fmt"
-	"log"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -14,7 +14,7 @@ import (
 const maxLogEntriesPerRemote = 200
 
 // LogStore is an in-memory ring buffer of recent sync activity per remote, for
-// the admin UI. Every entry is also written to the process log.
+// the admin UI. Every entry is also logged.
 type LogStore struct {
 	mu      sync.Mutex
 	entries map[uuid.UUID][]store.SyncLogEntry
@@ -25,19 +25,21 @@ func newLogStore() *LogStore {
 }
 
 func (s *LogStore) logf(remoteID uuid.UUID, format string, args ...any) {
-	s.record(remoteID, "info", fmt.Sprintf(format, args...))
+	msg := fmt.Sprintf(format, args...)
+	slog.Info(msg, "remote_id", remoteID)
+	s.record(remoteID, "info", msg)
 }
 
 // errf must be used for every error a sync pass encounters: map syncs run
 // concurrently and errgroup only surfaces the first failure, so recording each
 // one here is what makes the rest observable.
 func (s *LogStore) errf(remoteID uuid.UUID, format string, args ...any) {
-	s.record(remoteID, "error", "ERROR: "+fmt.Sprintf(format, args...))
+	msg := fmt.Sprintf(format, args...)
+	slog.Error(msg, "remote_id", remoteID)
+	s.record(remoteID, "error", "ERROR: "+msg)
 }
 
 func (s *LogStore) record(remoteID uuid.UUID, level, msg string) {
-	log.Print(msg)
-
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

@@ -3,7 +3,7 @@
 package auditlog
 
 import (
-	"log"
+	"log/slog"
 	"net/http"
 
 	"nilswitt.dev/tileserve-go/internal/auth"
@@ -19,9 +19,7 @@ func Record(r *http.Request, st *store.Store, c Change) {
 	actor := auth.UsernameFromContext(r.Context())
 
 	if err := st.RecordAuditLog(r.Context(), actor, c.action, c.entity, c.entityID, c.detail); err != nil {
-		// %q escapes newlines, so attacker-influenced names can't forge log
-		// lines.
-		log.Printf("record audit log (actor=%q action=%s entityType=%s entityId=%q): %v", actor, c.action, c.entity, c.entityID, err)
+		slog.Error("failed to record audit log", "actor", actor, "action", c.action, "entity_type", c.entity, "entity_id", c.entityID, "error", err)
 	} else {
 		st.PublishEvent(events.Event{Type: events.TypeChange, Entity: events.EntityAuditLog, Action: events.ActionCreate})
 	}

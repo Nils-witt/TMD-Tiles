@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -202,7 +202,7 @@ func ensureTileIndex(versionDir string) error {
 		return fmt.Errorf("stat index.json: %w", err)
 	}
 
-	log.Printf("backfilling missing tile index for %s", versionDir)
+	slog.Info("backfilling missing tile index", "path", versionDir)
 
 	return WriteTileIndex(versionDir)
 }

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -118,7 +118,7 @@ func ensureVersionArchive(versionDir, archivePath string, mode fs.FileMode) erro
 			return nil
 		}
 
-		log.Printf("setting mode of version archive %s to %#o", archivePath, mode)
+		slog.Info("setting mode of version archive", "path", archivePath, "mode", fmt.Sprintf("%#o", mode))
 
 		if err := os.Chmod(archivePath, mode); err != nil {
 			return fmt.Errorf("set mode of %s: %w", archivePath, err)
@@ -131,7 +131,7 @@ func ensureVersionArchive(versionDir, archivePath string, mode fs.FileMode) erro
 		return fmt.Errorf("stat %s: %w", archivePath, err)
 	}
 
-	log.Printf("backfilling missing version archive %s", archivePath)
+	slog.Info("backfilling missing version archive", "path", archivePath)
 
 	return WriteVersionArchive(versionDir, archivePath, mode)
 }

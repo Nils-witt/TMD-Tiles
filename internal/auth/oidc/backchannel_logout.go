@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -72,7 +72,7 @@ func BackchannelLogoutHandler(auth *Authenticator, sessions SessionRevoker) http
 
 		target, err := auth.verifyLogoutToken(r.Context(), rawToken, time.Now())
 		if err != nil {
-			log.Printf("oidc: back-channel logout: rejected logout token: %v", err)
+			slog.Warn("rejected back-channel logout token", "error", err)
 			writeLogoutError(w, "invalid_request", "invalid logout_token")
 
 			return
@@ -80,13 +80,13 @@ func BackchannelLogoutHandler(auth *Authenticator, sessions SessionRevoker) http
 
 		revoked, err := sessions.RevokeOIDCLoginSessions(r.Context(), target.subject, target.sid, target.revokeBefore)
 		if err != nil {
-			log.Printf("oidc: back-channel logout: %v", err)
+			slog.Error("failed to revoke sessions for back-channel logout", "error", err)
 			writeLogoutError(w, "server_error", "failed to revoke sessions")
 
 			return
 		}
 
-		log.Printf("oidc: back-channel logout: revoked %d login session(s)", revoked)
+		slog.Info("back-channel logout revoked login sessions", "sessions", revoked)
 		w.WriteHeader(http.StatusOK)
 	}
 }

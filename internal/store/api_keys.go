@@ -8,7 +8,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -195,6 +195,6 @@ func (s *Store) apiKeyScopedFlag(ctx context.Context, apiKeyID uuid.UUID) (bool,
 func (s *Store) TouchAPIKeyLastUsed(ctx context.Context, id uuid.UUID) {
 	err := s.db.WithContext(ctx).Exec(`UPDATE api_keys SET last_used_at = now() WHERE id = ?`, id).Error
 	if err != nil {
-		log.Printf("touch api key last_used_at for %s: %v", id, err)
+		slog.Warn("failed to touch api key last_used_at", "api_key_id", id, "error", err)
 	}
 }

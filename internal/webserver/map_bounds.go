@@ -3,7 +3,7 @@ package webserver
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -94,7 +94,7 @@ func EnsureMapVersionBounds(ctx context.Context, st *store.Store, dataRoot strin
 
 	// Failing to store only means the next request scans disk again.
 	if err := st.SetMapVersionBounds(ctx, id, version, *computed); err != nil {
-		log.Printf("store bounds for map %s version %s: %v", id, version, err)
+		slog.Error("failed to store map version bounds", "map_id", id, "version", version, "error", err)
 	}
 
 	return computed, nil
@@ -120,13 +120,13 @@ func BackfillMapVersionBounds(ctx context.Context, st *store.Store, dataRoot str
 		}
 
 		if err != nil {
-			log.Printf("backfill bounds for map %s version %s: %v", ref.MapUUID, ref.Version, err)
+			slog.Error("failed to backfill map version bounds", "map_id", ref.MapUUID, "version", ref.Version, "error", err)
 			continue
 		}
 
 		err = st.SetMapVersionBounds(ctx, ref.MapUUID, ref.Version, store.MapVersionBounds(*b))
 		if err != nil && !errors.Is(err, store.ErrMapVersionNotFound) {
-			log.Printf("backfill bounds for map %s version %s: %v", ref.MapUUID, ref.Version, err)
+			slog.Error("failed to backfill map version bounds", "map_id", ref.MapUUID, "version", ref.Version, "error", err)
 		}
 	}
 

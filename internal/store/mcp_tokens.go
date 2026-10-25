@@ -10,7 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -421,7 +421,7 @@ func (t ResolvedMCPToken) clone() ResolvedMCPToken {
 // fail a request.
 func (s *Store) touchMCPTokenLastUsed(ctx context.Context, id uuid.UUID) {
 	if err := s.db.WithContext(ctx).Exec(`UPDATE mcp_tokens SET last_used_at = now() WHERE id = ?`, id).Error; err != nil {
-		log.Printf("touch mcp token last_used_at for %s: %v", id, err)
+		slog.Warn("failed to touch mcp token last_used_at", "mcp_token_id", id, "error", err)
 	}
 }
 

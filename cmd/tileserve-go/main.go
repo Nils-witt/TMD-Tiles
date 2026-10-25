@@ -8,7 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -182,23 +182,33 @@ func main() {
 	oidcRedirectURL := flag.String("oidc-redirect-url", envOrDefault("OIDC_REDIRECT_URL", ""), "OpenID Connect redirect URL, must exactly match what's registered with the provider, e.g. https://tiles.example.com/login/oidc/callback (env OIDC_REDIRECT_URL)")
 	oidcAccessTokenAudience := flag.String("oidc-access-token-audience", envOrDefault("OIDC_ACCESS_TOKEN_AUDIENCE", ""), "comma-separated audiences; if set, also accept JWT access tokens from the OpenID Connect login provider and -oidc-access-token-issuers directly as API bearer tokens, provided their aud claim contains at least one of these values (often the client id or a dedicated API audience) (env OIDC_ACCESS_TOKEN_AUDIENCE)")
 	oidcAccessTokenIssuers := flag.String("oidc-access-token-issuers", envOrDefault("OIDC_ACCESS_TOKEN_ISSUERS", ""), "comma-separated issuer URLs whose JWT access tokens are accepted as API bearer tokens in addition to -oidc-issuer-url's; each is discovered via its /.well-known/openid-configuration; requires -oidc-access-token-audience, but not OpenID Connect login (env OIDC_ACCESS_TOKEN_ISSUERS)")
+	logFormat := flag.String("log-format", envOrDefault("LOG_FORMAT", logFormatText), "log output format, text or json (env LOG_FORMAT)")
+	logLevel := flag.String("log-level", envOrDefault("LOG_LEVEL", "info"), "minimum log level: debug, info, warn or error (env LOG_LEVEL)")
 	oidcAdminGroup := flag.String("oidc-admin-group", envOrDefault("OIDC_ADMIN_GROUP", ""), "groups claim value whose members are admins: the group linked to it is given admin on every startup, and membership follows the claim at each login (env OIDC_ADMIN_GROUP)")
 
 	flag.Parse()
 
+	logger, err := newLogger(os.Stderr, *logFormat, *logLevel)
+	if err != nil {
+		fatal("invalid logging configuration", err)
+	}
+
+	// Also routes the log package, used by dependencies, through logger.
+	slog.SetDefault(logger)
+
 	subnets, err := parseSubnets(*anonymousAllowedSubnets)
 	if err != nil {
-		log.Fatalf("anonymous-allowed-subnets: %v", err)
+		fatal("invalid anonymous-allowed-subnets", err)
 	}
 
 	proxies, err := parseSubnets(*trustedProxies)
 	if err != nil {
-		log.Fatalf("trusted-proxies: %v", err)
+		fatal("invalid trusted-proxies", err)
 	}
 
 	archivePerms, err := parseArchivePerms(*archiveFileMode, *archiveDirMode)
 	if err != nil {
-		log.Fatal(err)
+		fatal("invalid archive permissions", err)
 	}
 
 	config := ApplicationConfig{
@@ -228,7 +238,7 @@ func main() {
 	}
 
 	if err := run(&config); err != nil {
-		log.Fatal(err)
+		fatal("server failed", err)
 	}
 }
 
@@ -278,8 +288,8 @@ func ensureServerUUID(keysDir string) (uuid.UUID, error) {
 	}
 
 	if replaced != uuid.Nil {
-		log.Printf("WARNING: replaced legacy server uuid %s with UUIDv7 %s; "+
-			"on every remote this server syncs from, re-register its public key as an API key under the new id", replaced, id)
+		slog.Warn("replaced legacy server uuid with a UUIDv7; on every remote this server syncs from, re-register its public key as an API key under the new id",
+			"old_server_uuid", replaced, "server_uuid", id)
 	}
 
 	return id, nil
@@ -318,13 +328,13 @@ func run(config *ApplicationConfig) error {
 
 	go func() {
 		if err := tilearchive.EnsureTileIndexes(config.DataRoot, config.ArchivePerms); err != nil {
-			log.Printf("backfill tile indexes: %v", err)
+			slog.Error("failed to backfill tile indexes", "error", err)
 		}
 	}()
 
 	go func() {
 		if err := webserver.BackfillMapVersionBounds(ctx, st, config.DataRoot); err != nil {
-			log.Printf("backfill map version bounds: %v", err)
+			slog.Error("failed to backfill map version bounds", "error", err)
 		}
 	}()
 
@@ -376,6 +386,7 @@ func run(config *ApplicationConfig) error {
 		ReadTimeout:       5 * time.Minute,
 		WriteTimeout:      5 * time.Minute,
 		IdleTimeout:       2 * time.Minute,
+		ErrorLog:          slog.NewLogLogger(slog.Default().Handler(), slog.LevelError),
 	}
 
 	go func() {
@@ -389,11 +400,7 @@ func run(config *ApplicationConfig) error {
 		_ = srv.Shutdown(context.Background())
 	}()
 
-	if config.InstanceName != "" {
-		log.Printf("tileserve-go %q (%s) listening on %s", config.InstanceName, serverUUID, addr)
-	} else {
-		log.Printf("tileserve-go (%s) listening on %s", serverUUID, addr)
-	}
+	slog.Info("tileserve-go listening", "instance_name", config.InstanceName, "server_uuid", serverUUID, "addr", addr)
 
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("serve: %w", err)
@@ -444,7 +451,7 @@ func ensureOIDCAdminGroup(ctx context.Context, st *store.Store, adminGroup strin
 	}
 
 	if changed {
-		log.Printf("oidc: granted admin to members of OIDC group %q", adminGroup)
+		slog.Info("granted admin to members of the OIDC admin group", "oidc_group", adminGroup)
 	}
 
 	return nil

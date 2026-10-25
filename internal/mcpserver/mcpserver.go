@@ -14,7 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -264,7 +264,7 @@ func (c *apiClient) do(ctx context.Context, req apiRequest) (*mcp.CallToolResult
 func (c *apiClient) serve(req *http.Request) (resp *responseBuffer, err error) {
 	defer func() {
 		if p := recover(); p != nil {
-			log.Printf("mcp: panic serving %s %s: %v", req.Method, req.URL.Path, p)
+			slog.Error("mcp tool request panicked", "method", req.Method, "path", req.URL.Path, "panic", p)
 
 			resp, err = nil, errors.New("internal error")
 		}

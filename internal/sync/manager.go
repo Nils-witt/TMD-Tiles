@@ -5,7 +5,7 @@ import (
 	"crypto/rsa"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -69,7 +69,7 @@ func (m *Manager) Logs(id uuid.UUID) []store.SyncLogEntry {
 
 // Start runs the reconciler until ctx is canceled, then stops every worker.
 func (m *Manager) Start(ctx context.Context) {
-	log.Printf("sync manager: starting, reconciling every %s", reconcileInterval)
+	slog.Info("sync manager starting", "reconcile_interval", reconcileInterval)
 
 	m.reconcile(ctx)
 
@@ -80,7 +80,7 @@ func (m *Manager) Start(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			m.Stop()
-			log.Printf("sync manager: stopped")
+			slog.Info("sync manager stopped")
 
 			return
 		case <-ticker.C:
@@ -104,7 +104,7 @@ func (m *Manager) reconcile(ctx context.Context) {
 
 	remotes, err := m.st.ListSyncRemotes(ctx)
 	if err != nil {
-		log.Printf("sync manager: ERROR: list remotes: %v", err)
+		slog.Error("sync manager failed to list remotes", "error", err)
 		return
 	}
 
@@ -112,7 +112,7 @@ func (m *Manager) reconcile(ctx context.Context) {
 	// starts.
 	if len(remotes) > 0 {
 		if err := m.st.EnsureSyncUser(ctx); err != nil {
-			log.Printf("sync manager: ERROR: ensure sync user: %v", err)
+			slog.Error("sync manager failed to ensure sync user", "error", err)
 			return
 		}
 	}
@@ -209,7 +209,7 @@ func (m *Manager) Stop() {
 	defer m.mu.Unlock()
 
 	if len(m.workers) > 0 {
-		log.Printf("sync manager: stopping %d running worker(s)", len(m.workers))
+		slog.Info("sync manager stopping workers", "workers", len(m.workers))
 	}
 
 	for id, w := range m.workers {

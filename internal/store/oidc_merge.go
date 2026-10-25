@@ -2,7 +2,7 @@ package store
 
 import (
 	"fmt"
-	"log"
+	"log/slog"
 
 	"gorm.io/gorm"
 )
@@ -45,7 +45,7 @@ func mergeDuplicateOIDCSubjects(db *gorm.DB) error {
 				return fmt.Errorf("merge oidc account %q into %q: %w", u.Username, keep.Username, err)
 			}
 
-			log.Printf("store: merged account %q into %q (same oidc subject)", u.Username, keep.Username)
+			slog.Info("merged accounts sharing an oidc subject", "merged_user", u.Username, "user", keep.Username)
 		}
 
 		return nil

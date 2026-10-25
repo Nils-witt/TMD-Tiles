@@ -22,14 +22,38 @@ const testUsername = "alice"
 
 const testAPIKeyUsername = "sync-bot"
 
+// testSessionID is the login session of signToken's tokens. Credential stores
+// built with activeTestSessions treat it as active.
+var testSessionID = uuid.MustParse("019a0000-0000-7000-8000-000000000001")
+
+var activeTestSessions = map[uuid.UUID]bool{testSessionID: true}
+
+// signToken signs a login token in testSessionID.
 func signToken(t *testing.T, secret []byte, subject string, ttl time.Duration) string {
 	t.Helper()
 
-	claims := jwt.RegisteredClaims{
-		Subject:   subject,
-		ExpiresAt: jwt.NewNumericDate(time.Now().Add(ttl)),
-		IssuedAt:  jwt.NewNumericDate(time.Now()),
+	now := time.Now()
+
+	return signLoginClaims(t, secret, testLoginClaims(subject, testSessionID.String(), now, now.Add(ttl)))
+}
+
+// testLoginClaims leaves out sid when it is empty and iat when it is zero.
+func testLoginClaims(subject, sid string, iat, exp time.Time) jwt.MapClaims {
+	claims := jwt.MapClaims{"sub": subject, "exp": exp.Unix()}
+
+	if sid != "" {
+		claims["sid"] = sid
 	}
+
+	if !iat.IsZero() {
+		claims["iat"] = iat.Unix()
+	}
+
+	return claims
+}
+
+func signLoginClaims(t *testing.T, secret []byte, claims jwt.MapClaims) string {
+	t.Helper()
 
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(secret)
 	if err != nil {
@@ -153,7 +177,7 @@ func TestParseBearerToken(t *testing.T) {
 	validToken := signToken(t, secret, testUsername, time.Hour)
 	expiredToken := signToken(t, secret, testUsername, -time.Hour)
 	wrongSecretToken := signToken(t, []byte("other-secret"), testUsername, time.Hour)
-	resolver := fakeCredentialStore{}
+	resolver := fakeCredentialStore{activeSessions: activeTestSessions}
 
 	runParseBearerTokenCases(t, secret, resolver, []parseBearerTokenCase{
 		{
@@ -210,19 +234,9 @@ func TestParseBearerToken(t *testing.T) {
 func signSessionToken(t *testing.T, secret []byte, sid string) string {
 	t.Helper()
 
-	claims := jwt.MapClaims{
-		"sub": testUsername,
-		"sid": sid,
-		"iat": time.Now().Unix(),
-		"exp": time.Now().Add(time.Hour).Unix(),
-	}
+	now := time.Now()
 
-	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(secret)
-	if err != nil {
-		t.Fatalf("sign token: %v", err)
-	}
-
-	return token
+	return signLoginClaims(t, secret, testLoginClaims(testUsername, sid, now, now.Add(time.Hour)))
 }
 
 func TestParseBearerTokenLoginSession(t *testing.T) {
@@ -265,11 +279,10 @@ func TestParseBearerTokenLoginSession(t *testing.T) {
 			wantValid:    false,
 		},
 		{
-			name:         "token issued before login sessions existed has no sid",
-			authHeader:   "Bearer " + signToken(t, secret, testUsername, time.Hour),
-			wantUsername: testUsername,
+			name:         "token without a sid",
+			authHeader:   "Bearer " + signSessionToken(t, secret, ""),
 			wantHadToken: true,
-			wantValid:    true,
+			wantValid:    false,
 		},
 	})
 
@@ -279,6 +292,46 @@ func TestParseBearerTokenLoginSession(t *testing.T) {
 		{
 			name:         "session lookup failure fails closed",
 			authHeader:   "Bearer " + activeToken,
+			wantHadToken: true,
+			wantValid:    false,
+		},
+	})
+}
+
+func TestParseBearerTokenLoginLifetime(t *testing.T) {
+	t.Parallel()
+
+	secret := []byte("test-secret")
+	creds := fakeCredentialStore{activeSessions: activeTestSessions}
+	now := time.Now()
+
+	loginToken := func(iat, exp time.Time) string {
+		return signLoginClaims(t, secret, testLoginClaims(testUsername, testSessionID.String(), iat, exp))
+	}
+
+	runParseBearerTokenCases(t, secret, creds, []parseBearerTokenCase{
+		{
+			name:         "token with the issued lifetime",
+			authHeader:   "Bearer " + loginToken(now, now.Add(time.Hour)),
+			wantUsername: testUsername,
+			wantHadToken: true,
+			wantValid:    true,
+		},
+		{
+			name:         "token outliving the issued lifetime",
+			authHeader:   "Bearer " + loginToken(now, now.Add(365*24*time.Hour)),
+			wantHadToken: true,
+			wantValid:    false,
+		},
+		{
+			name:         "token issued in the future to pass the lifetime gap",
+			authHeader:   "Bearer " + loginToken(now.Add(364*24*time.Hour), now.Add(365*24*time.Hour)),
+			wantHadToken: true,
+			wantValid:    false,
+		},
+		{
+			name:         "token without iat",
+			authHeader:   "Bearer " + loginToken(time.Time{}, now.Add(time.Hour)),
 			wantHadToken: true,
 			wantValid:    false,
 		},
@@ -400,7 +453,7 @@ func TestRequireAuth(t *testing.T) {
 
 	secret := []byte("test-secret")
 	validToken := signToken(t, secret, testUsername, time.Hour)
-	resolver := fakeCredentialStore{}
+	resolver := fakeCredentialStore{activeSessions: activeTestSessions}
 
 	t.Run("missing token is rejected", func(t *testing.T) {
 		t.Parallel()
@@ -485,7 +538,7 @@ func TestOptionalAuth(t *testing.T) {
 
 	secret := []byte("test-secret")
 	validToken := signToken(t, secret, testUsername, time.Hour)
-	resolver := fakeCredentialStore{}
+	resolver := fakeCredentialStore{activeSessions: activeTestSessions}
 
 	t.Run("missing token passes through anonymously", func(t *testing.T) {
 		t.Parallel()
@@ -580,7 +633,7 @@ func TestMiddlewareAccessTokens(t *testing.T) {
 			r.Header.Set("Authorization", "Bearer "+tc.token)
 
 			w := httptest.NewRecorder()
-			Middleware(secret, fakeCredentialStore{}, tc.accessTokens, probe.handler(), true).ServeHTTP(w, r)
+			Middleware(secret, fakeCredentialStore{activeSessions: activeTestSessions}, tc.accessTokens, probe.handler(), true).ServeHTTP(w, r)
 
 			if w.Code != tc.wantStatus {
 				t.Fatalf("status = %d, want %d", w.Code, tc.wantStatus)

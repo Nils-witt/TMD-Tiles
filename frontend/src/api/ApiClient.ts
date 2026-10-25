@@ -16,7 +16,6 @@ import type {
   CreatedMcpToken,
   AuditLogEntry,
   AuditLogQuery,
-  AuthMethods,
   CurrentPermissions,
   GeneratedKeyPair,
   GeoObject,
@@ -154,33 +153,6 @@ export class ApiClient {
 
   // ---- unauthenticated ---------------------------------------------------
 
-  /** POST /login. On success stores the session and returns the issued token. */
-  async login(
-    username: string,
-    password: string,
-    ttlSeconds?: number,
-  ): Promise<{ username: string; token: string; refreshToken: string }> {
-    let res: Response;
-    try {
-      res = await fetch('/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username,
-          password,
-          ...(ttlSeconds ? { ttl_seconds: ttlSeconds } : {}),
-        }),
-      });
-    } catch {
-      throw new Error('Login failed');
-    }
-    if (!res.ok) {
-      throw new Error(res.status === 401 ? 'Invalid credentials' : 'Login failed');
-    }
-    const data = (await res.json()) as LoginResponse;
-    return { username, token: data.token, refreshToken: data.refresh_token };
-  }
-
   /** POST /refresh: trades a refresh token for a new token pair. Refresh
    * tokens are single-use, so the returned one replaces the one passed in.
    * Rejects with status 400/401 if it is invalid, expired or already used. */
@@ -203,10 +175,6 @@ export class ApiClient {
     const res = await fetch(path);
     if (!res.ok) throw new ApiError(`request failed with status ${res.status}`, res.status);
     return (await res.json()) as T;
-  }
-
-  getAuthMethods(): Promise<AuthMethods> {
-    return this.getPublicJson('/auth/methods');
   }
 
   getVersion(): Promise<VersionInfo> {
@@ -550,14 +518,14 @@ export class ApiClient {
     return this.getJson('/users');
   }
 
-  createUser(input: { username: string; password: string } & AccountPermissions): Promise<User> {
-    return this.sendJsonForJson('/users', 'POST', input);
+  /** GET /users/local (admin-only): accounts left over from password login,
+   * which can no longer sign in and will be removed in a future version. */
+  async listLocalUsernames(): Promise<string[]> {
+    const res = await this.getJson<{ usernames: string[] }>('/users/local');
+    return res.usernames;
   }
 
-  async updateUser(
-    username: string,
-    input: AccountPermissions & { password: string },
-  ): Promise<void> {
+  async updateUser(username: string, input: AccountPermissions): Promise<void> {
     await this.sendJson(`/users/${enc(username)}`, 'PUT', input);
   }
 

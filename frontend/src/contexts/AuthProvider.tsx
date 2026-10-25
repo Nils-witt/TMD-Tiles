@@ -6,7 +6,7 @@ import { ApiClient, ApiError } from '../api/ApiClient.ts';
 import { AuthContext, type AuthState } from './AuthContext.ts';
 import { ROUTES } from '../routes.ts';
 
-/** A client for the unauthenticated endpoints (login, refresh). */
+/** A client for the unauthenticated refresh endpoint. */
 const anonymousApi = () => new ApiClient({ getToken: () => null });
 
 /** Reads the OIDC callback's hash fragment without touching it, so it is safe
@@ -41,18 +41,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     SessionManager.setSession(pendingOIDC.token, pendingOIDC.username, pendingOIDC.refreshToken);
     window.location.href = ROUTES.root;
   }, [pendingOIDC]);
-
-  const login = useCallback(
-    async (loginUsername: string, password: string, ttlSeconds?: number) => {
-      const issued = await anonymousApi().login(loginUsername, password, ttlSeconds);
-      SessionManager.setSession(issued.token, issued.username, issued.refreshToken);
-      setSessionMessage(null);
-      setUsername(issued.username);
-      setToken(issued.token);
-      return { token: issued.token, username: issued.username };
-    },
-    [],
-  );
 
   const endSession = useCallback(() => {
     SessionManager.clearSession();
@@ -109,22 +97,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isAuthenticated: !!username && !!token,
       token,
       sessionMessage,
-      login,
       logout,
       clearSessionMessage,
       refreshSession,
       expireSession,
     }),
-    [
-      username,
-      token,
-      sessionMessage,
-      login,
-      logout,
-      clearSessionMessage,
-      refreshSession,
-      expireSession,
-    ],
+    [username, token, sessionMessage, logout, clearSessionMessage, refreshSession, expireSession],
   );
 
   if (pendingOIDC) {

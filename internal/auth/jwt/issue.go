@@ -15,6 +15,12 @@ const (
 	// by refreshing.
 	RefreshTokenTTL = 30 * 24 * time.Hour
 
+	// maxLoginTokenLifetime caps a login JWT's lifetime when verifying it, so
+	// a token signed with a leaked secret can't outlive the ones this server
+	// issues. The minute over defaultTokenTTL covers clock skew between
+	// instances sharing the secret.
+	maxLoginTokenLifetime = defaultTokenTTL + time.Minute
+
 	// maxAPIKeyTokenLifetime caps an API-key JWT's lifetime, since the caller
 	// holding the private key controls exp and iat. jwt/v5 has no parser option
 	// for this, so it's checked by hand.
@@ -26,7 +32,8 @@ const (
 type loginClaims struct {
 	jwt.RegisteredClaims
 
-	// SessionID is "" in tokens issued before login sessions existed.
+	// SessionID is "" only in tokens issued before login sessions existed,
+	// which are no longer accepted.
 	SessionID string `json:"sid,omitempty"`
 }
 

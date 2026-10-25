@@ -18,15 +18,10 @@ func (r *routes) register() {
 		_, _ = w.Write([]byte("ok"))
 	})
 	mux.HandleFunc("/version", webserver.VersionHandler(r.InstanceName, r.ServerUUID))
-	mux.Handle("POST /login", auth.LoginHandler(r.JWTSecret, st, auth.NewLoginLimiter(r.TrustedProxies)))
 	mux.HandleFunc("/refresh", auth.RefreshHandler(r.JWTSecret, st))
-	mux.HandleFunc("/auth/methods", oidc.AuthMethodsHandler(r.OIDC != nil))
-
-	if r.OIDC != nil {
-		mux.HandleFunc("/login/oidc", oidc.LoginHandler(r.OIDC))
-		mux.HandleFunc("/login/oidc/callback", oidc.CallbackHandler(r.OIDC, r.JWTSecret, st))
-		mux.HandleFunc("/login/oidc/backchannel-logout", oidc.BackchannelLogoutHandler(r.OIDC, st))
-	}
+	mux.HandleFunc("/login/oidc", oidc.LoginHandler(r.OIDC))
+	mux.HandleFunc("/login/oidc/callback", oidc.CallbackHandler(r.OIDC, r.JWTSecret, st))
+	mux.HandleFunc("/login/oidc/backchannel-logout", oidc.BackchannelLogoutHandler(r.OIDC, st))
 
 	// The unpinned "/" catches "/", "/login", "/ui" and deep links without
 	// shadowing any more specific route. It must not be "GET /": against routes
@@ -125,7 +120,7 @@ func (r *routes) registerAdminRoutes() {
 	mux, st := r.mux, r.Store
 
 	mux.Handle("GET /users", r.guardAuth(webserver.UsersListHandler(st)))
-	mux.Handle("POST /users", r.guardAdmin(webserver.UserCreateHandler(st)))
+	mux.Handle("GET /users/local", r.guardAdmin(webserver.LocalUsersListHandler(st)))
 	mux.Handle("PUT /users/{username}", r.guardAdmin(webserver.UserUpdateHandler(st)))
 	mux.Handle("DELETE /users/{username}", r.guardAdmin(webserver.UserDeleteHandler(st)))
 

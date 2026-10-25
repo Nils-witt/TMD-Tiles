@@ -208,8 +208,46 @@ func ServeMapVersionFileHandler(st *store.Store, dataRoot string, anonymous Anon
 		versionDir := tilearchive.MapVersionDir(dataRoot, id, version)
 		prefix := "/maps/" + r.PathValue("id") + "/version/" + rawVersion + "/"
 
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		w.Header().Set("Cache-Control", tileCacheControl(rawVersion, anonymous.sharedCacheable(r)))
 		http.StripPrefix(prefix, http.FileServer(http.Dir(versionDir))).ServeHTTP(w, r)
+	}
+}
+
+const (
+	// pinnedTileMaxAge applies to a numbered version privately. It matches a
+	// login token's lifetime, so a browser cache keeps a user's tiles no
+	// longer than their token would have let them fetch them.
+	pinnedTileMaxAge = "3600"
+
+	// movingTileMaxAge applies to "current" and aliases, which move to
+	// another version when one is uploaded or the alias is set.
+	movingTileMaxAge = "60"
+)
+
+// sharedCacheable reports whether a tile response to r may be stored by a
+// shared cache and handed to anyone. That holds only for an anonymous request
+// answered under the anonymous rules, without a subnet restriction a shared
+// cache couldn't enforce. An authenticated response may include versions
+// hidden from anonymous viewers.
+func (a AnonymousTileAccess) sharedCacheable(r *http.Request) bool {
+	return auth.UsernameFromContext(r.Context()) == "" && len(a.AllowedSubnets) == 0
+}
+
+// tileCacheControl picks the Cache-Control of a tile addressed by
+// versionSegment. A numbered version's files never change, while "current"
+// and aliases move.
+func tileCacheControl(versionSegment string, sharedCacheable bool) string {
+	pinned := classifyVersionSegment(versionSegment) == versionSegmentNumeric
+
+	switch {
+	case sharedCacheable && pinned:
+		return "public, max-age=31536000, immutable"
+	case sharedCacheable:
+		return "public, max-age=" + movingTileMaxAge
+	case pinned:
+		return "private, max-age=" + pinnedTileMaxAge
+	default:
+		return "private, max-age=" + movingTileMaxAge
 	}
 }
 

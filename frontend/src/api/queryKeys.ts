@@ -22,6 +22,7 @@ export const queryKeys = {
   mapGroupPermissions: (mapUuid: string) => ['maps', mapUuid, 'group-permissions'] as const,
 
   users: ['users', 'list'] as const,
+  localUsernames: ['users', 'local'] as const,
   apiKeys: (username: string) => ['users', username, 'api-keys'] as const,
   apiKeyScopes: (username: string, keyId: string) =>
     ['users', username, 'api-keys', keyId, 'scopes'] as const,

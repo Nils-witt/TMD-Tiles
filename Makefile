@@ -30,7 +30,7 @@ frontend/node_modules: frontend/package-lock.json
 build: frontend/dist ## Build bin/tileserve-go (with whatever is in frontend/dist)
 	go build -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/tileserve-go
 
-run: frontend/dist ## Run the server; pass flags with ARGS="-jwt-secret ... -db-dsn ..."
+run: frontend/dist ## Run the server; pass flags with ARGS="-db-dsn ..."
 	go run ./cmd/tileserve-go $(ARGS)
 
 ui: frontend/node_modules ## Build the real SPA into frontend/dist

@@ -10,19 +10,18 @@ import (
 	"github.com/google/uuid"
 )
 
-// TokenWithinLifetime reports whether claims stay within
-// maxAPIKeyTokenLifetime, the server-enforced ceiling on an API-key JWT's
-// lifetime regardless of what the token itself claims. Both the exp-iat gap
-// and the time left until exp (measured from now) must fit: the parser
-// doesn't validate iat, so checking the gap alone would accept a token with
-// iat and exp both set years ahead, valid until then.
-func TokenWithinLifetime(claims *jwt.RegisteredClaims, now time.Time) bool {
+// withinLifetime reports whether claims stay within maxLifetime, a
+// server-enforced ceiling regardless of what the token itself claims. Both the
+// exp-iat gap and the time left until exp (measured from now) must fit: the
+// parser doesn't validate iat, so checking the gap alone would accept a token
+// with iat and exp both set years ahead, valid until then.
+func withinLifetime(claims *jwt.RegisteredClaims, now time.Time, maxLifetime time.Duration) bool {
 	if claims.IssuedAt == nil || claims.ExpiresAt == nil {
 		return false
 	}
 
-	return claims.ExpiresAt.Sub(claims.IssuedAt.Time) <= maxAPIKeyTokenLifetime &&
-		claims.ExpiresAt.Sub(now) <= maxAPIKeyTokenLifetime
+	return claims.ExpiresAt.Sub(claims.IssuedAt.Time) <= maxLifetime &&
+		claims.ExpiresAt.Sub(now) <= maxLifetime
 }
 
 // APIKeySigningKeyResolver resolves an API key id, which is the JWT `kid`, to
@@ -103,11 +102,12 @@ func BearerTokenFromRequest(r *http.Request) string {
 }
 
 // ParseBearerToken validates the request's bearer token (see
-// BearerTokenFromRequest). A token without `kid` is a login JWT, rejected once
-// its login session is revoked. A token with `kid` is an API-key JWT whose
-// identity comes from the database, never from `sub`, and whose lifetime is
-// capped (see TokenWithinLifetime). hadToken tells an anonymous request apart
-// from bad credentials; apiKeyID is only non-zero for a valid API-key token.
+// BearerTokenFromRequest). A token without `kid` is a login JWT: it must name
+// a login session that hasn't been revoked, and its lifetime is capped at
+// maxLoginTokenLifetime. A token with `kid` is an API-key JWT whose identity
+// comes from the database, never from `sub`, and whose lifetime is capped at
+// maxAPIKeyTokenLifetime. hadToken tells an anonymous request apart from bad
+// credentials; apiKeyID is only non-zero for a valid API-key token.
 func ParseBearerToken(secret []byte, creds CredentialStore, r *http.Request) (username string, apiKeyID uuid.UUID, hadToken, valid bool) {
 	tokenString := BearerTokenFromRequest(r)
 	if tokenString == "" {
@@ -129,27 +129,25 @@ func ParseBearerToken(secret []byte, creds CredentialStore, r *http.Request) (us
 	}
 
 	if !isAPIKeyToken {
-		if !loginSessionActive(r.Context(), creds, claims.SessionID) {
+		if !withinLifetime(&claims.RegisteredClaims, time.Now(), maxLoginTokenLifetime) ||
+			!loginSessionActive(r.Context(), creds, claims.SessionID) {
 			return "", uuid.Nil, true, false
 		}
 
 		return claims.Subject, uuid.Nil, true, true
 	}
 
-	if !TokenWithinLifetime(&claims.RegisteredClaims, time.Now()) {
+	if !withinLifetime(&claims.RegisteredClaims, time.Now(), maxAPIKeyTokenLifetime) {
 		return "", uuid.Nil, true, false
 	}
 
 	return resolvedUsername, resolvedAPIKeyID, true, true
 }
 
-// loginSessionActive fails closed on a malformed sid or a lookup error. A token
-// without a sid predates login sessions and is accepted until it expires.
+// loginSessionActive fails closed on a missing or malformed sid or a lookup
+// error. Every login token the server issues names its session, so one
+// without a sid can't be revoked and is refused.
 func loginSessionActive(ctx context.Context, sessions LoginSessionChecker, sessionID string) bool {
-	if sessionID == "" {
-		return true
-	}
-
 	id, err := uuid.Parse(sessionID)
 	if err != nil {
 		return false

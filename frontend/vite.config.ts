@@ -7,7 +7,6 @@ const backendTarget = 'http://localhost:8085';
 const proxiedPaths = [
   '/login',
   '/refresh',
-  '/auth',
   '/maps',
   '/users',
   '/groups',

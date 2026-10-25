@@ -15,7 +15,7 @@ func TestCORS(t *testing.T) {
 		apiPath = "/maps"
 	)
 
-	excluded := []string{"/login", "/refresh", "/auth/methods", "/ui"}
+	excluded := []string{"/login", "/refresh", "/ui"}
 
 	tests := []struct {
 		name          string

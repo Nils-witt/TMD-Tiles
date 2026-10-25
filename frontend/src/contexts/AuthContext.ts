@@ -11,14 +11,6 @@ export interface AuthState {
    * renewed), so the login page can say why. Cleared by `logout` and
    * `clearSessionMessage`. */
   sessionMessage: string | null;
-  /** login performs POST /login and, on success, stores the session and
-   * returns the issued token (e.g. so the login page can also display it,
-   * matching the previous login.html's "show me a token" behavior). */
-  login: (
-    username: string,
-    password: string,
-    ttlSeconds?: number,
-  ) => Promise<{ token: string; username: string }>;
   /** Ends the session on the user's request. */
   logout: () => void;
   clearSessionMessage: () => void;

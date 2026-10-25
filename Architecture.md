@@ -40,9 +40,12 @@ flowchart LR
 `main()` in [`cmd/tileserve-go/main.go`](cmd/tileserve-go/main.go) reads flags and their env-var fallbacks into
 `ApplicationConfig`. `run` then starts the server in this order:
 
-1. Loads or creates this server's RSA key pair (`serverkey`) and UUID (`serverid`) under `-keys-dir`. Both identify
-   this server to the remotes it syncs from.
-2. Opens the store and runs `Migrate`. It also seeds the initial account and, if configured, the OIDC admin group.
+1. Takes the login JWT secret from `-jwt-secret`, refusing one under 32 bytes, or else loads or generates one in
+   `-keys-dir` (`secrets`). Then loads or creates this server's RSA key pair (`serverkey`) and UUID (`serverid`) under
+   `-keys-dir`. Both identify this server to the remotes it syncs from.
+2. Opens the store and runs `Migrate`. It also gives admin to the OIDC admin group, if configured, and warns about
+   local accounts left over from password login, which can no longer sign in. `run` refuses to start at all without
+   OIDC login configured, since it is the only way to sign in.
 3. Creates the `events.Hub` and attaches it to the store as its publisher. This has to happen before anything else
    uses the store.
 4. Starts two backfills in the background. `tilearchive.EnsureTileIndexes` writes any missing `index.json` and
@@ -50,7 +53,12 @@ flowchart LR
 5. Starts `sync.Manager`.
 6. Builds the OIDC authenticator, the SPA handler and the access-token authenticator.
 7. Builds the route table with `router.New` ([`internal/router`](internal/router)), which also wraps it in CORS
-   handling, and starts listening.
+   handling and security headers, and starts listening.
+
+`httputil.SecurityHeaders` gives every response a deny-all Content-Security-Policy, `nosniff`, `X-Frame-Options: DENY`,
+`Referrer-Policy: no-referrer`, `Cache-Control: no-store` and, over HTTPS, HSTS. Handlers replace what doesn't fit them:
+the SPA sets a policy for the app and caches its fingerprinted assets, and tiles set caching that depends on whether
+the request was anonymous (`tileCacheControl`).
 
 On SIGINT or SIGTERM, the server stops the sync workers and closes the hub, which closes hijacked WebSocket
 connections that `http.Server.Shutdown` would not wait for. Then it shuts down the HTTP server.
@@ -74,7 +82,7 @@ between the literal `/maps/{id}/version/{version}/<sub-resource>` routes and the
 `auth.Middleware` resolves a bearer token to a username (plus an API-key ID if there is one) and puts it in the
 request context. It accepts three kinds of token:
 
-1. **Login JWTs.** HS256 with the shared secret, issued by `/login`, `/refresh` and the OIDC callback, and backed by
+1. **Login JWTs.** HS256 with the shared secret, issued by the OIDC callback and `/refresh`, and backed by
    a login session row.
 2. **API-key JWTs.** RS256, signed by the client, with the API key's UUID as `kid`. The token is verified against the
    registered public key. The identity comes from the key's database row, not from `sub`, and the lifetime is capped.
@@ -204,7 +212,7 @@ through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`. The page an
 | `internal/router` | The route table: every route, its auth guard, and the CORS wrapper |
 | `internal/store` | Postgres persistence, schema migration, read caches |
 | `internal/access` | Permission rules (`Policy`) and the test fake `accesstest` |
-| `internal/auth` | Login and refresh, bearer-token middleware, MCP-token middleware, login rate limit |
+| `internal/auth` | Refresh, bearer-token middleware, MCP-token middleware |
 | `internal/auth/jwt` | Issuing and verifying login and API-key JWTs |
 | `internal/auth/oidc` | OIDC login, account provisioning, group sync, back-channel logout, access tokens |
 | `internal/webserver` | REST handlers (one file per resource), `/ws`, the OpenAPI spec |
@@ -216,5 +224,6 @@ through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`. The page an
 | `internal/sync` | Mirroring from remote instances |
 | `internal/mcpserver` | MCP tools on top of the REST handlers |
 | `internal/serverkey`, `internal/serverid` | This server's persistent key pair and UUID |
-| `internal/httputil` | JSON I/O, path parameters, CORS, client-IP resolution |
+| `internal/secrets` | The generated login JWT secret in the keys directory |
+| `internal/httputil` | JSON I/O, path parameters, CORS, security headers, client-IP resolution |
 | `internal/version` | Build metadata set through `-ldflags` |

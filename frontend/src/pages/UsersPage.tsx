@@ -1,9 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Box, Button, TextField } from '@mui/material';
 import DeleteIcon from '@mui/icons-material/Delete';
-import PersonAddIcon from '@mui/icons-material/PersonAdd';
 import { useTranslation } from 'react-i18next';
-import type { User } from '../api/types';
+import type { AccountPermissions, User } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
 import ApiKeysModal from '../features/users/api-keys-modal/ApiKeysModal';
 import { useApi } from '../hooks/useApi';
@@ -11,7 +10,7 @@ import { useAuth } from '../hooks/useAuth';
 import { useConfirm } from '../hooks/useConfirm';
 import { useUsers } from '../hooks/useUsers';
 import type { SortDirection } from '../lib/sort';
-import UserDialog, { type UserFormValues } from './users-page/UserDialog';
+import UserDialog from './users-page/UserDialog';
 import UsersListCard from './users-page/UsersListCard';
 import { filterUsers, sortUsers, type UserSortKey } from './users-page/userSort';
 import './users-page/UsersToolbar.scss';
@@ -26,8 +25,8 @@ export default function UsersPage() {
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<UserSortKey>('username');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
-  // The edited user stays set while the dialog closes, so its form doesn't
-  // flip to "new user" during the exit animation.
+  // The edited user stays set while the dialog closes, so its title doesn't
+  // go blank during the exit animation.
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [apiKeysUser, setApiKeysUser] = useState<string | null>(null);
@@ -49,17 +48,14 @@ export default function UsersPage() {
     }
   };
 
-  const openDialog = (user: User | null) => {
+  const openDialog = (user: User) => {
     setEditingUser(user);
     setDialogOpen(true);
   };
 
-  const onSubmit = async ({ username, password, perms }: UserFormValues) => {
-    if (editingUser) {
-      await api.updateUser(editingUser.username, { ...perms, password });
-    } else {
-      await api.createUser({ username, password, ...perms });
-    }
+  const onSubmit = async (perms: AccountPermissions) => {
+    if (!editingUser) return;
+    await api.updateUser(editingUser.username, perms);
     await reloadUsers();
   };
 
@@ -143,13 +139,6 @@ export default function UsersPage() {
               {t('users.deleteSelected', { count: selected.size })}
             </Button>
           )}
-          <Button
-            variant="contained"
-            startIcon={<PersonAddIcon />}
-            onClick={() => openDialog(null)}
-          >
-            {t('users.newUser')}
-          </Button>
         </Box>
       </div>
       <ErrorBanner message={error} />

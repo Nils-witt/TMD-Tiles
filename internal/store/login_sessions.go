@@ -20,7 +20,7 @@ var errNoLogoutTarget = errors.New("revoke oidc login sessions: subject or sid i
 type loginSessionModel struct {
 	ID       uuid.UUID `gorm:"column:id;type:uuid;primaryKey"`
 	Username string    `gorm:"column:username;not null"`
-	// OIDCSID is '' for a password login or a provider that sends no sid.
+	// OIDCSID is '' for a provider that sends no sid.
 	OIDCSID   string     `gorm:"column:oidc_sid;not null;default:''"`
 	CreatedAt time.Time  `gorm:"column:created_at;not null;default:now()"`
 	RevokedAt *time.Time `gorm:"column:revoked_at"`
@@ -37,7 +37,7 @@ type NewLoginSession struct {
 }
 
 // CreateLoginSession starts a login session with its first refresh token.
-// oidcSID is "" for a password login.
+// oidcSID is "" for a provider that sends no sid.
 func (s *Store) CreateLoginSession(ctx context.Context, username, oidcSID string, refreshTTL time.Duration) (NewLoginSession, error) {
 	var created NewLoginSession
 

@@ -23,10 +23,10 @@ import (
 )
 
 // corsExcludedPaths are only meant to be used same-origin, from the UI itself.
-var corsExcludedPaths = []string{"/login", "/refresh", "/auth/methods", "/ui"}
+var corsExcludedPaths = []string{"/login", "/refresh", "/ui"}
 
-// Deps is what the route table is built from. OIDC and AccessTokens are nil
-// when not configured.
+// Deps is what the route table is built from. AccessTokens is nil when not
+// configured.
 type Deps struct {
 	Store        *store.Store
 	JWTSecret    []byte
@@ -46,21 +46,23 @@ type Deps struct {
 
 	AnonymousTileAccess webserver.AnonymousTileAccess
 
-	// TrustedProxies decide the client IP the login rate limiter keys on and
-	// the request log shows.
+	// TrustedProxies decide the client IP the request log shows.
 	TrustedProxies []*net.IPNet
 
 	// CORSAllowedOrigins may contain "*"; empty disables CORS.
 	CORSAllowedOrigins []string
 }
 
-// New wraps the route table in CORS and request logging. It panics if a route
-// is ambiguous with another; TestNew catches that before it ships.
+// New wraps the route table in CORS, security headers and request logging. It
+// panics if a route is ambiguous with another; TestNew catches that before it
+// ships.
 func New(d Deps) http.Handler {
 	r := &routes{mux: http.NewServeMux(), Deps: d}
 	r.register()
 
-	return requestlog.Middleware(slog.Default(), d.TrustedProxies, httputil.CORS(d.CORSAllowedOrigins, corsExcludedPaths, r.mux))
+	cors := httputil.CORS(d.CORSAllowedOrigins, corsExcludedPaths, r.mux)
+
+	return requestlog.Middleware(slog.Default(), d.TrustedProxies, httputil.SecurityHeaders(cors))
 }
 
 // routes is split across register* methods only to keep each within funlen.

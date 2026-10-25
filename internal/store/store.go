@@ -2,25 +2,18 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
-	"golang.org/x/crypto/bcrypt"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
 
 	"nilswitt.dev/tileserve-go/internal/events"
 )
-
-// ErrInvalidCredentials reports a wrong username or password.
-var ErrInvalidCredentials = errors.New("invalid credentials")
 
 // cacheTTL bounds how long a permission or visibility change takes to reach
 // cached reads.
@@ -140,11 +133,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		return err
 	}
 
-	if err := mergeDuplicateOIDCSubjects(db); err != nil {
-		return err
-	}
-
-	if err := retireLDAPLinks(db); err != nil {
+	if err := fixUpData(db); err != nil {
 		return err
 	}
 
@@ -173,6 +162,20 @@ func (s *Store) Migrate(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// fixUpData runs the data fix-ups that have to happen before the indexes are
+// created and the columns dropped.
+func fixUpData(db *gorm.DB) error {
+	if err := mergeDuplicateOIDCSubjects(db); err != nil {
+		return err
+	}
+
+	if err := retireLDAPLinks(db); err != nil {
+		return err
+	}
+
+	return retirePasswordLogins(db)
 }
 
 // autoMigrate first revokes the MCP tokens that predate grants, which has to
@@ -329,6 +332,8 @@ var droppedColumns = []string{
 	// retireLDAPLinks has already cleared what depended on these.
 	`ALTER TABLE users DROP COLUMN IF EXISTS ldap_dn`,
 	`ALTER TABLE groups DROP COLUMN IF EXISTS ldap_group_dn`,
+	// retirePasswordLogins has already signed out what depended on it.
+	`ALTER TABLE users DROP COLUMN IF EXISTS password_hash`,
 }
 
 // retireLDAPLinks clears what LDAP login left behind before droppedColumns
@@ -369,36 +374,28 @@ func retireLDAPLinks(db *gorm.DB) error {
 	return nil
 }
 
-// dummyPasswordHash makes every failed login cost the same bcrypt work, so
-// response timing doesn't reveal which usernames exist.
-var dummyPasswordHash = sync.OnceValue(func() []byte {
-	hash, err := bcrypt.GenerateFromPassword([]byte("tileserve-go timing dummy"), bcrypt.DefaultCost)
+// retirePasswordLogins signs out every account without an OIDC subject before
+// droppedColumns removes password_hash: it revokes their login sessions, which
+// ends their login JWTs, and deletes their refresh tokens. The accounts and
+// what they own stay, for an admin to move to OIDC accounts.
+//
+// It does nothing once the column is gone.
+func retirePasswordLogins(db *gorm.DB) error {
+	if !db.Migrator().HasColumn("users", "password_hash") {
+		return nil
+	}
+
+	const localUsers = `SELECT username FROM users WHERE oidc_subject = ''`
+
+	err := db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(`UPDATE login_sessions SET revoked_at = now() WHERE revoked_at IS NULL AND username IN (` + localUsers + `)`).Error; err != nil {
+			return err
+		}
+
+		return tx.Exec(`DELETE FROM refresh_tokens WHERE username IN (` + localUsers + `)`).Error
+	})
 	if err != nil {
-		// Only possible for a password over 72 bytes or an invalid cost.
-		panic(fmt.Sprintf("store: generate dummy password hash: %v", err))
-	}
-
-	return hash
-})
-
-// Authenticate returns ErrInvalidCredentials for an unknown username and a
-// wrong password alike, taking about as long for either. A failed lookup is
-// returned wrapped instead.
-func (s *Store) Authenticate(ctx context.Context, username, password string) error {
-	var hash string
-
-	err := s.db.WithContext(ctx).Raw(`SELECT password_hash FROM users WHERE username = ?`, username).Row().Scan(&hash)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("look up password hash: %w", err)
-	}
-
-	if hash == "" {
-		_ = bcrypt.CompareHashAndPassword(dummyPasswordHash(), []byte(password))
-		return ErrInvalidCredentials
-	}
-
-	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)); err != nil {
-		return ErrInvalidCredentials
+		return fmt.Errorf("retire password logins: %w", err)
 	}
 
 	return nil
@@ -464,42 +461,6 @@ func (s *Store) GetPermissions(ctx context.Context, username string) (Permission
 	s.permsCache.set(username, p)
 
 	return p, nil
-}
-
-// SeedUser bootstraps the first account with every permission. It does nothing
-// if username is taken.
-func (s *Store) SeedUser(ctx context.Context, username, password string) error {
-	hash, err := hashPassword(password)
-	if err != nil {
-		return err
-	}
-
-	u := UserRecord{
-		Username:            username,
-		PasswordHash:        hash,
-		CanCreate:           true,
-		CanEdit:             true,
-		CanDelete:           true,
-		CanEditGeoObjects:   true,
-		CanDeleteGeoObjects: true,
-		IsAdmin:             true,
-	}
-
-	err = s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&u).Error
-	if err != nil {
-		return fmt.Errorf("seed user %q: %w", username, err)
-	}
-
-	return nil
-}
-
-func hashPassword(password string) (string, error) {
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-	if err != nil {
-		return "", fmt.Errorf("hash password: %w", err)
-	}
-
-	return string(hash), nil
 }
 
 func isPgErrCode(err error, code string) bool {

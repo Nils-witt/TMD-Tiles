@@ -55,18 +55,6 @@ func NewAuthenticator(ctx context.Context, issuerURL, clientID, clientSecret, re
 	}, nil
 }
 
-// AuthMethodsHandler serves GET /auth/methods, telling the UI whether to offer
-// OIDC login.
-func AuthMethodsHandler(oidcEnabled bool) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if !httputil.RequireMethod(w, r, http.MethodGet) {
-			return
-		}
-
-		httputil.WriteJSON(w, http.StatusOK, map[string]bool{"oidc": oidcEnabled})
-	}
-}
-
 const (
 	oidcStateCookie    = "tileserve_oidc_state"
 	oidcNonceCookie    = "tileserve_oidc_nonce"

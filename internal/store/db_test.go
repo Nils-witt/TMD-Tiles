@@ -1,84 +1,42 @@
 package store
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	"golang.org/x/crypto/bcrypt"
 )
 
-func TestHashPassword(t *testing.T) {
-	t.Parallel()
-
-	hash, err := hashPassword("s3cret")
-	if err != nil {
-		t.Fatalf("hashPassword: %v", err)
-	}
-
-	if hash == "s3cret" {
-		t.Fatal("hashPassword returned the plaintext password unchanged")
-	}
-
-	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte("s3cret")); err != nil {
-		t.Fatalf("hash does not verify against the original password: %v", err)
-	}
-
-	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte("wrong")); err == nil {
-		t.Fatal("hash verified against the wrong password")
-	}
-
-	// bcrypt salts each hash, so hashing the same password twice must not
-	// produce identical output.
-	hash2, err := hashPassword("s3cret")
-	if err != nil {
-		t.Fatalf("hashPassword: %v", err)
-	}
-
-	if hash == hash2 {
-		t.Fatal("hashPassword produced identical hashes for two calls with the same password")
-	}
-}
-
-func TestAuthenticate(t *testing.T) {
-	t.Parallel()
-
+//nolint:paralleltest // signs out every local account, which must not overlap another test's login session
+func TestRetirePasswordLogins(t *testing.T) {
 	s := newTestStore(t)
-	username := mustCreateUser(t, s, Permissions{})
+	local := mustCreateUser(t, s, Permissions{})
+	oidcUser, _ := mustCreateOIDCUser(t, s)
+	localSession := mustCreateLoginSession(t, s, local, "")
+	oidcSession := mustCreateLoginSession(t, s, oidcUser, "")
 
-	canceled, cancel := context.WithCancel(t.Context())
-	cancel()
+	// Recreate the column Migrate has already dropped, so retirement runs.
+	mustExec(t, s, `ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash text NOT NULL DEFAULT ''`)
+	t.Cleanup(func() {
+		if err := s.db.Exec(`ALTER TABLE users DROP COLUMN IF EXISTS password_hash`).Error; err != nil {
+			t.Errorf("drop password_hash: %v", err)
+		}
+	})
 
-	tests := []struct {
-		name               string
-		ctx                context.Context //nolint:containedctx // each case runs against its own context
-		username, password string
-		wantErr            error
-		wantOtherErr       bool
-	}{
-		{name: "correct password", ctx: t.Context(), username: username, password: "pw"},
-		{name: "wrong password", ctx: t.Context(), username: username, password: "nope", wantErr: ErrInvalidCredentials},
-		{name: "unknown username", ctx: t.Context(), username: uniqueName("missing"), password: "pw", wantErr: ErrInvalidCredentials},
-		{name: "failed lookup is not reported as bad credentials", ctx: canceled, username: username, password: "pw", wantOtherErr: true},
+	if err := retirePasswordLogins(s.db.WithContext(t.Context())); err != nil {
+		t.Fatalf("retirePasswordLogins: %v", err)
 	}
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+	assertSessionActive(t, s, localSession.ID, false)
+	assertSessionActive(t, s, oidcSession.ID, true)
 
-			err := s.Authenticate(tc.ctx, tc.username, tc.password)
+	if _, err := s.RotateRefreshToken(t.Context(), localSession.RefreshToken, testRefreshTTL); !errors.Is(err, ErrInvalidRefreshToken) {
+		t.Errorf("local account's refresh token: err = %v, want ErrInvalidRefreshToken", err)
+	}
 
-			switch {
-			case tc.wantOtherErr:
-				if err == nil || errors.Is(err, ErrInvalidCredentials) {
-					t.Fatalf("Authenticate() error = %v, want a non-credentials error", err)
-				}
-			case !errors.Is(err, tc.wantErr) || (tc.wantErr == nil && err != nil):
-				t.Fatalf("Authenticate() error = %v, want %v", err, tc.wantErr)
-			}
-		})
+	if _, err := s.RotateRefreshToken(t.Context(), oidcSession.RefreshToken, testRefreshTTL); err != nil {
+		t.Errorf("OIDC account's refresh token: %v", err)
 	}
 }
 

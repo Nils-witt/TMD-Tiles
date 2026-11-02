@@ -3,11 +3,7 @@ package store
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"crypto/sha3"
 	"database/sql"
-	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -23,15 +19,8 @@ import (
 // lets secret scanners recognize a leaked one.
 const MCPTokenPrefix = "tsmcp_"
 
-const (
-	mcpTokenBytes = 32
-	// mcpTokenHintLen trailing characters stay in clear so owners can tell
-	// their tokens apart.
-	mcpTokenHintLen = 4
-	// MaxMCPTokensPerUser keeps a script stuck in a loop from filling the
-	// table.
-	MaxMCPTokensPerUser = 25
-)
+// MaxMCPTokensPerUser keeps a script stuck in a loop from filling the table.
+const MaxMCPTokensPerUser = 25
 
 var (
 	// ErrInvalidMCPToken reports an unknown, revoked or expired MCP token.
@@ -133,31 +122,12 @@ type MCPTokenSpec struct {
 	Grants    MCPTokenGrants
 }
 
-func newMCPTokenValue() (string, error) {
-	buf := make([]byte, mcpTokenBytes)
-	if _, err := rand.Read(buf); err != nil {
-		return "", fmt.Errorf("generate mcp token: %w", err)
-	}
-
-	return MCPTokenPrefix + base64.RawURLEncoding.EncodeToString(buf), nil
-}
-
-// A fast hash is enough for 256 random bits, and it allows exact-match lookup.
-func hashMCPToken(token string) string {
-	sum := sha3.Sum256([]byte(token))
-	return hex.EncodeToString(sum[:])
-}
-
-func mcpTokenHint(token string) string {
-	return MCPTokenPrefix + "…" + token[len(token)-mcpTokenHintLen:]
-}
-
 // CreateMCPToken returns the stored record and the token, which can't be
 // retrieved again. It returns ErrUserNotFound, ErrMCPTokenMapNotFound or
 // ErrTooManyMCPTokens. Whether username may see the granted maps is the
 // caller's to check.
 func (s *Store) CreateMCPToken(ctx context.Context, username string, spec MCPTokenSpec) (MCPTokenRecord, string, error) {
-	token, err := newMCPTokenValue()
+	token, err := newOpaqueToken(MCPTokenPrefix)
 	if err != nil {
 		return MCPTokenRecord{}, "", err
 	}
@@ -171,8 +141,8 @@ func (s *Store) CreateMCPToken(ctx context.Context, username string, spec MCPTok
 		ID:        id,
 		Username:  username,
 		Name:      spec.Name,
-		TokenHash: hashMCPToken(token),
-		Hint:      mcpTokenHint(token),
+		TokenHash: hashOpaqueToken(token),
+		Hint:      opaqueTokenHint(MCPTokenPrefix, token),
 		Grants:    spec.Grants.normalized(),
 		ExpiresAt: spec.ExpiresAt,
 	}
@@ -376,7 +346,7 @@ func (s *Store) ResolveMCPToken(ctx context.Context, token string) (ResolvedMCPT
 		return ResolvedMCPToken{}, ErrInvalidMCPToken
 	}
 
-	hash := hashMCPToken(token)
+	hash := hashOpaqueToken(token)
 
 	if v, ok := s.mcpTokenCache.get(hash); ok {
 		if v.expiresAt != nil && !time.Now().Before(*v.expiresAt) {

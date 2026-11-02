@@ -157,6 +157,9 @@ export default function BaseLayout() {
                 <MenuItem component={Link} to={ROUTES.mcpTokens} onClick={handleCloseUserMenu}>
                   {t('nav.mcpTokens')}
                 </MenuItem>
+                <MenuItem component={Link} to={ROUTES.apiTokens} onClick={handleCloseUserMenu}>
+                  {t('nav.apiTokens')}
+                </MenuItem>
                 <MenuItem onClick={handleLogout}>{t('nav.logout')}</MenuItem>
               </Menu>
             </Box>

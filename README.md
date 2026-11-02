@@ -19,6 +19,10 @@ version. A web UI is built into the binary, and the data lives in Postgres.
     and back-channel logout
   - OIDC access tokens sent directly as bearer tokens
   - RS256-signed API keys, which can be limited to certain maps and versions
+  - long-lived API tokens (`tsapi_…`) for scripts and map clients. Each belongs to a user and acts with that user's
+    permissions, except on admin-only routes and token management. Users create their own on the API tokens page,
+    and admins can issue and revoke them for any user. A token works in the `Authorization: Bearer` header or as
+    `?token=` (e.g. in tile URLs), and can expire or stay valid until revoked
 - **Sync between instances.** One server can mirror maps, versions, layers and geo objects from other tileserve-go
   servers. Mirrored maps are read-only.
 - **Realtime updates.** The `/ws` WebSocket pushes change notices, filtered by permission, so clients can refresh
@@ -27,8 +31,8 @@ version. A web UI is built into the binary, and the data lives in Postgres.
   each limited to the grants it was created with.
 - **Audit log.** The server records every mutation, plus account changes made at sign-in and reused refresh tokens.
   Admins can view the log in the UI, and entries are kept for a configurable time.
-- **Web UI.** A React app at `/ui/` covers maps (with a preview), users, groups, API keys, sync remotes and
-  the audit log.
+- **Web UI.** A React app at `/ui/` covers maps (with a preview), users, groups, API keys, API and MCP tokens, sync
+  remotes and the audit log.
 
 The REST API is documented in [`internal/webserver/openapi.yaml`](internal/webserver/openapi.yaml), and a running
 server serves it at `/openapi.yaml`. For how the server is put together internally, see
@@ -222,7 +226,7 @@ from time to time.
 Password login, the seeded `admin` account and `-seed-username`/`-seed-password` are gone; remove those options, since
 unknown flags stop the server from starting. On the first start after upgrading, the server signs out every local
 account (one without an OpenID Connect identity) and drops the stored password hashes. The accounts themselves stay,
-with their maps, permissions, API keys and MCP tokens, so nothing is lost, but they can no longer sign in. Local
+with their maps, permissions, API keys and API and MCP tokens, so nothing is lost, but they can no longer sign in. Local
 accounts will be removed entirely in a future version: the server logs them at startup, and the UI shows admins a
-warning listing them. Move their maps (transfer ownership), map and group permissions, API keys and MCP tokens to
+warning listing them. Move their maps (transfer ownership), map and group permissions, API keys and tokens to
 OpenID Connect accounts, then delete them. A leftover `<keys-dir>/initial-admin-password` file can be deleted.

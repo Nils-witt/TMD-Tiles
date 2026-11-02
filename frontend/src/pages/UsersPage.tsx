@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import type { AccountPermissions, User } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
 import ApiKeysModal from '../features/users/api-keys-modal/ApiKeysModal';
+import ApiTokensModal from '../features/users/api-tokens-modal/ApiTokensModal';
 import { useApi } from '../hooks/useApi';
 import { useAuth } from '../hooks/useAuth';
 import { useConfirm } from '../hooks/useConfirm';
@@ -30,6 +31,7 @@ export default function UsersPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [apiKeysUser, setApiKeysUser] = useState<string | null>(null);
+  const [apiTokensUser, setApiTokensUser] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
@@ -153,6 +155,7 @@ export default function UsersPage() {
         onSort={onSort}
         onEdit={openDialog}
         onOpenApiKeys={(u) => setApiKeysUser(u.username)}
+        onOpenApiTokens={(u) => setApiTokensUser(u.username)}
         onDelete={(u) => void onDelete(u)}
       />
       <UserDialog
@@ -162,6 +165,7 @@ export default function UsersPage() {
         onSubmit={onSubmit}
       />
       <ApiKeysModal username={apiKeysUser} onClose={() => setApiKeysUser(null)} />
+      <ApiTokensModal username={apiTokensUser} onClose={() => setApiTokensUser(null)} />
     </Box>
   );
 }

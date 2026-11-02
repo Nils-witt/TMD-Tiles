@@ -2,15 +2,12 @@ package webserver
 
 import (
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tileserve-go/internal/auth"
 	"nilswitt.dev/tileserve-go/internal/store"
 )
 
@@ -28,10 +25,10 @@ func TestValidateMCPTokenRequest(t *testing.T) {
 	}{
 		{name: "name is trimmed", req: mcpTokenRequest{Name: "  laptop  "}, wantName: "laptop"},
 		{name: "future expiry", req: mcpTokenRequest{Name: "ci", ExpiresAt: &future}, wantName: "ci"},
-		{name: "blank name", req: mcpTokenRequest{Name: "   "}, wantErr: errMCPTokenNameRequired},
-		{name: "name at the limit", req: mcpTokenRequest{Name: strings.Repeat("ä", maxMCPTokenNameLen)}, wantName: strings.Repeat("ä", maxMCPTokenNameLen)},
-		{name: "name over the limit", req: mcpTokenRequest{Name: strings.Repeat("a", maxMCPTokenNameLen+1)}, wantErr: errMCPTokenNameTooLong},
-		{name: "expiry now", req: mcpTokenRequest{Name: "x", ExpiresAt: &now}, wantErr: errMCPTokenExpiryPast},
+		{name: "blank name", req: mcpTokenRequest{Name: "   "}, wantErr: errTokenNameRequired},
+		{name: "name at the limit", req: mcpTokenRequest{Name: strings.Repeat("ä", maxTokenNameLen)}, wantName: strings.Repeat("ä", maxTokenNameLen)},
+		{name: "name over the limit", req: mcpTokenRequest{Name: strings.Repeat("a", maxTokenNameLen+1)}, wantErr: errTokenNameTooLong},
+		{name: "expiry now", req: mcpTokenRequest{Name: "x", ExpiresAt: &now}, wantErr: errTokenExpiryPast},
 		{name: "map list at the limit", req: mcpTokenRequest{Name: "x", Grants: store.MCPTokenGrants{MapIDs: make([]uuid.UUID, maxMCPTokenMaps)}}, wantName: "x"},
 		{name: "map list over the limit", req: mcpTokenRequest{Name: "x", Grants: store.MCPTokenGrants{MapIDs: make([]uuid.UUID, maxMCPTokenMaps+1)}}, wantErr: errMCPTokenTooManyMaps},
 	}
@@ -83,38 +80,6 @@ func TestDescribeMCPTokenGrants(t *testing.T) {
 
 			if got := describeMCPTokenGrants(tt.grants); got != tt.expected {
 				t.Errorf("describeMCPTokenGrants() = %q, want %q", got, tt.expected)
-			}
-		})
-	}
-}
-
-func TestRequireInteractiveCaller(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		apiKey   bool
-		wantOK   bool
-		wantCode int
-	}{
-		{name: "login token", wantOK: true, wantCode: http.StatusOK},
-		{name: "api key", apiKey: true, wantOK: false, wantCode: http.StatusForbidden},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			ctx := auth.ContextWithUsername(t.Context(), "alice")
-			if tc.apiKey {
-				ctx = auth.ContextWithAPIKeyID(ctx, uuid.New())
-			}
-
-			rec := httptest.NewRecorder()
-			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/mcp-tokens", http.NoBody)
-
-			if got := requireInteractiveCaller(rec, req); got != tc.wantOK || rec.Code != tc.wantCode {
-				t.Errorf("got %v with status %d, want %v with %d", got, rec.Code, tc.wantOK, tc.wantCode)
 			}
 		})
 	}

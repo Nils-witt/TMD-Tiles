@@ -34,7 +34,8 @@
     "logout": "Logout",
     "openNavMenu": "Open navigation menu",
     "brandFallback": "TileServe",
-    "mcpTokens": "MCP tokens"
+    "mcpTokens": "MCP tokens",
+    "apiTokens": "API tokens"
   },
   "notFound": {
     "message": "Page not found."
@@ -174,6 +175,25 @@
     "allMapsChip": "All maps",
     "mapCount_one": "{{count}} map",
     "mapCount_other": "{{count}} maps"
+  },
+  "apiTokens": {
+    "title": "API tokens",
+    "intro": "Long-lived tokens for scripts and map clients that use the REST API. A token acts as you, with whatever permissions you have at the time, but it can't use admin pages or manage tokens. Send it as “Authorization: Bearer <token>” or append “?token=<token>” to a URL.",
+    "newToken": "New token",
+    "newTitle": "New API token",
+    "namePlaceholder": "e.g. QGIS on my laptop",
+    "empty": "No API tokens yet.",
+    "createdBy": "Created by",
+    "revokeAria": "Revoke API token {{name}}",
+    "revokeTitle": "Revoke API token?",
+    "revokeMessage": "Scripts and clients using “{{name}}” lose access immediately. This can't be undone.",
+    "secretTitle": "Save your API token",
+    "secretWarning": "This token is shown exactly once. The server only keeps a hash of it, so a lost token can't be recovered — revoke it and create a new one.",
+    "usage": "Send it as “Authorization: Bearer <token>”, or as “?token=<token>” where a header can't be set, such as in tile URLs. For example:",
+    "exampleLabel": "Example",
+    "modalTitle": "API tokens of {{username}}",
+    "modalTitleDefault": "API tokens",
+    "modalNote": "A token you create here acts as this user, with their permissions. It is shown only to you, once."
   },
   "audit": {
     "loadMore": "Load more",
@@ -570,7 +590,9 @@
     "apiKeys": "API keys",
     "apiKeysOfAria": "API keys of {{name}}",
     "local": "local",
-    "localHint": "Left over from password login: can no longer sign in and will be removed in a future version"
+    "localHint": "Left over from password login: can no longer sign in and will be removed in a future version",
+    "apiTokens": "API tokens",
+    "apiTokensOfAria": "API tokens of {{name}}"
   },
   "usersListCard": {
     "selectAll": "Select all users",

@@ -104,6 +104,9 @@ func TestMayReceive(t *testing.T) {
 		{"owner hears of their mcp token", wsTestBob, events.Event{Type: events.TypeChange, Entity: events.EntityMCPToken, Action: events.ActionCreate, Username: wsTestBob}, true},
 		{"admin hears of anyone's mcp token", wsTestAdmin, events.Event{Type: events.TypeChange, Entity: events.EntityMCPToken, Action: events.ActionCreate, Username: wsTestBob}, true},
 		{"others don't hear of someone's mcp token", wsTestAlice, events.Event{Type: events.TypeChange, Entity: events.EntityMCPToken, Action: events.ActionCreate, Username: wsTestBob}, false},
+		{"owner hears of their api token", wsTestBob, events.Event{Type: events.TypeChange, Entity: events.EntityAPIToken, Action: events.ActionCreate, Username: wsTestBob}, true},
+		{"admin hears of anyone's api token", wsTestAdmin, events.Event{Type: events.TypeChange, Entity: events.EntityAPIToken, Action: events.ActionCreate, Username: wsTestBob}, true},
+		{"others don't hear of someone's api token", wsTestAlice, events.Event{Type: events.TypeChange, Entity: events.EntityAPIToken, Action: events.ActionCreate, Username: wsTestBob}, false},
 		{"non-change types are never delivered", wsTestAdmin, events.Event{Type: "bogus", Entity: events.EntityUser}, false},
 	}
 

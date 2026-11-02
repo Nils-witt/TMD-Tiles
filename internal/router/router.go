@@ -83,12 +83,12 @@ func (r *routes) tokenVerifier() jwt.Verifier {
 }
 
 func (r *routes) guardAuth(h http.Handler) http.Handler {
-	return auth.Middleware(r.tokenVerifier(), r.AccessTokens, h, true)
+	return auth.Middleware(r.tokenVerifier(), r.Store, r.AccessTokens, h, true)
 }
 
 // checkAuth leaves the decision on anonymous access to the handler.
 func (r *routes) checkAuth(h http.Handler) http.Handler {
-	return auth.Middleware(r.tokenVerifier(), r.AccessTokens, h, false)
+	return auth.Middleware(r.tokenVerifier(), r.Store, r.AccessTokens, h, false)
 }
 
 // guardAdmin gates admin-only routes at registration rather than inside each

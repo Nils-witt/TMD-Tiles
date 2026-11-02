@@ -13,7 +13,10 @@ import type {
   AccountPermissions,
   ApiKey,
   ApiKeyScope,
+  ApiToken,
+  ApiTokenInput,
   CreatedMcpToken,
+  CreatedApiToken,
   AuditLogEntry,
   AuditLogQuery,
   CurrentPermissions,
@@ -618,6 +621,35 @@ export class ApiClient {
 
   deleteMcpToken(id: string): Promise<void> {
     return this.del(`/mcp-tokens/${enc(id)}`);
+  }
+
+  // ---- API tokens --------------------------------------------------------
+
+  /** The caller's own active API tokens. */
+  listApiTokens(): Promise<ApiToken[]> {
+    return this.getJson('/api-tokens');
+  }
+
+  createApiToken(input: ApiTokenInput): Promise<CreatedApiToken> {
+    return this.sendJsonForJson('/api-tokens', 'POST', input);
+  }
+
+  deleteApiToken(id: string): Promise<void> {
+    return this.del(`/api-tokens/${enc(id)}`);
+  }
+
+  /** GET /users/{username}/api-tokens (admin-only). */
+  listUserApiTokens(username: string): Promise<ApiToken[]> {
+    return this.getJson(`/users/${enc(username)}/api-tokens`);
+  }
+
+  /** POST /users/{username}/api-tokens (admin-only): a token acting as `username`. */
+  createUserApiToken(username: string, input: ApiTokenInput): Promise<CreatedApiToken> {
+    return this.sendJsonForJson(`/users/${enc(username)}/api-tokens`, 'POST', input);
+  }
+
+  deleteUserApiToken(username: string, id: string): Promise<void> {
+    return this.del(`/users/${enc(username)}/api-tokens/${enc(id)}`);
   }
 
   // ---- groups ------------------------------------------------------------

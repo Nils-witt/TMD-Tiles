@@ -92,6 +92,14 @@ func changeCases() []changeCase {
 			events.Event{Entity: "mcp_token", Action: actionRevoke, ID: testObjID, Username: testUser},
 		},
 		{
+			"api token targets its owner", APIToken(actionCreate, objID, testUser, `name="owner=evil"`), testObjID, "owner=" + testUser + ` name="owner=evil"`,
+			events.Event{Entity: "api_token", Action: actionCreate, ID: testObjID, Username: testUser},
+		},
+		{
+			"api token revoke", APIToken(actionRevoke, objID, testUser, ""), testObjID, "owner=" + testUser,
+			events.Event{Entity: "api_token", Action: actionRevoke, ID: testObjID, Username: testUser},
+		},
+		{
 			"user", Admin(events.EntityUser, actionDelete, testUser, ""), testUser, "",
 			events.Event{Entity: "user", Action: actionDelete, ID: testUser},
 		},

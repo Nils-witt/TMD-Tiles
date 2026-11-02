@@ -28,6 +28,7 @@ export default function UsersListCard({
   onSort,
   onEdit,
   onOpenApiKeys,
+  onOpenApiTokens,
   onDelete,
 }: {
   users: User[];
@@ -40,6 +41,7 @@ export default function UsersListCard({
   onSort: (key: UserSortKey) => void;
   onEdit: (u: User) => void;
   onOpenApiKeys: (u: User) => void;
+  onOpenApiTokens: (u: User) => void;
   onDelete: (u: User) => void;
 }) {
   const { t } = useTranslation();
@@ -94,6 +96,7 @@ export default function UsersListCard({
               onToggleSelect={(checked) => onToggleOne(u.username, checked)}
               onEdit={() => onEdit(u)}
               onOpenApiKeys={() => onOpenApiKeys(u)}
+              onOpenApiTokens={() => onOpenApiTokens(u)}
               onDelete={() => onDelete(u)}
             />
           ))}

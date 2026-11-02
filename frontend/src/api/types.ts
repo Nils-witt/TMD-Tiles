@@ -211,6 +211,34 @@ export interface CreatedMcpToken extends McpToken {
   token: string;
 }
 
+/** A long-lived bearer token for the REST API that acts as its owner, with the
+ * owner's current permissions, except on admin routes and token management.
+ * The token itself is only ever returned once, on creation (see
+ * CreatedApiToken). */
+export interface ApiToken {
+  id: string;
+  /** The owner, whom the token authenticates as. */
+  username: string;
+  name: string;
+  /** Prefix and last characters, to tell tokens apart. */
+  hint: string;
+  createdAt: string;
+  /** Who issued it: the owner, or an admin acting for them. */
+  createdBy: string;
+  /** Absent: valid until revoked. */
+  expiresAt?: string;
+}
+
+export interface CreatedApiToken extends ApiToken {
+  token: string;
+}
+
+/** What creating an API token takes; `expiresAt` null: valid until revoked. */
+export interface ApiTokenInput {
+  name: string;
+  expiresAt: string | null;
+}
+
 export interface GeneratedKeyPair {
   publicKeyPem: string;
   privateKeyPem: string;

@@ -10,6 +10,7 @@ export const ROUTE_SEGMENTS = {
   sync: 'sync',
   audit: 'audit',
   mcpTokens: 'mcp-tokens',
+  apiTokens: 'api-tokens',
 } as const;
 
 const BASE = `/${ROUTE_SEGMENTS.base}`;
@@ -24,4 +25,5 @@ export const ROUTES = {
   sync: `${BASE}/${ROUTE_SEGMENTS.sync}`,
   audit: `${BASE}/${ROUTE_SEGMENTS.audit}`,
   mcpTokens: `${BASE}/${ROUTE_SEGMENTS.mcpTokens}`,
+  apiTokens: `${BASE}/${ROUTE_SEGMENTS.apiTokens}`,
 } as const;

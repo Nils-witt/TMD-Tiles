@@ -3,65 +3,11 @@ package store
 import (
 	"errors"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 )
-
-func TestNewMCPTokenValue(t *testing.T) {
-	t.Parallel()
-
-	a, err := newMCPTokenValue()
-	if err != nil {
-		t.Fatalf("newMCPTokenValue: %v", err)
-	}
-
-	b, err := newMCPTokenValue()
-	if err != nil {
-		t.Fatalf("newMCPTokenValue: %v", err)
-	}
-
-	if !strings.HasPrefix(a, MCPTokenPrefix) {
-		t.Errorf("token %q lacks prefix %q", a, MCPTokenPrefix)
-	}
-
-	// 32 random bytes are 43 unpadded base64 characters.
-	if got, want := len(a), len(MCPTokenPrefix)+43; got != want {
-		t.Errorf("token length = %d, want %d", got, want)
-	}
-
-	if a == b {
-		t.Error("two tokens are identical")
-	}
-}
-
-func TestHashMCPToken(t *testing.T) {
-	t.Parallel()
-
-	const token = MCPTokenPrefix + "abc"
-
-	if got, again := hashMCPToken(token), hashMCPToken(token); got != again {
-		t.Error("hash isn't deterministic")
-	}
-
-	if hashMCPToken(token) == hashMCPToken(token+"d") {
-		t.Error("different tokens hash alike")
-	}
-
-	if strings.Contains(hashMCPToken(token), "abc") {
-		t.Error("hash contains the token")
-	}
-}
-
-func TestMCPTokenHint(t *testing.T) {
-	t.Parallel()
-
-	if got, want := mcpTokenHint(MCPTokenPrefix+"0123456789wxyz"), MCPTokenPrefix+"…wxyz"; got != want {
-		t.Errorf("mcpTokenHint() = %q, want %q", got, want)
-	}
-}
 
 func TestMCPTokenGrantsNormalized(t *testing.T) {
 	t.Parallel()
@@ -156,7 +102,7 @@ func TestMCPTokenLifecycle(t *testing.T) {
 		t.Fatalf("CreateMCPToken: %v", err)
 	}
 
-	if rec.Hint != mcpTokenHint(token) || rec.TokenHash == token {
+	if rec.Hint != opaqueTokenHint(MCPTokenPrefix, token) || rec.TokenHash == token {
 		t.Errorf("record %+v exposes or misdescribes the token", rec)
 	}
 

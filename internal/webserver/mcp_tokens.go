@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"nilswitt.dev/tileserve-go/internal/access"
@@ -18,12 +16,9 @@ import (
 	"nilswitt.dev/tileserve-go/internal/webserver/auditlog"
 )
 
-const (
-	maxMCPTokenNameLen = 100
-	// maxMCPTokenMaps bounds the lookups and permission checks one creation
-	// makes.
-	maxMCPTokenMaps = 1000
-)
+// maxMCPTokenMaps bounds the lookups and permission checks one creation
+// makes.
+const maxMCPTokenMaps = 1000
 
 // mcpTokenRequest's nil ExpiresAt means valid until revoked. Whatever Grants
 // leave out, reading included, the token can't do.
@@ -40,40 +35,22 @@ type createdMCPToken struct {
 	Token string `json:"token"`
 }
 
-// The errors' text is the 400 response body.
-var (
-	errMCPTokenNameRequired = errors.New("name is required")
-	errMCPTokenNameTooLong  = fmt.Errorf("name must be at most %d characters", maxMCPTokenNameLen)
-	errMCPTokenExpiryPast   = errors.New("expiresAt must be in the future")
-	errMCPTokenTooManyMaps  = fmt.Errorf("grants.mapIds may name at most %d maps", maxMCPTokenMaps)
-)
+// The error's text is the 400 response body.
+var errMCPTokenTooManyMaps = fmt.Errorf("grants.mapIds may name at most %d maps", maxMCPTokenMaps)
 
 func validateMCPTokenRequest(req mcpTokenRequest, now time.Time) (mcpTokenRequest, error) {
-	req.Name = strings.TrimSpace(req.Name)
+	name, err := validateTokenNameAndExpiry(req.Name, req.ExpiresAt, now)
+	if err != nil {
+		return req, err
+	}
 
-	switch {
-	case req.Name == "":
-		return req, errMCPTokenNameRequired
-	case utf8.RuneCountInString(req.Name) > maxMCPTokenNameLen:
-		return req, errMCPTokenNameTooLong
-	case req.ExpiresAt != nil && !req.ExpiresAt.After(now):
-		return req, errMCPTokenExpiryPast
-	case len(req.Grants.MapIDs) > maxMCPTokenMaps:
+	req.Name = name
+
+	if len(req.Grants.MapIDs) > maxMCPTokenMaps {
 		return req, errMCPTokenTooManyMaps
 	}
 
 	return req, nil
-}
-
-// requireInteractiveCaller answers 403 for an API key: one that could mint a
-// long-lived, unscoped MCP token would escape both its lifetime and its scope.
-func requireInteractiveCaller(w http.ResponseWriter, r *http.Request) bool {
-	if _, ok := auth.APIKeyIDFromContext(r.Context()); ok {
-		http.Error(w, "api keys can't manage mcp tokens", http.StatusForbidden)
-		return false
-	}
-
-	return true
 }
 
 // MCPTokensListHandler serves GET /mcp-tokens: the caller's own active tokens.

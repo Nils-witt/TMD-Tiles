@@ -33,6 +33,10 @@ export const queryKeys = {
 
   mcpTokens: ['mcp-tokens'] as const,
 
+  // Both under one prefix, so a realtime notice refreshes whichever is shown.
+  apiTokens: ['api-tokens', 'mine'] as const,
+  userApiTokens: (username: string) => ['api-tokens', 'user', username] as const,
+
   syncRemotes: ['sync', 'remotes'] as const,
   syncRemoteMaps: (remoteId: string) => ['sync', 'remotes', remoteId, 'maps'] as const,
   syncLog: (remoteId: string) => ['sync', 'remotes', remoteId, 'log'] as const,
@@ -51,5 +55,6 @@ export const queryKeys = {
     groups: ['groups'] as const,
     sync: ['sync'] as const,
     auditLogs: ['audit-logs'] as const,
+    apiTokens: ['api-tokens'] as const,
   },
 };

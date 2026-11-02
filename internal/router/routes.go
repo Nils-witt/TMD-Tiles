@@ -163,6 +163,7 @@ func (r *routes) registerServiceRoutes() {
 	r.mux.Handle("GET /openapi.yaml", webserver.OpenAPIHandler())
 	r.mux.Handle("GET /ws", r.guardAuth(webserver.WebSocketHandler(r.Store, r.Hub, r.CORSAllowedOrigins)))
 	r.registerMCPRoutes()
+	r.registerAPITokenRoutes()
 }
 
 // The /mcp request is authenticated once by an MCP token, so its REST handlers
@@ -179,6 +180,19 @@ func (r *routes) registerMCPRoutes() {
 	mux.Handle("DELETE /mcp-tokens/{id}", r.guardAuth(webserver.MCPTokenDeleteHandler(st)))
 	mux.Handle("GET /users/{username}/mcp-tokens", r.guardAdmin(webserver.UserMCPTokensListHandler(st)))
 	mux.Handle("DELETE /users/{username}/mcp-tokens/{id}", r.guardAdmin(webserver.UserMCPTokenDeleteHandler(st)))
+}
+
+// registerAPITokenRoutes: an API token itself is refused on all of them (see
+// webserver.RequireAdmin and requireInteractiveCaller), so it can't mint more.
+func (r *routes) registerAPITokenRoutes() {
+	mux, st := r.mux, r.Store
+
+	mux.Handle("GET /api-tokens", r.guardAuth(webserver.APITokensListHandler(st)))
+	mux.Handle("POST /api-tokens", r.guardAuth(webserver.APITokenCreateHandler(st)))
+	mux.Handle("DELETE /api-tokens/{id}", r.guardAuth(webserver.APITokenDeleteHandler(st)))
+	mux.Handle("GET /users/{username}/api-tokens", r.guardAdmin(webserver.UserAPITokensListHandler(st)))
+	mux.Handle("POST /users/{username}/api-tokens", r.guardAdmin(webserver.UserAPITokenCreateHandler(st)))
+	mux.Handle("DELETE /users/{username}/api-tokens/{id}", r.guardAdmin(webserver.UserAPITokenDeleteHandler(st)))
 }
 
 // mcpHandlers keeps the admin-only gate on deleting a version, which the REST

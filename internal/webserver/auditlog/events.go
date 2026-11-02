@@ -131,6 +131,17 @@ func MCPToken(action string, tokenID uuid.UUID, owner, detail string) Change {
 	}
 }
 
+// APIToken is a change to owner's API token tokenID. Its event reaches the
+// owner.
+func APIToken(action string, tokenID uuid.UUID, owner, detail string) Change {
+	id := tokenID.String()
+
+	return Change{
+		entity: events.EntityAPIToken, action: action, entityID: id, detail: withDetail("owner="+owner, detail),
+		id: id, username: owner,
+	}
+}
+
 // Admin is a change only admins hear of: a user, group, API key, API key scope
 // or sync remote.
 func Admin(entity, action, id, detail string) Change {

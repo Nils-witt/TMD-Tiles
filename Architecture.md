@@ -79,8 +79,8 @@ wildcard patterns. Each route is wrapped with one of these guards:
 shadows an API route. [`mux_precedence_test.go`](internal/router/mux_precedence_test.go) locks in the precedence
 between the literal `/maps/{id}/version/{version}/<sub-resource>` routes and the wildcard tile-file route.
 
-`auth.Middleware` resolves a bearer token to a username (plus an API-key ID if there is one) and puts it in the
-request context. It accepts three kinds of token:
+`auth.Middleware` resolves a bearer token to a username (plus an API-key or API-token ID if there is one) and puts it
+in the request context. It accepts four kinds of token:
 
 1. **Login JWTs.** HS256 with the shared secret, issued by the OIDC callback and `/refresh`, and backed by
    a login session row. A session ends when it is revoked (`/logout`, OIDC back-channel logout), when it isn't
@@ -89,8 +89,11 @@ request context. It accepts three kinds of token:
 2. **API-key JWTs.** RS256, signed by the client, with the API key's UUID as `kid`. The token is verified against the
    registered public key. The identity comes from the key's database row, not from `sub`, and the lifetime is capped.
    `aud` must name this server's UUID, so a token sent to one server can't be replayed against another.
-3. **OIDC access tokens** (optional). These are tried first, picked by issuer, and verified against that issuer's
-   JWKS and an accepted audience.
+3. **OIDC access tokens** (optional). These are picked by issuer and verified against that issuer's JWKS and an
+   accepted audience. They are tried before JWTs.
+4. **API tokens.** Opaque, long-lived secrets with the `tsapi_` prefix, recognized by that prefix and tried first.
+   They are looked up by SHA3-256 digest (cached, dropped at once on revocation) and act as their owner. The owner's
+   permissions are evaluated on each request, like a login. Header or `?token=` both work.
 
 MCP tokens are opaque, long-lived secrets. Only `MCPTokenMiddleware` accepts them, so a leaked MCP token reaches
 only the MCP tools its grants allow.
@@ -103,7 +106,7 @@ only the MCP tools its grants allow.
 | API-key JWTs | RS256 with caller-held keys of at least 2048 bits. `POST /keys/generate` creates 2048-bit pairs |
 | Sync requests | RS256 with this server's 4096-bit `server.key`, `aud` set to the remote's UUID |
 | OIDC | ID and access tokens verified against the issuer's JWKS. PKCE S256, and random state and nonce (192 bits) |
-| Refresh and MCP tokens | 256 random bits from `crypto/rand`. Only their SHA3-256 digest is stored |
+| Refresh, MCP and API tokens | 256 random bits from `crypto/rand`. Only their SHA3-256 digest is stored |
 | Transport | TLS is terminated by the reverse proxy. The database connection uses TLS when the DSN asks for it |
 
 ## Authorization
@@ -118,8 +121,10 @@ permissions combine:
 - version visibility (older versions can be hidden from viewers)
 - the narrower scope of an API key (maps and versions) or an MCP token (maps)
 
-Admin-only routes (`guardAdmin`) also refuse API keys, whoever they belong to: they serve automation and sync, which
-never need those routes, so a leaked key can't manage users, keys or sync remotes.
+Admin-only routes (`guardAdmin`) also refuse API keys and API tokens, whoever they belong to: they serve automation
+and sync, which never need those routes, so a leaked one can't manage users, keys or sync remotes. For the same
+reason neither may manage API or MCP tokens (`requireInteractiveCaller`), so a leaked one can't mint more. Inside the
+regular routes an API token gets everything its owner gets, an admin's "sees every map" included.
 
 The `require*` helpers in `webserver` (`authz.go`, `maps.go`) only turn `Policy`'s answers into 403, 404 or 500
 responses. The REST handlers, the WebSocket event filter and the map copy all go through the same `Policy`, so they
@@ -135,7 +140,7 @@ apply the same rules. `accesstest.Store` is an in-memory fake that lets the rule
   "not linked" value), column defaults, and dropped columns and indexes. Data fix-ups such as
   `mergeDuplicateOIDCSubjects` also run here.
 - **Caching.** Hot-path reads go through a generic `ttlCache`: maps, current versions, aliases, permissions, map
-  grants, API keys and their scopes, login sessions and MCP tokens. Tile serving relies on it most. Every mutation
+  grants, API keys and their scopes, login sessions, and MCP and API tokens. Tile serving relies on it most. Every mutation
   must invalidate the entries it affects, using a single key, `invalidateWhere` or `clear`.
 - **Version numbers.** `IncrementMapVersion` assigns the next integer version. A version counts as complete only
   once its `map_versions` row exists.
@@ -242,7 +247,7 @@ through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`. The page an
 | `internal/router` | The route table: every route, its auth guard, and the CORS wrapper |
 | `internal/store` | Postgres persistence, schema migration, read caches |
 | `internal/access` | Permission rules (`Policy`) and the test fake `accesstest` |
-| `internal/auth` | Refresh, logout, bearer-token middleware, MCP-token middleware |
+| `internal/auth` | Refresh, logout, bearer-token middleware (including API tokens), MCP-token middleware |
 | `internal/auth/jwt` | Issuing and verifying login and API-key JWTs |
 | `internal/auth/oidc` | OIDC login, account provisioning, group sync, back-channel logout, access tokens |
 | `internal/webserver` | REST handlers (one file per resource), `/ws`, the OpenAPI spec |

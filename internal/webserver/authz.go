@@ -48,16 +48,28 @@ func RequirePermission(w http.ResponseWriter, r *http.Request, st *store.Store, 
 }
 
 // RequireAdmin answers 403 for a non-admin, returning whether to continue.
-// A request authenticated with an API key is refused even if the key's user is
-// an admin: API keys serve automation and sync, which never need admin
-// routes, so a leaked key can't manage users, keys or sync remotes.
+// A request authenticated with an API key or API token is refused even if its
+// user is an admin: they serve automation and sync, which never need admin
+// routes, so a leaked one can't manage users, credentials or sync remotes.
 func RequireAdmin(w http.ResponseWriter, r *http.Request, st *store.Store) bool {
-	if _, isAPIKey := auth.APIKeyIDFromContext(r.Context()); isAPIKey {
-		http.Error(w, "forbidden: api keys can't use admin routes", http.StatusForbidden)
+	if auth.IsDelegatedCredential(r.Context()) {
+		http.Error(w, "forbidden: api keys and api tokens can't use admin routes", http.StatusForbidden)
 		return false
 	}
 
 	return RequirePermission(w, r, st, func(p store.Permissions) bool { return p.IsAdmin })
+}
+
+// requireInteractiveCaller answers 403 for an API key or API token, on the
+// routes that manage credentials: one that could mint a long-lived token would
+// escape its own lifetime, scope or revocation.
+func requireInteractiveCaller(w http.ResponseWriter, r *http.Request) bool {
+	if auth.IsDelegatedCredential(r.Context()) {
+		http.Error(w, "api keys and api tokens can't manage tokens", http.StatusForbidden)
+		return false
+	}
+
+	return true
 }
 
 // requireMapSharer answers 403 unless the caller is an admin or owns a map:

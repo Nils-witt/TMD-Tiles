@@ -28,6 +28,7 @@ const GroupsPage = lazy(() => import('./pages/GroupsPage.tsx'));
 const SyncPage = lazy(() => import('./pages/SyncPage.tsx'));
 const AuditPage = lazy(() => import('./pages/AuditPage.tsx'));
 const McpTokensPage = lazy(() => import('./pages/McpTokensPage.tsx'));
+const ApiTokensPage = lazy(() => import('./pages/ApiTokensPage.tsx'));
 
 function MapProviderFromRoute() {
   const { uuid } = useParams<{ uuid: string }>();
@@ -72,6 +73,7 @@ export default function App() {
                               </Route>
                             </Route>
                             <Route path={ROUTE_SEGMENTS.mcpTokens} element={<McpTokensPage />} />
+                            <Route path={ROUTE_SEGMENTS.apiTokens} element={<ApiTokensPage />} />
                             <Route
                               element={
                                 <AdminOnlyRoute>

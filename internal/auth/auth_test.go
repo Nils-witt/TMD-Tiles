@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	authjwt "nilswitt.dev/tileserve-go/internal/auth/jwt"
+	"nilswitt.dev/tileserve-go/internal/store"
 )
 
 const testUsername = "alice"
@@ -458,18 +459,20 @@ func TestParseBearerTokenAPIKeyWithoutAudience(t *testing.T) {
 }
 
 func requireAuth(secret []byte, resolver authjwt.CredentialStore, next http.Handler) http.Handler {
-	return Middleware(testVerifier(secret, resolver), nil, next, true)
+	return Middleware(testVerifier(secret, resolver), nil, nil, next, true)
 }
 
 func optionalAuth(secret []byte, resolver authjwt.CredentialStore, next http.Handler) http.Handler {
-	return Middleware(testVerifier(secret, resolver), nil, next, false)
+	return Middleware(testVerifier(secret, resolver), nil, nil, next, false)
 }
 
 type authProbe struct {
-	called      bool
-	username    string
-	apiKeyID    uuid.UUID
-	hasAPIKeyID bool
+	called        bool
+	username      string
+	apiKeyID      uuid.UUID
+	hasAPIKeyID   bool
+	apiTokenID    uuid.UUID
+	hasAPITokenID bool
 }
 
 func (p *authProbe) handler() http.Handler {
@@ -477,6 +480,7 @@ func (p *authProbe) handler() http.Handler {
 		p.called = true
 		p.username = UsernameFromContext(r.Context())
 		p.apiKeyID, p.hasAPIKeyID = APIKeyIDFromContext(r.Context())
+		p.apiTokenID, p.hasAPITokenID = APITokenIDFromContext(r.Context())
 
 		w.WriteHeader(http.StatusOK)
 	})
@@ -686,7 +690,7 @@ func TestMiddlewareAccessTokens(t *testing.T) {
 			r.Header.Set("Authorization", "Bearer "+tc.token)
 
 			w := httptest.NewRecorder()
-			Middleware(testVerifier(secret, fakeCredentialStore{activeSessions: activeTestSessions}), tc.accessTokens, probe.handler(), true).ServeHTTP(w, r)
+			Middleware(testVerifier(secret, fakeCredentialStore{activeSessions: activeTestSessions}), nil, tc.accessTokens, probe.handler(), true).ServeHTTP(w, r)
 
 			if w.Code != tc.wantStatus {
 				t.Fatalf("status = %d, want %d", w.Code, tc.wantStatus)
@@ -698,6 +702,90 @@ func TestMiddlewareAccessTokens(t *testing.T) {
 
 			if probe.hasAPIKeyID {
 				t.Fatal("an access token must never carry an API key id")
+			}
+		})
+	}
+}
+
+var testAPITokenID = uuid.MustParse("00000000-0000-0000-0000-0000000000a7")
+
+const (
+	testAPITokenOwner   = "carol"
+	testAPIToken        = store.APITokenPrefix + "valid"
+	testFailingAPIToken = store.APITokenPrefix + "store-down"
+)
+
+type fakeAPITokens struct{}
+
+func (fakeAPITokens) ResolveAPIToken(_ context.Context, raw string) (store.ResolvedAPIToken, error) {
+	switch raw {
+	case testAPIToken:
+		return store.ResolvedAPIToken{ID: testAPITokenID, Username: testAPITokenOwner}, nil
+	case testFailingAPIToken:
+		return store.ResolvedAPIToken{}, errors.New("database unavailable")
+	default:
+		return store.ResolvedAPIToken{}, store.ErrInvalidAPIToken
+	}
+}
+
+func TestMiddlewareAPITokens(t *testing.T) {
+	t.Parallel()
+
+	secret := []byte("test-secret")
+	loginToken := signToken(t, secret, testUsername, time.Hour)
+
+	tests := []struct {
+		name         string
+		header       string
+		query        string
+		requireToken bool
+		wantStatus   int
+		wantUsername string
+		wantAPIToken bool
+	}{
+		{name: "header token authenticates", header: testAPIToken, requireToken: true, wantStatus: http.StatusOK, wantUsername: testAPITokenOwner, wantAPIToken: true},
+		{name: "query token authenticates", query: testAPIToken, requireToken: true, wantStatus: http.StatusOK, wantUsername: testAPITokenOwner, wantAPIToken: true},
+		{name: "query token authenticates optional auth", query: testAPIToken, wantStatus: http.StatusOK, wantUsername: testAPITokenOwner, wantAPIToken: true},
+		{name: "unknown token is 401", header: store.APITokenPrefix + "unknown", requireToken: true, wantStatus: http.StatusUnauthorized},
+		{name: "unknown token is 401 on optional auth", header: store.APITokenPrefix + "unknown", wantStatus: http.StatusUnauthorized},
+		{name: "store failure is 500", header: testFailingAPIToken, requireToken: true, wantStatus: http.StatusInternalServerError},
+		{name: "login jwt falls through", header: loginToken, requireToken: true, wantStatus: http.StatusOK, wantUsername: testUsername},
+		{name: "mcp token is rejected", header: store.MCPTokenPrefix + "x", requireToken: true, wantStatus: http.StatusUnauthorized},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			target := "/maps"
+			if tt.query != "" {
+				target += "?token=" + tt.query
+			}
+
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
+			if tt.header != "" {
+				r.Header.Set("Authorization", "Bearer "+tt.header)
+			}
+
+			probe := &authProbe{}
+			w := httptest.NewRecorder()
+			verifier := testVerifier(secret, fakeCredentialStore{activeSessions: activeTestSessions})
+			Middleware(verifier, fakeAPITokens{}, nil, probe.handler(), tt.requireToken).ServeHTTP(w, r)
+
+			if w.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d", w.Code, tt.wantStatus)
+			}
+
+			if probe.username != tt.wantUsername {
+				t.Errorf("username = %q, want %q", probe.username, tt.wantUsername)
+			}
+
+			if probe.hasAPITokenID != tt.wantAPIToken || (tt.wantAPIToken && probe.apiTokenID != testAPITokenID) {
+				t.Errorf("api token id = %s (present %v), want present %v", probe.apiTokenID, probe.hasAPITokenID, tt.wantAPIToken)
+			}
+
+			if probe.hasAPIKeyID {
+				t.Error("an api token must never carry an api key id")
 			}
 		})
 	}

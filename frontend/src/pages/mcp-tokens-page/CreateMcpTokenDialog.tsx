@@ -5,14 +5,14 @@ import type { McpTokenGrants } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
 import { NO_GRANTS } from '../../lib/mcpTokenGrants';
+import {
+  DEFAULT_TOKEN_LIFETIME,
+  TOKEN_LIFETIMES,
+  type TokenLifetime,
+  tokenExpiresAt,
+} from '../../lib/tokenLifetime';
 import McpTokenGrantFields from './McpTokenGrantFields';
 import './CreateMcpTokenDialog.scss';
-
-/** Lifetimes offered for a new token, in days; 0 means "until revoked". */
-const LIFETIMES = [30, 90, 365, 0] as const;
-type Lifetime = (typeof LIFETIMES)[number];
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface McpTokenFormValues {
   name: string;
@@ -31,7 +31,7 @@ function CreateMcpTokenForm({
 }) {
   const { t } = useTranslation();
   const [name, setName] = useState('');
-  const [lifetime, setLifetime] = useState<Lifetime>(365);
+  const [lifetime, setLifetime] = useState<TokenLifetime>(DEFAULT_TOKEN_LIFETIME);
   const [grants, setGrants] = useState<McpTokenGrants>(NO_GRANTS);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -41,9 +41,7 @@ function CreateMcpTokenForm({
     setError(null);
     setSubmitting(true);
     try {
-      const expiresAt =
-        lifetime === 0 ? null : new Date(Date.now() + lifetime * DAY_MS).toISOString();
-      await onSubmit({ name: name.trim(), expiresAt, grants });
+      await onSubmit({ name: name.trim(), expiresAt: tokenExpiresAt(lifetime), grants });
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -74,9 +72,9 @@ function CreateMcpTokenForm({
         label={t('mcpTokens.expiresLabel')}
         size="small"
         value={lifetime}
-        onChange={(e) => setLifetime(Number(e.target.value) as Lifetime)}
+        onChange={(e) => setLifetime(Number(e.target.value) as TokenLifetime)}
       >
-        {LIFETIMES.map((days) => (
+        {TOKEN_LIFETIMES.map((days) => (
           <MenuItem key={days} value={days}>
             {days === 0
               ? t('mcpTokens.lifetimeNever')

@@ -13,6 +13,7 @@ export default function UserRow({
   onToggleSelect,
   onEdit,
   onOpenApiKeys,
+  onOpenApiTokens,
   onDelete,
 }: {
   u: User;
@@ -23,6 +24,7 @@ export default function UserRow({
   onToggleSelect: (checked: boolean) => void;
   onEdit: () => void;
   onOpenApiKeys: () => void;
+  onOpenApiTokens: () => void;
   onDelete: () => void;
 }) {
   const { t } = useTranslation();
@@ -70,6 +72,13 @@ export default function UserRow({
             aria-label={t('userRow.apiKeysOfAria', { name: u.username })}
           >
             {t('userRow.apiKeys')}
+          </Button>
+          <Button
+            size="small"
+            onClick={onOpenApiTokens}
+            aria-label={t('userRow.apiTokensOfAria', { name: u.username })}
+          >
+            {t('userRow.apiTokens')}
           </Button>
           <Button
             size="small"

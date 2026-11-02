@@ -14,6 +14,7 @@ const (
 	usernameContextKey contextKey = "username"
 	apiKeyIDContextKey contextKey = "apiKeyID"
 	mcpTokenContextKey contextKey = "mcpToken"
+	apiTokenContextKey contextKey = "apiTokenID"
 )
 
 // UsernameFromContext returns the username stored in ctx by
@@ -58,4 +59,29 @@ func MCPTokenFromContext(ctx context.Context) (store.ResolvedMCPToken, bool) {
 // UsernameFromContext.
 func ContextWithMCPToken(ctx context.Context, token store.ResolvedMCPToken) context.Context {
 	return context.WithValue(ContextWithUsername(ctx, token.Username), mcpTokenContextKey, token)
+}
+
+// APITokenIDFromContext returns the id of the API token stored in ctx by
+// ContextWithAPIToken: present only on a request authenticated by one.
+func APITokenIDFromContext(ctx context.Context) (uuid.UUID, bool) {
+	id, ok := ctx.Value(apiTokenContextKey).(uuid.UUID)
+	return id, ok
+}
+
+// ContextWithAPIToken returns a copy of ctx carrying token's id, retrievable
+// via APITokenIDFromContext, and token's owner, retrievable via
+// UsernameFromContext.
+func ContextWithAPIToken(ctx context.Context, token store.ResolvedAPIToken) context.Context {
+	return context.WithValue(ContextWithUsername(ctx, token.Username), apiTokenContextKey, token.ID)
+}
+
+// IsDelegatedCredential reports whether ctx was authenticated by a credential
+// that acts for a user without being their interactive session: an API key or
+// an API token. Such a credential may not manage credentials or use admin
+// routes, so a leaked one can't mint more or take over the server.
+func IsDelegatedCredential(ctx context.Context) bool {
+	_, isAPIKey := APIKeyIDFromContext(ctx)
+	_, isAPIToken := APITokenIDFromContext(ctx)
+
+	return isAPIKey || isAPIToken
 }

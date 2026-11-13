@@ -163,6 +163,7 @@ func (r *routes) registerServiceRoutes() {
 	r.mux.Handle("GET /openapi.yaml", webserver.OpenAPIHandler())
 	r.mux.Handle("GET /ws", r.guardAuth(webserver.WebSocketHandler(r.Store, r.Hub, r.CORSAllowedOrigins)))
 	r.mux.Handle("GET /address-search", r.guardAuth(webserver.AddressSearchHandler(r.addressSearcher())))
+	r.mux.Handle("GET /address-reverse", r.guardAuth(webserver.AddressReverseHandler(r.addressReverseGeocoder())))
 	r.registerMCPRoutes()
 	r.registerAPITokenRoutes()
 }
@@ -242,6 +243,16 @@ func (r *routes) mcpHandlers() mcpserver.Handlers {
 // addressSearcher keeps a nil *addresssync.Client from becoming a non-nil
 // interface.
 func (r *routes) addressSearcher() webserver.AddressSearcher {
+	if r.AddressServer == nil {
+		return nil
+	}
+
+	return r.AddressServer
+}
+
+// addressReverseGeocoder keeps a nil *addresssync.Client from becoming a
+// non-nil interface.
+func (r *routes) addressReverseGeocoder() webserver.AddressReverseGeocoder {
 	if r.AddressServer == nil {
 		return nil
 	}

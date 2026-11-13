@@ -226,11 +226,13 @@ their group is the target of a permission change. The connection is send-only. I
 ## Address server
 
 [`internal/addresssync`](internal/addresssync) connects to one address-serv instance, configured with
-`-address-server-url` and an `asv_` API token. Without it, `/address-search` answers 503 and `/version` reports
+`-address-server-url` and an `asv_` API token. Without it, `/address-search` and `/address-reverse` answer 503 and `/version` reports
 `addressServerAvailable: false`, which hides the related UI.
 
 - `GET /address-search` proxies the address server's address search for the geo object forms, so the token never
   reaches the browser.
+- `GET /address-reverse` proxies the address server's reverse lookup (`/api/reverse`), returning the house numbers
+  nearest to a position for the geo object form's "Look up address" button.
 - Maps with `address_sync_enabled` have the geo objects of their current version pushed by `Syncer`. Each pushed
   object's address-serv `externalId` is `tileserve:<server uuid>:<map uuid>:<object uuid>`, so the syncer can list a
   map's objects by prefix, and several tileserve-go instances can share one address server.

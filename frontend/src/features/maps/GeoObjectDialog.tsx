@@ -3,6 +3,7 @@ import { Autocomplete, Button, Stack, TextField } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import type { Address, GeoObject } from '../../api/types';
 import { formatHouseNumber } from '../../lib/address';
+import AddressReverseButton from './AddressReverseButton';
 import AddressStreetField from './AddressStreetField';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
@@ -57,12 +58,16 @@ function GeoObjectForm({
     setPickerOpen(false);
   };
 
-  const handleAddressSelect = (address: Address) => {
+  const fillAddress = (address: Address) => {
     setStreet(address.street);
     setHousenumber(formatHouseNumber(address));
     setPostcode(address.postcode ?? '');
     setCity(address.city);
     setCityDistrict(address.district);
+  };
+
+  const handleAddressSelect = (address: Address) => {
+    fillAddress(address);
     // Fill in a position, but never silently move one that was entered.
     if (latitude.trim() === '' && longitude.trim() === '') {
       setLatitude(String(address.latitude));
@@ -149,13 +154,22 @@ function GeoObjectForm({
             onChange={(e) => setLongitude(e.target.value)}
           />
         </Stack>
-        <Button
-          size="small"
-          onClick={() => setPickerOpen(true)}
-          className="geo-object-form-fields__pick-on-map"
-        >
-          {t('geoObjectDialog.pickOnMap')}
-        </Button>
+        <Stack direction="row" spacing={1} className="geo-object-dialog__position-actions">
+          <Button
+            size="small"
+            onClick={() => setPickerOpen(true)}
+            className="geo-object-form-fields__pick-on-map"
+          >
+            {t('geoObjectDialog.pickOnMap')}
+          </Button>
+          {/* Fills the address only: the position it was looked up from stays. */}
+          <AddressReverseButton
+            latitude={parseCoordinate(latitude)}
+            longitude={parseCoordinate(longitude)}
+            onSelect={fillAddress}
+            onError={setError}
+          />
+        </Stack>
         <AddressStreetField
           label={t('geoObjectDialog.streetLabel')}
           value={street}

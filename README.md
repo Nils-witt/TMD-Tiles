@@ -26,7 +26,8 @@ version. A web UI is built into the binary, and the data lives in Postgres.
 - **Sync between instances.** One server can mirror maps, versions, layers and geo objects from other tileserve-go
   servers. Mirrored maps are read-only.
 - **Address server integration.** With an [address-serv](https://github.com/Nils-witt/Address-Serve) instance
-  configured, the geo object forms suggest addresses as you type. A per-map switch pushes the current version's geo
+  configured, the geo object forms suggest addresses as you type and can look up the address nearest to a
+  position. A per-map switch pushes the current version's geo
   objects there, matched to its streets by name and grouped under the map's name.
 - **Realtime updates.** The `/ws` WebSocket pushes change notices, filtered by permission, so clients can refresh
   without polling.

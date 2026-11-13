@@ -333,6 +333,12 @@ export interface Address {
   longitude: number;
 }
 
+/** An address found by a reverse lookup, with how far it lies from the
+ * looked-up point. */
+export interface NearbyAddress extends Address {
+  distanceMeters: number;
+}
+
 export interface LoginResponse {
   token: string;
   refresh_token: string;

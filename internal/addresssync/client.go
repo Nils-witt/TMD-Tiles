@@ -82,6 +82,50 @@ type Address struct {
 	Longitude      float64    `json:"longitude"`
 }
 
+// NearbyAddress is one result of a reverse lookup: an address and how far
+// it lies from the looked-up point.
+type NearbyAddress struct {
+	Address
+
+	DistanceMeters float64 `json:"distanceMeters"`
+}
+
+// nearbyHouseNumber is one house number of address-serv's GET /api/reverse
+// answer.
+type nearbyHouseNumber struct {
+	HouseNumber struct {
+		HouseNumber
+
+		Latitude  float64 `json:"latitude"`
+		Longitude float64 `json:"longitude"`
+	} `json:"houseNumber"`
+	Street         Street  `json:"street"`
+	DistanceMeters float64 `json:"distanceMeters"`
+}
+
+func (n nearbyHouseNumber) address() NearbyAddress {
+	houseNumberID := n.HouseNumber.ID
+	number := n.HouseNumber.Number
+	postcode := n.HouseNumber.Postcode
+
+	return NearbyAddress{
+		Address: Address{
+			StreetID:       n.Street.ID,
+			HouseNumberID:  &houseNumberID,
+			Street:         n.Street.Name,
+			HouseNumber:    &number,
+			NumberAddition: n.HouseNumber.NumberAddition,
+			Postcode:       &postcode,
+			City:           n.Street.City,
+			District:       n.Street.District,
+			Country:        n.Street.Country,
+			Latitude:       n.HouseNumber.Latitude,
+			Longitude:      n.HouseNumber.Longitude,
+		},
+		DistanceMeters: n.DistanceMeters,
+	}
+}
+
 // StatusError reports an address server answer with an unexpected status.
 type StatusError struct {
 	Method  string
@@ -183,6 +227,31 @@ func (c *Client) SearchAddresses(ctx context.Context, q string, limit int) ([]Ad
 	err := c.do(ctx, http.MethodGet, "/api/addresses/search?"+query.Encode(), nil, &addresses, http.StatusOK)
 
 	return addresses, err
+}
+
+// ReverseGeocode returns up to limit house numbers nearest to latitude and
+// longitude, nearest first.
+func (c *Client) ReverseGeocode(ctx context.Context, latitude, longitude float64, limit int) ([]NearbyAddress, error) {
+	query := url.Values{
+		"lat":   {strconv.FormatFloat(latitude, 'f', -1, 64)},
+		"lon":   {strconv.FormatFloat(longitude, 'f', -1, 64)},
+		"limit": {strconv.Itoa(limit)},
+	}
+
+	var result struct {
+		HouseNumbers []nearbyHouseNumber `json:"houseNumbers"`
+	}
+
+	if err := c.do(ctx, http.MethodGet, "/api/reverse?"+query.Encode(), nil, &result, http.StatusOK); err != nil {
+		return nil, err
+	}
+
+	addresses := make([]NearbyAddress, 0, len(result.HouseNumbers))
+	for _, n := range result.HouseNumbers {
+		addresses = append(addresses, n.address())
+	}
+
+	return addresses, nil
 }
 
 func geoObjectPath(externalID string) string {

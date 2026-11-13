@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	"github.com/google/uuid"
@@ -67,6 +68,15 @@ func TestClientRequests(t *testing.T) {
 			wantMethod: http.MethodGet, wantPath: "/api/addresses/search", wantQuery: "limit=5&q=Haupt+1",
 			status: http.StatusOK, body: "[]",
 		},
+		{
+			name: "reverse geocode",
+			call: func(c *Client) error {
+				_, err := c.ReverseGeocode(t.Context(), 50.7, 7.1, 5)
+				return err
+			},
+			wantMethod: http.MethodGet, wantPath: "/api/reverse", wantQuery: "lat=50.7&limit=5&lon=7.1",
+			status: http.StatusOK, body: `{"houseNumbers":[],"geoObjects":[]}`,
+		},
 	}
 
 	for _, tt := range tests {
@@ -99,5 +109,48 @@ func TestClientRequests(t *testing.T) {
 				t.Errorf("err = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestReverseGeocodeMapsHouseNumbers(t *testing.T) {
+	t.Parallel()
+
+	streetID := uuid.New()
+	houseNumberID := uuid.New()
+	body := `{"houseNumbers":[{"houseNumber":{"id":"` + houseNumberID.String() + `","streetId":"` + streetID.String() +
+		`","number":12,"numberAddition":"a","postcode":"53111","latitude":50.71,"longitude":7.12},` +
+		`"street":{"id":"` + streetID.String() + `","name":"Hauptstraße","city":"Bonn","district":"Mitte","country":"Germany"},` +
+		`"distanceMeters":4.5}],"geoObjects":[]}`
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+
+	got, err := NewClient(srv.URL, "asv_test").ReverseGeocode(t.Context(), 50.7, 7.1, 1)
+	if err != nil {
+		t.Fatalf("ReverseGeocode: %v", err)
+	}
+
+	number, addition, postcode := 12, "a", "53111"
+	want := []NearbyAddress{{
+		Address: Address{
+			StreetID:       streetID,
+			HouseNumberID:  &houseNumberID,
+			Street:         "Hauptstraße",
+			HouseNumber:    &number,
+			NumberAddition: &addition,
+			Postcode:       &postcode,
+			City:           "Bonn",
+			District:       "Mitte",
+			Country:        "Germany",
+			Latitude:       50.71,
+			Longitude:      7.12,
+		},
+		DistanceMeters: 4.5,
+	}}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ReverseGeocode = %+v, want %+v", got, want)
 	}
 }

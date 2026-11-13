@@ -5,3 +5,7 @@
 .geo-object-dialog__actions {
   justify-content: flex-end;
 }
+
+.geo-object-dialog__position-actions > * {
+  flex: 1;
+}

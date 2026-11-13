@@ -41,6 +41,7 @@ import type {
   MapVersion,
   McpToken,
   McpTokenGrants,
+  NearbyAddress,
   RemoteMap,
   SyncLogEntry,
   SyncRemote,
@@ -211,6 +212,17 @@ export class ApiClient {
   searchAddresses(q: string, limit = 10): Promise<Address[]> {
     const params = new URLSearchParams({ q, limit: String(limit) });
     return this.getJson(`/address-search?${params.toString()}`);
+  }
+
+  /** The addresses nearest to a point, nearest first; only works when
+   * `VersionInfo.addressServerAvailable` is set. */
+  reverseGeocode(latitude: number, longitude: number, limit = 5): Promise<NearbyAddress[]> {
+    const params = new URLSearchParams({
+      lat: String(latitude),
+      lon: String(longitude),
+      limit: String(limit),
+    });
+    return this.getJson(`/address-reverse?${params.toString()}`);
   }
 
   // ---- current user / server --------------------------------------------

@@ -33,13 +33,16 @@ type MapRecord struct {
 	// LastVersion includes deleted versions, so a number is never reused: tiles
 	// are cached immutably for a year, so a reused number would keep showing
 	// the deleted version's tiles.
-	LastVersion      int       `json:"-" gorm:"column:last_version;not null;default:0"`
-	VisibleToAll     bool      `json:"visibleToAll" gorm:"column:visible_to_all;not null;default:false"`
-	AnonymousAllowed bool      `json:"anonymousAllowed" gorm:"column:anonymous_allowed;not null;default:false"`
-	CreatedAt        time.Time `json:"createdAt" gorm:"column:created_at;not null;default:now()"`
-	UpdatedAt        time.Time `json:"updatedAt" gorm:"column:updated_at;not null;default:now()"`
-	CreatedBy        string    `json:"createdBy" gorm:"column:created_by;not null"`
-	UpdatedBy        string    `json:"updatedBy" gorm:"column:updated_by;not null"`
+	LastVersion      int  `json:"-" gorm:"column:last_version;not null;default:0"`
+	VisibleToAll     bool `json:"visibleToAll" gorm:"column:visible_to_all;not null;default:false"`
+	AnonymousAllowed bool `json:"anonymousAllowed" gorm:"column:anonymous_allowed;not null;default:false"`
+	// AddressSyncEnabled pushes the current version's geo objects to the
+	// configured address server (see package addresssync).
+	AddressSyncEnabled bool      `json:"addressSyncEnabled" gorm:"column:address_sync_enabled;not null;default:false"`
+	CreatedAt          time.Time `json:"createdAt" gorm:"column:created_at;not null;default:now()"`
+	UpdatedAt          time.Time `json:"updatedAt" gorm:"column:updated_at;not null;default:now()"`
+	CreatedBy          string    `json:"createdBy" gorm:"column:created_by;not null"`
+	UpdatedBy          string    `json:"updatedBy" gorm:"column:updated_by;not null"`
 	// OwnerID and SyncRemoteID are never written through GORM but must exist
 	// for AutoMigrate to create the columns.
 	OwnerID int64 `json:"-" gorm:"column:owner_id;not null"`
@@ -224,17 +227,34 @@ func (s *Store) GetCurrentVersion(ctx context.Context, id uuid.UUID) (string, er
 	return version, nil
 }
 
+// MapUpdate holds the editable fields of a map for UpdateMap.
+type MapUpdate struct {
+	Name             string
+	Description      string
+	CurrentVersion   string
+	VisibleToAll     bool
+	AnonymousAllowed bool
+	// AddressSyncEnabled is left unchanged when nil.
+	AddressSyncEnabled *bool
+	UpdatedBy          string
+}
+
 // UpdateMap returns ErrMapNotFound if id doesn't exist.
-func (s *Store) UpdateMap(ctx context.Context, id uuid.UUID, name, description, currentVersion string, visibleToAll, anonymousAllowed bool, updatedBy string) (MapRecord, error) {
-	res := s.db.WithContext(ctx).Model(&MapRecord{}).Where("uuid = ?", id).Updates(map[string]any{
-		colName:             name,
-		"description":       description,
-		"current_version":   currentVersion,
-		"visible_to_all":    visibleToAll,
-		"anonymous_allowed": anonymousAllowed,
-		colUpdatedBy:        updatedBy,
+func (s *Store) UpdateMap(ctx context.Context, id uuid.UUID, u MapUpdate) (MapRecord, error) {
+	columns := map[string]any{
+		colName:             u.Name,
+		"description":       u.Description,
+		"current_version":   u.CurrentVersion,
+		"visible_to_all":    u.VisibleToAll,
+		"anonymous_allowed": u.AnonymousAllowed,
+		colUpdatedBy:        u.UpdatedBy,
 		colUpdatedAt:        gorm.Expr("now()"),
-	})
+	}
+	if u.AddressSyncEnabled != nil {
+		columns["address_sync_enabled"] = *u.AddressSyncEnabled
+	}
+
+	res := s.db.WithContext(ctx).Model(&MapRecord{}).Where("uuid = ?", id).Updates(columns)
 	if res.Error != nil {
 		return MapRecord{}, fmt.Errorf("update map: %w", res.Error)
 	}

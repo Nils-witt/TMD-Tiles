@@ -329,7 +329,11 @@
     "visibleToAll": "Für alle sichtbar",
     "anonymousAccess": "Anonymer Kachelzugriff",
     "reset": "Zurücksetzen",
-    "manageVersions": "Versionen verwalten"
+    "manageVersions": "Versionen verwalten",
+    "addressSync": "Geo-Objekte mit dem Adressserver synchronisieren",
+    "addressSyncPending": "Warte auf die erste Synchronisierung mit dem Adressserver …",
+    "addressSyncFailed": "Synchronisierung mit dem Adressserver am {{date}} fehlgeschlagen.",
+    "addressSyncOk": "Am {{date}} mit dem Adressserver synchronisiert: {{synced}} Geo-Objekte, {{skipped}} übersprungen."
   },
   "permissionsPanel": {
     "groupTitle": "Gruppenberechtigungen",
@@ -660,5 +664,10 @@
   "auth": {
     "sessionExpired": "Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an.",
     "loadingAuth": "Authentifizierung wird geladen …"
+  },
+  "addressStreetField": {
+    "searchHint": "Gib mindestens 2 Buchstaben ein, um Adressen zu suchen.",
+    "noMatches": "Keine passende Adresse. Die eingegebene Straße bleibt erhalten.",
+    "helper": "Wähle einen Vorschlag, um die ganze Adresse auszufüllen."
   }
 }

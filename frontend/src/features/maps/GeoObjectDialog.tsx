@@ -1,7 +1,9 @@
 import { type FormEvent, useState } from 'react';
 import { Autocomplete, Button, Stack, TextField } from '@mui/material';
 import { useTranslation } from 'react-i18next';
-import type { GeoObject } from '../../api/types';
+import type { Address, GeoObject } from '../../api/types';
+import { formatHouseNumber } from '../../lib/address';
+import AddressStreetField from './AddressStreetField';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
 import LocationPickerModal from './LocationPickerModal';
@@ -53,6 +55,19 @@ function GeoObjectForm({
     setLatitude(String(pickedLatitude));
     setLongitude(String(pickedLongitude));
     setPickerOpen(false);
+  };
+
+  const handleAddressSelect = (address: Address) => {
+    setStreet(address.street);
+    setHousenumber(formatHouseNumber(address));
+    setPostcode(address.postcode ?? '');
+    setCity(address.city);
+    setCityDistrict(address.district);
+    // Fill in a position, but never silently move one that was entered.
+    if (latitude.trim() === '' && longitude.trim() === '') {
+      setLatitude(String(address.latitude));
+      setLongitude(String(address.longitude));
+    }
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -141,11 +156,11 @@ function GeoObjectForm({
         >
           {t('geoObjectDialog.pickOnMap')}
         </Button>
-        <TextField
+        <AddressStreetField
           label={t('geoObjectDialog.streetLabel')}
-          size="small"
           value={street}
-          onChange={(e) => setStreet(e.target.value)}
+          onChange={setStreet}
+          onSelect={handleAddressSelect}
         />
         <TextField
           label={t('geoObjectDialog.housenumberLabel')}

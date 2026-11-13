@@ -83,14 +83,17 @@ type updateMapArgs struct {
 	CurrentVersion   string `json:"currentVersion"   jsonschema:"the version number served as \"current\", as returned by list_map_versions"`
 	VisibleToAll     bool   `json:"visibleToAll"     jsonschema:"whether every user can see the map"`
 	AnonymousAllowed bool   `json:"anonymousAllowed" jsonschema:"whether the map's tiles can be fetched without signing in"`
+	// AddressSyncEnabled is optional, so leaving it out keeps the setting.
+	AddressSyncEnabled *bool `json:"addressSyncEnabled,omitempty" jsonschema:"whether the current version's geo objects are pushed to the configured address server; omit to leave unchanged"`
 }
 
 type mapBody struct {
-	Name             string `json:"name"`
-	Description      string `json:"description"`
-	CurrentVersion   string `json:"currentVersion"`
-	VisibleToAll     bool   `json:"visibleToAll"`
-	AnonymousAllowed bool   `json:"anonymousAllowed"`
+	Name               string `json:"name"`
+	Description        string `json:"description"`
+	CurrentVersion     string `json:"currentVersion"`
+	VisibleToAll       bool   `json:"visibleToAll"`
+	AnonymousAllowed   bool   `json:"anonymousAllowed"`
+	AddressSyncEnabled *bool  `json:"addressSyncEnabled,omitempty"`
 }
 
 type copyMapArgs struct {
@@ -290,6 +293,8 @@ func addMapTools(server *mcp.Server, api *apiClient) {
 			CurrentVersion:   in.CurrentVersion,
 			VisibleToAll:     in.VisibleToAll,
 			AnonymousAllowed: in.AnonymousAllowed,
+
+			AddressSyncEnabled: in.AddressSyncEnabled,
 		}, mapSegments(in.MapID)...)
 	})
 

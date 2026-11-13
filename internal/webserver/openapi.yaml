@@ -299,6 +299,62 @@ paths:
               schema:
                 type: string
 
+  /address-search:
+    get:
+      tags: [maps]
+      summary: Search addresses on the address server
+      description: >-
+        Autocompletion for geo object addresses, proxied to the configured
+        address server so its token stays on this server. A trailing number
+        in `q` matches house numbers starting with it. Answers 503 when no
+        address server is configured (see `addressServerAvailable` in
+        `GET /version`).
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 200
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 10
+      responses:
+        "200":
+          description: Matching addresses
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Address"
+        "400":
+          description: q or limit out of range
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "502":
+          description: The address server couldn't be reached or failed
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "503":
+          description: No address server is configured
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
   /ws:
     get:
       tags: [realtime]
@@ -859,7 +915,7 @@ paths:
           $ref: "#/components/responses/NotFound"
     put:
       tags: [maps]
-      summary: Replace a map's name/currentVersion/visibleToAll/anonymousAllowed
+      summary: Replace a map's name/currentVersion/visibleToAll/anonymousAllowed/addressSyncEnabled
       description: >
         Requires the acting user's `can_edit` permission (global or per-map),
         or being the map's owner (who can do everything with
@@ -3150,6 +3206,64 @@ components:
             `visibleToAll` — a map can be private to authenticated users yet
             still serve tiles anonymously, or vice versa. Defaults to false
             if omitted.
+        addressSyncEnabled:
+          type: boolean
+          description: >-
+            Whether the current version's geo objects are pushed to the
+            configured address server. Only applied on update, where omitting
+            it keeps the stored value; switching it on without an address
+            server configured answers 400.
+
+    AddressSyncState:
+      type: object
+      description: Outcome of the map's last push to the address server.
+      properties:
+        lastSyncAt:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [ok, error]
+        message:
+          type: string
+          description: The error, or which geo objects were skipped because their street isn't on the address server.
+        synced:
+          type: integer
+          description: Geo objects on the address server after the run.
+        skipped:
+          type: integer
+          description: Geo objects whose street couldn't be matched unambiguously, and so weren't pushed.
+
+    Address:
+      type: object
+      description: An address server search result, a street with one of its house numbers if it has any.
+      properties:
+        streetId:
+          type: string
+          format: uuid
+        houseNumberId:
+          type: string
+          format: uuid
+        street:
+          type: string
+        houseNumber:
+          type: integer
+        numberAddition:
+          type: string
+        postcode:
+          type: string
+        city:
+          type: string
+        district:
+          type: string
+        country:
+          type: string
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
 
     Map:
       type: object
@@ -3176,6 +3290,17 @@ components:
           description: >-
             Whether this map's tile files can be fetched with no bearer
             token at all (see `GET /maps/{id}/version/{version}/{filePath}`).
+        addressSyncEnabled:
+          type: boolean
+          description: >-
+            Whether the current version's geo objects are pushed to the
+            configured address server. Each is matched to an address server
+            street by street name (plus city and district when set) and
+            grouped under the map's name; switching it off removes them there.
+        addressSync:
+          allOf:
+            - $ref: "#/components/schemas/AddressSyncState"
+          description: Only on `GET /maps/{id}`, once the map has been pushed.
         createdAt:
           type: string
           format: date-time

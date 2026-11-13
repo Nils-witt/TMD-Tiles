@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"nilswitt.dev/tileserve-go/internal/addresssync"
 	"nilswitt.dev/tileserve-go/internal/auth"
 	"nilswitt.dev/tileserve-go/internal/auth/jwt"
 	"nilswitt.dev/tileserve-go/internal/auth/oidc"
@@ -39,6 +40,9 @@ type Deps struct {
 	// SyncAllowHTTP lets sync remotes be added with a plain http:// base URL.
 	SyncAllowHTTP bool
 	Hub           *events.Hub
+	// AddressServer is nil when no address server is configured, which turns
+	// off address search and the per-map address sync switch.
+	AddressServer *addresssync.Client
 
 	SPA http.Handler
 

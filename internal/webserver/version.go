@@ -15,11 +15,14 @@ type versionResponse struct {
 	InstanceName string `json:"instanceName,omitempty"`
 	// ServerUUID is stable across restarts (see internal/serverid).
 	ServerUUID uuid.UUID `json:"serverUuid"`
+	// AddressServerAvailable tells the UI to offer address autocompletion
+	// and the per-map address sync switch.
+	AddressServerAvailable bool `json:"addressServerAvailable"`
 }
 
 // VersionHandler serves the build metadata and instance identity,
 // unauthenticated, since the UI fetches it without a token.
-func VersionHandler(instanceName string, serverUUID uuid.UUID) http.HandlerFunc {
+func VersionHandler(instanceName string, serverUUID uuid.UUID, addressServerAvailable bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -31,6 +34,8 @@ func VersionHandler(instanceName string, serverUUID uuid.UUID) http.HandlerFunc 
 			Version:      version.Version,
 			InstanceName: instanceName,
 			ServerUUID:   serverUUID,
+
+			AddressServerAvailable: addressServerAvailable,
 		})
 	}
 }

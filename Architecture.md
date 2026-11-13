@@ -50,7 +50,7 @@ flowchart LR
    uses the store.
 4. Starts two backfills in the background. `tilearchive.EnsureTileIndexes` writes any missing `index.json` and
    version archives, and `webserver.BackfillMapVersionBounds` computes any missing version bounds.
-5. Starts `sync.Manager`.
+5. Starts `sync.Manager`, and the `addresssync.Syncer` if `-address-server-url` is set.
 6. Builds the OIDC authenticator, the SPA handler and the access-token authenticator.
 7. Builds the route table with `router.New` ([`internal/router`](internal/router)), which also wraps it in CORS
    handling and security headers, and starts listening.
@@ -223,6 +223,26 @@ their group is the target of a permission change. The connection is send-only. I
 - Mirrored maps are read-only locally, except for their permissions and owner. Handlers refuse other writes with
   `requireNotSynced` (409).
 
+## Address server
+
+[`internal/addresssync`](internal/addresssync) connects to one address-serv instance, configured with
+`-address-server-url` and an `asv_` API token. Without it, `/address-search` answers 503 and `/version` reports
+`addressServerAvailable: false`, which hides the related UI.
+
+- `GET /address-search` proxies the address server's address search for the geo object forms, so the token never
+  reaches the browser.
+- Maps with `address_sync_enabled` have the geo objects of their current version pushed by `Syncer`. Each pushed
+  object's address-serv `externalId` is `tileserve:<server uuid>:<map uuid>:<object uuid>`, so the syncer can list a
+  map's objects by prefix, and several tileserve-go instances can share one address server.
+- A run (`ReconcileMap`) matches each object to an address-serv street by name, plus city and district when set. It
+  matches the house number too when one exists, then upserts what changed and deletes what is gone. Objects without
+  an unambiguous street are skipped. The outcome lands in `address_sync_states` (shown by `GET /maps/{id}`) and is
+  announced as a map event with action `address_sync`.
+- Runs are driven by hub events for geo objects and maps, debounced so bulk edits cause one run. `ReconcileAll`
+  runs at startup, after a hub resync and every `-address-sync-interval`. It also removes the objects of maps that
+  were deleted or switched off, since an event for them may have been missed.
+- Only the syncer's own goroutine talks to the address server, so runs never overlap.
+
 ## MCP server
 
 [`internal/mcpserver`](internal/mcpserver) serves `/mcp`. Each tool is a thin adapter: it turns the call into an
@@ -257,6 +277,7 @@ through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`. The page an
 | `internal/mapdata` | Deleting maps and versions across rows and files |
 | `internal/tilearchive` | Disk layout, extraction, tile index, bounds, archives, copies |
 | `internal/sync` | Mirroring from remote instances |
+| `internal/addresssync` | Address search and pushing geo objects to an address server |
 | `internal/mcpserver` | MCP tools on top of the REST handlers |
 | `internal/serverkey`, `internal/serverid` | This server's persistent key pair and UUID |
 | `internal/secrets` | The generated login JWT secret in the keys directory |

@@ -210,6 +210,7 @@ func autoMigrate(db *gorm.DB) error {
 		&GroupRecord{},
 		&groupMemberModel{},
 		&groupMapPermissionModel{},
+		&AddressSyncState{},
 	); err != nil {
 		return fmt.Errorf("automigrate: %w", err)
 	}
@@ -253,6 +254,7 @@ var foreignKeys = []namedConstraint{
 	{"fk_group_members_group", `ALTER TABLE group_members ADD CONSTRAINT fk_group_members_group FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE`},
 	{"fk_group_members_user", `ALTER TABLE group_members ADD CONSTRAINT fk_group_members_user FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE`},
 	{"fk_group_map_permissions_map", `ALTER TABLE group_map_permissions ADD CONSTRAINT fk_group_map_permissions_map FOREIGN KEY (map_uuid) REFERENCES maps(uuid) ON DELETE CASCADE`},
+	{"fk_address_sync_states_map", `ALTER TABLE address_sync_states ADD CONSTRAINT fk_address_sync_states_map FOREIGN KEY (map_uuid) REFERENCES maps(uuid) ON DELETE CASCADE`},
 	{"fk_group_map_permissions_group", `ALTER TABLE group_map_permissions ADD CONSTRAINT fk_group_map_permissions_group FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE`},
 }
 

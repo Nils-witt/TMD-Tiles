@@ -5,7 +5,10 @@ export const queryKeys = {
   serverPublicKey: ['server', 'public-key'] as const,
   version: ['server', 'version'] as const,
 
+  addressSearch: (q: string) => ['address-search', q] as const,
+
   maps: ['maps', 'list'] as const,
+  mapDetail: (mapUuid: string) => ['maps', mapUuid, 'detail'] as const,
   // A map's current version is part of the key: uploading or promoting a
   // version changes which versions exist, so that must not serve the old list.
   mapVersions: (mapUuid: string, currentVersion: string | null) =>

@@ -38,6 +38,9 @@ const (
 	ActionCreate = "create"
 	ActionDelete = "delete"
 	ActionSync   = "sync"
+	// ActionAddressSync announces a new outcome of a map's push to the
+	// address server.
+	ActionAddressSync = "address_sync"
 )
 
 // Event is one change notice. It carries identifiers only, never entity

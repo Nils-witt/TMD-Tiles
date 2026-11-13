@@ -10,6 +10,8 @@ export interface MapSummary {
   currentVersion: string;
   visibleToAll: boolean;
   anonymousAllowed: boolean;
+  /** Whether the current version's geo objects are pushed to the address server. */
+  addressSyncEnabled: boolean;
   owner: string;
   /** The sync remote this map is mirrored from; absent for a map that only lives on this server. */
   syncRemoteId?: string;
@@ -293,6 +295,42 @@ export interface VersionInfo {
   instanceName?: string;
   /** This server's own persistent identifier, stable across restarts. */
   serverUuid?: string;
+  /** Whether an address server is configured, for address autocompletion and
+   * the per-map address sync switch. */
+  addressServerAvailable?: boolean;
+}
+
+/** Outcome of a map's last push to the address server. */
+export interface AddressSyncState {
+  lastSyncAt: string;
+  status: 'ok' | 'error';
+  /** The error, or which geo objects were skipped. */
+  message: string;
+  synced: number;
+  /** Geo objects whose street the address server doesn't know. */
+  skipped: number;
+}
+
+/** A map as GET /maps/{id} returns it. */
+export interface MapDetail extends MapSummary {
+  /** Absent until the map has been pushed to the address server. */
+  addressSync?: AddressSyncState;
+}
+
+/** An address server search result: a street, with one of its house numbers
+ * when it has any. */
+export interface Address {
+  streetId: string;
+  houseNumberId?: string;
+  street: string;
+  houseNumber?: number;
+  numberAddition?: string;
+  postcode?: string;
+  city: string;
+  district: string;
+  country: string;
+  latitude: number;
+  longitude: number;
 }
 
 export interface LoginResponse {
@@ -308,6 +346,8 @@ export interface MapInput {
   currentVersion: string;
   visibleToAll: boolean;
   anonymousAllowed: boolean;
+  /** Only applied on update; omitted keeps the stored value. */
+  addressSyncEnabled?: boolean;
 }
 
 /** Per-map access flags granted to a user or a group. */

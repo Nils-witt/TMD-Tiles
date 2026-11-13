@@ -329,7 +329,11 @@
     "visibleToAll": "Visible to all",
     "anonymousAccess": "Anonymous tile access",
     "reset": "Reset",
-    "manageVersions": "Manage versions"
+    "manageVersions": "Manage versions",
+    "addressSync": "Sync geo objects to the address server",
+    "addressSyncPending": "Waiting for the first sync to the address server…",
+    "addressSyncFailed": "Sync to the address server failed at {{date}}.",
+    "addressSyncOk": "Synced to the address server at {{date}}: {{synced}} geo objects, {{skipped}} skipped."
   },
   "permissionsPanel": {
     "groupTitle": "Group permissions",
@@ -660,5 +664,10 @@
   "auth": {
     "sessionExpired": "Your session has expired. Please sign in again.",
     "loadingAuth": "Loading Auth..."
+  },
+  "addressStreetField": {
+    "searchHint": "Type at least 2 letters to search addresses.",
+    "noMatches": "No matching address. You can keep the typed street.",
+    "helper": "Pick a suggestion to fill in the whole address."
   }
 }

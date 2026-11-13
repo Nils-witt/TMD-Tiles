@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Button, Checkbox, FormControlLabel, Stack, Tab, Tabs, TextField } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../hooks/useApi';
+import { useAddressServerAvailable } from '../../hooks/useAddressServer';
 import type { MapSummary } from '../../api/types';
 import Modal from '../../components/Modal';
 import ErrorBanner from '../../components/ErrorBanner';
@@ -31,6 +32,8 @@ export default function MapFormModal({
   const [currentVersion, setCurrentVersion] = useState(map?.currentVersion ?? '');
   const [visibleToAll, setVisibleToAll] = useState(map?.visibleToAll ?? false);
   const [anonymousAllowed, setAnonymousAllowed] = useState(map?.anonymousAllowed ?? false);
+  const [addressSyncEnabled, setAddressSyncEnabled] = useState(map?.addressSyncEnabled ?? false);
+  const addressServerAvailable = useAddressServerAvailable();
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -48,6 +51,7 @@ export default function MapFormModal({
       setCurrentVersion(map?.currentVersion ?? '');
       setVisibleToAll(map?.visibleToAll ?? false);
       setAnonymousAllowed(map?.anonymousAllowed ?? false);
+      setAddressSyncEnabled(map?.addressSyncEnabled ?? false);
     }
   }
 
@@ -57,7 +61,8 @@ export default function MapFormModal({
     setSaving(true);
     try {
       const input = { name, description, currentVersion, visibleToAll, anonymousAllowed };
-      if (map) await api.updateMap(map.uuid, input);
+      // Address sync is only offered on existing maps, which have geo objects to push.
+      if (map) await api.updateMap(map.uuid, { ...input, addressSyncEnabled });
       else await api.createMap(input);
       await onSaved();
       onClose();
@@ -126,6 +131,17 @@ export default function MapFormModal({
             }
             label={t('mapDetails.anonymousAccess')}
           />
+          {map && addressServerAvailable && (
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={addressSyncEnabled}
+                  onChange={(e) => setAddressSyncEnabled(e.target.checked)}
+                />
+              }
+              label={t('mapDetails.addressSync')}
+            />
+          )}
           <Stack direction="row" spacing={1} className="map-form-modal__actions">
             <Button onClick={onClose}>{t('common.cancel')}</Button>
             <Button type="submit" variant="contained" disabled={saving}>

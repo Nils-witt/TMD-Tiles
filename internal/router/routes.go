@@ -17,7 +17,7 @@ func (r *routes) register() {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
-	mux.HandleFunc("/version", webserver.VersionHandler(r.InstanceName, r.ServerUUID))
+	mux.HandleFunc("/version", webserver.VersionHandler(r.InstanceName, r.ServerUUID, r.AddressServer != nil))
 	mux.HandleFunc("/refresh", auth.RefreshHandler(r.JWTSecret, st, r.SessionLifetimes))
 	mux.HandleFunc("/logout", auth.LogoutHandler(st))
 	mux.HandleFunc("/login/oidc", oidc.LoginHandler(r.OIDC))
@@ -44,7 +44,7 @@ func (r *routes) registerMapRoutes() {
 	mux.Handle("POST /maps", r.guardAuth(webserver.MapCreateHandler(st)))
 
 	mux.Handle("GET /maps/{id}", r.guardAuth(webserver.GetMapHandler(st)))
-	mux.Handle("PUT /maps/{id}", r.guardAuth(webserver.UpdateMapHandler(st)))
+	mux.Handle("PUT /maps/{id}", r.guardAuth(webserver.UpdateMapHandler(st, r.AddressServer != nil)))
 	mux.Handle("DELETE /maps/{id}", r.guardAuth(webserver.DeleteMapHandler(st, r.DataRoot)))
 
 	mux.Handle("POST /maps/{id}/upload", r.guardAuth(webserver.UploadMapVersionHandler(st, r.DataRoot, r.ArchivePerms)))
@@ -162,6 +162,7 @@ func (r *routes) registerAdminRoutes() {
 func (r *routes) registerServiceRoutes() {
 	r.mux.Handle("GET /openapi.yaml", webserver.OpenAPIHandler())
 	r.mux.Handle("GET /ws", r.guardAuth(webserver.WebSocketHandler(r.Store, r.Hub, r.CORSAllowedOrigins)))
+	r.mux.Handle("GET /address-search", r.guardAuth(webserver.AddressSearchHandler(r.addressSearcher())))
 	r.registerMCPRoutes()
 	r.registerAPITokenRoutes()
 }
@@ -204,7 +205,7 @@ func (r *routes) mcpHandlers() mcpserver.Handlers {
 		ListMaps:    webserver.MapsListHandler(st),
 		CreateMap:   webserver.MapCreateHandler(st),
 		GetMap:      webserver.GetMapHandler(st),
-		UpdateMap:   webserver.UpdateMapHandler(st),
+		UpdateMap:   webserver.UpdateMapHandler(st, r.AddressServer != nil),
 		DeleteMap:   webserver.DeleteMapHandler(st, dataRoot),
 		CopyMap:     webserver.MapCopyHandler(st, dataRoot, r.ArchivePerms),
 		GetMapOwner: webserver.MapOwnerGetHandler(st),
@@ -236,4 +237,14 @@ func (r *routes) mcpHandlers() mcpserver.Handlers {
 		SetGeoObjectGroupColor: webserver.GeoObjectGroupColorPutHandler(st),
 		DeleteGeoObjectGroup:   webserver.GeoObjectGroupDeleteHandler(st),
 	}
+}
+
+// addressSearcher keeps a nil *addresssync.Client from becoming a non-nil
+// interface.
+func (r *routes) addressSearcher() webserver.AddressSearcher {
+	if r.AddressServer == nil {
+		return nil
+	}
+
+	return r.AddressServer
 }

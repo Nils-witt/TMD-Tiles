@@ -11,7 +11,9 @@ import {
   Typography,
 } from '@mui/material';
 import { useTranslation } from 'react-i18next';
-import type { MapSummary } from '../../api/types.ts';
+import type { AddressSyncState, MapSummary } from '../../api/types.ts';
+import { useAddressServerAvailable, useMapDetail } from '../../hooks/useAddressServer.ts';
+import { fmtDate } from '../../lib/format.ts';
 import { useApi } from '../../hooks/useApi.ts';
 import ErrorBanner from '../../components/ErrorBanner.tsx';
 import PermissionsPanel from '../../features/maps/PermissionsPanel.tsx';
@@ -77,6 +79,9 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
   const [currentVersion, setCurrentVersion] = useState(map.currentVersion);
   const [visibleToAll, setVisibleToAll] = useState(map.visibleToAll);
   const [anonymousAllowed, setAnonymousAllowed] = useState(map.anonymousAllowed);
+  const [addressSyncEnabled, setAddressSyncEnabled] = useState(map.addressSyncEnabled);
+  const addressServerAvailable = useAddressServerAvailable();
+  const detail = useMapDetail(map.uuid, addressServerAvailable && map.addressSyncEnabled);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -92,7 +97,8 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
     description !== map.description ||
     currentVersion !== map.currentVersion ||
     visibleToAll !== map.visibleToAll ||
-    anonymousAllowed !== map.anonymousAllowed;
+    anonymousAllowed !== map.anonymousAllowed ||
+    addressSyncEnabled !== map.addressSyncEnabled;
 
   const reset = () => {
     setName(map.name);
@@ -100,6 +106,7 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
     setCurrentVersion(map.currentVersion);
     setVisibleToAll(map.visibleToAll);
     setAnonymousAllowed(map.anonymousAllowed);
+    setAddressSyncEnabled(map.addressSyncEnabled);
     setError(null);
   };
 
@@ -114,6 +121,7 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
         currentVersion,
         visibleToAll,
         anonymousAllowed,
+        addressSyncEnabled,
       });
       await reloadMaps();
     } catch (err) {
@@ -174,6 +182,21 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
           }
           label={t('mapDetails.anonymousAccess')}
         />
+        {addressServerAvailable && (
+          <FormControlLabel
+            control={
+              <Checkbox
+                checked={addressSyncEnabled}
+                disabled={readOnly}
+                onChange={(e) => setAddressSyncEnabled(e.target.checked)}
+              />
+            }
+            label={t('mapDetails.addressSync')}
+          />
+        )}
+        {addressServerAvailable && map.addressSyncEnabled && (
+          <AddressSyncStatus state={detail?.addressSync} />
+        )}
         <Stack direction="row" spacing={1} className="map-details-panel__actions">
           <Button onClick={reset} disabled={readOnly || !dirty || saving}>
             {t('mapDetails.reset')}
@@ -197,5 +220,36 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
         />
       )}
     </Section>
+  );
+}
+
+/** The outcome of the map's last push to the address server. */
+function AddressSyncStatus({ state }: { state: AddressSyncState | undefined }) {
+  const { t } = useTranslation();
+  if (!state) {
+    return (
+      <Typography variant="body2" color="text.secondary">
+        {t('mapDetails.addressSyncPending')}
+      </Typography>
+    );
+  }
+  const failed = state.status === 'error';
+  return (
+    <Box>
+      <Typography variant="body2" color={failed ? 'error' : 'text.secondary'}>
+        {failed
+          ? t('mapDetails.addressSyncFailed', { date: fmtDate(state.lastSyncAt) })
+          : t('mapDetails.addressSyncOk', {
+              date: fmtDate(state.lastSyncAt),
+              synced: state.synced,
+              skipped: state.skipped,
+            })}
+      </Typography>
+      {state.message && (
+        <Typography variant="caption" color={failed ? 'error' : 'warning.main'}>
+          {state.message}
+        </Typography>
+      )}
+    </Box>
   );
 }

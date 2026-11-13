@@ -1,7 +1,9 @@
 import { type FormEvent, useState } from 'react';
 import { Button, Stack, TextField, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
-import type { GeoObject } from '../../api/types';
+import type { Address, GeoObject } from '../../api/types';
+import { formatHouseNumber } from '../../lib/address';
+import AddressStreetField from './AddressStreetField';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
 import './GeoObjectDialog.scss';
@@ -48,6 +50,15 @@ function AddressForm({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const selectAddress = (address: Address) =>
+    setValues({
+      street: address.street,
+      housenumber: formatHouseNumber(address),
+      postcode: address.postcode ?? '',
+      city: address.city,
+      cityDistrict: address.district,
+    });
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     // Empty fields are left out, so they keep each object's current value.
@@ -77,15 +88,25 @@ function AddressForm({
       <Typography variant="body2" color="text.secondary">
         {t('geoObjectsAddressDialog.description', { count })}
       </Typography>
-      {FIELD_KEYS.map((key) => (
-        <TextField
-          key={key}
-          label={t(FIELD_LABEL_KEYS[key])}
-          size="small"
-          value={values[key]}
-          onChange={(e) => setValues((prev) => ({ ...prev, [key]: e.target.value }))}
-        />
-      ))}
+      {FIELD_KEYS.map((key) =>
+        key === 'street' ? (
+          <AddressStreetField
+            key={key}
+            label={t(FIELD_LABEL_KEYS[key])}
+            value={values.street}
+            onChange={(street) => setValues((prev) => ({ ...prev, street }))}
+            onSelect={selectAddress}
+          />
+        ) : (
+          <TextField
+            key={key}
+            label={t(FIELD_LABEL_KEYS[key])}
+            size="small"
+            value={values[key]}
+            onChange={(e) => setValues((prev) => ({ ...prev, [key]: e.target.value }))}
+          />
+        ),
+      )}
       <Stack direction="row" spacing={1} className="geo-object-dialog__actions">
         <Button onClick={onClose} disabled={submitting}>
           {t('common.cancel')}

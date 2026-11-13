@@ -33,6 +33,9 @@ type mapRequest struct {
 	CurrentVersion   string `json:"currentVersion"`
 	VisibleToAll     bool   `json:"visibleToAll"`
 	AnonymousAllowed bool   `json:"anonymousAllowed"`
+	// AddressSyncEnabled is optional on update, so clients that don't know it
+	// leave it unchanged.
+	AddressSyncEnabled *bool `json:"addressSyncEnabled,omitempty"`
 }
 
 func validMapDescription(description string) bool {
@@ -468,21 +471,45 @@ func GetMapHandler(st *store.Store) http.HandlerFunc {
 		}
 
 		m, ok := getViewableMap(w, r, st, id)
-		if ok {
-			httputil.WriteJSON(w, http.StatusOK, m)
+		if !ok {
+			return
 		}
+
+		resp := mapDetailResponse{MapRecord: m}
+
+		state, err := st.GetAddressSyncState(r.Context(), id)
+
+		switch {
+		case err == nil:
+			resp.AddressSync = &state
+		case !errors.Is(err, store.ErrAddressSyncStateNotFound):
+			http.Error(w, "failed to get map", http.StatusInternalServerError)
+			return
+		}
+
+		httputil.WriteJSON(w, http.StatusOK, resp)
 	}
 }
 
-// UpdateMapHandler serves PUT /maps/{id}.
-func UpdateMapHandler(st *store.Store) http.HandlerFunc {
+// mapDetailResponse is a map plus the outcome of its last address sync, if
+// any.
+type mapDetailResponse struct {
+	store.MapRecord
+
+	AddressSync *store.AddressSyncState `json:"addressSync,omitempty"`
+}
+
+// UpdateMapHandler serves PUT /maps/{id}. addressSyncAvailable reports
+// whether an address server is configured, without which address sync can't
+// be switched on.
+func UpdateMapHandler(st *store.Store, addressSyncAvailable bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
 		if !ok {
 			return
 		}
 
-		updateMapItem(w, r, st, id)
+		updateMapItem(w, r, st, id, addressSyncAvailable)
 	}
 }
 
@@ -498,7 +525,7 @@ func DeleteMapHandler(st *store.Store, dataRoot string) http.HandlerFunc {
 	}
 }
 
-func updateMapItem(w http.ResponseWriter, r *http.Request, st *store.Store, id uuid.UUID) {
+func updateMapItem(w http.ResponseWriter, r *http.Request, st *store.Store, id uuid.UUID, addressSyncAvailable bool) {
 	if !requireMapPermission(w, r, st, id, access.ActionEditMap) {
 		return
 	}
@@ -522,13 +549,29 @@ func updateMapItem(w http.ResponseWriter, r *http.Request, st *store.Store, id u
 		return
 	}
 
-	m, err := st.UpdateMap(r.Context(), id, req.Name, req.Description, req.CurrentVersion, req.VisibleToAll, req.AnonymousAllowed, auth.UsernameFromContext(r.Context()))
+	if req.AddressSyncEnabled != nil && *req.AddressSyncEnabled && !addressSyncAvailable {
+		http.Error(w, "no address server is configured", http.StatusBadRequest)
+		return
+	}
+
+	m, err := st.UpdateMap(r.Context(), id, store.MapUpdate{
+		Name:               req.Name,
+		Description:        req.Description,
+		CurrentVersion:     req.CurrentVersion,
+		VisibleToAll:       req.VisibleToAll,
+		AnonymousAllowed:   req.AnonymousAllowed,
+		AddressSyncEnabled: req.AddressSyncEnabled,
+		UpdatedBy:          auth.UsernameFromContext(r.Context()),
+	})
 	if err != nil {
 		writeStoreError(w, err, store.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to update map")
 		return
 	}
 
-	auditlog.Record(r, st, auditlog.Map("update", m.UUID, fmt.Sprintf("name=%q visibleToAll=%v anonymousAllowed=%v", m.Name, m.VisibleToAll, m.AnonymousAllowed)))
+	auditlog.Record(r, st, auditlog.Map("update", m.UUID, fmt.Sprintf(
+		"name=%q visibleToAll=%v anonymousAllowed=%v addressSyncEnabled=%v",
+		m.Name, m.VisibleToAll, m.AnonymousAllowed, m.AddressSyncEnabled,
+	)))
 
 	httputil.WriteJSON(w, http.StatusOK, m)
 }

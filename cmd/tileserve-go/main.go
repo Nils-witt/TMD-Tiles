@@ -21,9 +21,11 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tileserve-go/frontend"
+	"nilswitt.dev/tileserve-go/internal/addresssync"
 	"nilswitt.dev/tileserve-go/internal/auth"
 	"nilswitt.dev/tileserve-go/internal/auth/oidc"
 	"nilswitt.dev/tileserve-go/internal/events"
+	"nilswitt.dev/tileserve-go/internal/httputil"
 	"nilswitt.dev/tileserve-go/internal/router"
 	"nilswitt.dev/tileserve-go/internal/serverid"
 	"nilswitt.dev/tileserve-go/internal/serverkey"
@@ -67,11 +69,23 @@ type ApplicationConfig struct {
 	// SyncAllowHTTP lets sync remotes use a plain http:// base URL.
 	SyncAllowHTTP bool
 
+	AddressServer AddressServerConfig
+
 	// AuditLogRetention is how long audit log entries are kept; 0 keeps them
 	// forever.
 	AuditLogRetention time.Duration
 
 	OIDC auth.ApplicationOIDCConfig
+}
+
+// AddressServerConfig connects to an address-serv instance for address
+// search and per-map geo object sync. An empty URL turns both off.
+type AddressServerConfig struct {
+	URL       string
+	Token     string
+	AllowHTTP bool
+	// SyncInterval is how often every map is pushed in full.
+	SyncInterval time.Duration
 }
 
 func envOrDefault(key, fallback string) string {
@@ -203,6 +217,7 @@ func main() {
 	sessionIdleTimeout := flag.String("session-idle-timeout", envOrDefault("SESSION_IDLE_TIMEOUT", "24h"), "how long a login session survives without being refreshed, as a Go duration, e.g. 24h; at most -session-max-lifetime (env SESSION_IDLE_TIMEOUT)")
 	syncAllowHTTP := flag.Bool("sync-allow-http", envBool("SYNC_ALLOW_HTTP"), "allow sync remotes with a plain http:// base URL, e.g. on a trusted internal network; by default only https:// is accepted, since every sync request carries a token signed as this server (env SYNC_ALLOW_HTTP)")
 	auditLogRetention := flag.String("audit-log-retention", envOrDefault("AUDIT_LOG_RETENTION", "8760h"), "how long audit log entries are kept, as a Go duration, e.g. 8760h for 365 days; older ones are deleted daily; 0 keeps them forever (env AUDIT_LOG_RETENTION)")
+	addressServer := addressServerFlags()
 	oidcIssuerURL := flag.String("oidc-issuer-url", envOrDefault("OIDC_ISSUER_URL", ""), "OpenID Connect issuer URL, required together with -oidc-client-id, -oidc-client-secret and -oidc-redirect-url: OpenID Connect is the only way to sign in (env OIDC_ISSUER_URL)")
 	oidcClientID := flag.String("oidc-client-id", envOrDefault("OIDC_CLIENT_ID", ""), "OpenID Connect client id (env OIDC_CLIENT_ID)")
 	oidcClientSecret := flag.String("oidc-client-secret", envOrDefault("OIDC_CLIENT_SECRET", ""), "OpenID Connect client secret (env OIDC_CLIENT_SECRET)")
@@ -248,6 +263,11 @@ func main() {
 		fatal("invalid audit log retention", err)
 	}
 
+	addressServerConfig, err := addressServer()
+	if err != nil {
+		fatal("invalid address server configuration", err)
+	}
+
 	config := ApplicationConfig{
 		DataRoot:                *dataRoot,
 		ArchivePerms:            archivePerms,
@@ -263,6 +283,7 @@ func main() {
 		SessionLifetimes:        sessionLifetimes,
 		AuditLogRetention:       retention,
 		SyncAllowHTTP:           *syncAllowHTTP,
+		AddressServer:           addressServerConfig,
 		OIDC: auth.ApplicationOIDCConfig{
 			IssuerURL:    *oidcIssuerURL,
 			ClientID:     *oidcClientID,
@@ -278,6 +299,69 @@ func main() {
 	if err := run(&config); err != nil {
 		fatal("server failed", err)
 	}
+}
+
+// addressServerFlags defines the address server flags; the returned function
+// reads them once flag.Parse has run.
+func addressServerFlags() func() (AddressServerConfig, error) {
+	url := flag.String("address-server-url", envOrDefault("ADDRESS_SERVER_URL", ""), "base URL of an address-serv instance, e.g. https://addresses.example.com; enables address autocompletion for geo objects and the per-map switch that pushes a map's geo objects there; empty disables both (env ADDRESS_SERVER_URL)")
+	token := flag.String("address-server-token", envOrDefault("ADDRESS_SERVER_TOKEN", ""), "API token (asv_...) this server uses on the address server, required with -address-server-url (env ADDRESS_SERVER_TOKEN)")
+	allowHTTP := flag.Bool("address-server-allow-http", envBool("ADDRESS_SERVER_ALLOW_HTTP"), "allow a plain http:// -address-server-url, e.g. on a trusted internal network; by default only https:// is accepted, since every request carries the token (env ADDRESS_SERVER_ALLOW_HTTP)")
+	interval := flag.String("address-sync-interval", envOrDefault("ADDRESS_SYNC_INTERVAL", "15m"), "how often every map with address sync enabled is pushed in full, as a Go duration; changes are also pushed as they happen (env ADDRESS_SYNC_INTERVAL)")
+
+	return func() (AddressServerConfig, error) {
+		syncInterval, err := time.ParseDuration(*interval)
+		if err != nil || syncInterval < time.Minute {
+			return AddressServerConfig{}, fmt.Errorf("address-sync-interval %q must be a Go duration of at least 1m", *interval)
+		}
+
+		return AddressServerConfig{
+			URL:          strings.TrimSpace(*url),
+			Token:        strings.TrimSpace(*token),
+			AllowHTTP:    *allowHTTP,
+			SyncInterval: syncInterval,
+		}, nil
+	}
+}
+
+// Validate requires a token with a URL, and a URL fit to send it to.
+func (c AddressServerConfig) Validate() error {
+	if c.URL == "" {
+		return nil
+	}
+
+	if c.Token == "" {
+		return errors.New("address-server-token is required with address-server-url")
+	}
+
+	if err := httputil.ValidateBaseURL(c.URL, c.AllowHTTP); err != nil {
+		return fmt.Errorf("address-server-url: %w", err)
+	}
+
+	return nil
+}
+
+// startAddressSync returns nil when no address server is configured.
+// Otherwise it starts pushing geo objects until ctx is done.
+func startAddressSync(ctx context.Context, config AddressServerConfig, st *store.Store, hub *events.Hub, serverUUID uuid.UUID) *addresssync.Client {
+	if config.URL == "" {
+		return nil
+	}
+
+	client := addresssync.NewClient(config.URL, config.Token)
+	syncer := addresssync.NewSyncer(addresssync.SyncerConfig{
+		Store:    st,
+		Remote:   client,
+		Hub:      hub,
+		ServerID: serverUUID,
+		Interval: config.SyncInterval,
+	})
+
+	go syncer.Run(ctx)
+
+	slog.Info("address server configured", "address_server_url", config.URL)
+
+	return client
 }
 
 // statusCmd probes /healthz on a local port and exits 0 if a server is up, 1 if
@@ -344,6 +428,10 @@ func validateConfig(config *ApplicationConfig) error {
 		return err
 	}
 
+	if err := config.AddressServer.Validate(); err != nil {
+		return err
+	}
+
 	if config.OIDC.AdminGroup == "" {
 		slog.Warn("no -oidc-admin-group is set, so no one can become admin through OpenID Connect; only accounts already flagged admin can grant admin")
 	}
@@ -402,6 +490,8 @@ func run(config *ApplicationConfig) error {
 	syncManager := sync.NewManager(st, config.DataRoot, config.ArchivePerms, serverPrivateKey, serverUUID)
 	go syncManager.Start(ctx)
 
+	addressServer := startAddressSync(ctx, config.AddressServer, st, hub, serverUUID)
+
 	oidcAuth, err := auth.NewOIDCAuthenticator(ctx, config.OIDC)
 	if err != nil {
 		return fmt.Errorf("init oidc: %w", err)
@@ -426,6 +516,7 @@ func run(config *ApplicationConfig) error {
 		SyncManager:      syncManager,
 		SyncAllowHTTP:    config.SyncAllowHTTP,
 		Hub:              hub,
+		AddressServer:    addressServer,
 		SPA:              spaHandler,
 		ServerUUID:       serverUUID,
 		InstanceName:     config.InstanceName,

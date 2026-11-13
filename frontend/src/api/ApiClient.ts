@@ -11,6 +11,7 @@
 import type { GeoJSON } from 'geojson';
 import type {
   AccountPermissions,
+  Address,
   ApiKey,
   ApiKeyScope,
   ApiToken,
@@ -33,6 +34,7 @@ import type {
   MapGrant,
   MapGroupPermission,
   MapInput,
+  MapDetail,
   MapLayer,
   MapPermission,
   MapSummary,
@@ -204,6 +206,13 @@ export class ApiClient {
     return this.getPublicJson('/version');
   }
 
+  /** Searches the address server's addresses; only works when
+   * `VersionInfo.addressServerAvailable` is set. */
+  searchAddresses(q: string, limit = 10): Promise<Address[]> {
+    const params = new URLSearchParams({ q, limit: String(limit) });
+    return this.getJson(`/address-search?${params.toString()}`);
+  }
+
   // ---- current user / server --------------------------------------------
 
   /** The caller's own effective (group-merged) permissions. */
@@ -223,6 +232,11 @@ export class ApiClient {
 
   listMaps(): Promise<MapSummary[]> {
     return this.getJson('/maps');
+  }
+
+  /** One map, with the outcome of its last address sync. */
+  getMap(mapUuid: string): Promise<MapDetail> {
+    return this.getJson(`/maps/${mapUuid}`);
   }
 
   async createMap(input: MapInput): Promise<void> {

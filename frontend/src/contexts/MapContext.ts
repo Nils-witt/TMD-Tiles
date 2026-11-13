@@ -57,6 +57,11 @@ export interface MapData {
    * already in it are left alone), then reloads the list. Rejects like
    * `deleteGeoObjects` on (partial) failure. */
   addGeoObjectsToGroup: (geoObjectIds: string[], groupName: string) => Promise<void>;
+  /** Replaces each geo object's address with the address server's address
+   * nearest to its position, then reloads the list. Resolves with the number of
+   * objects left alone because no address was found near them. Rejects like
+   * `deleteGeoObjects` on (partial) failure. */
+  lookUpGeoObjectAddresses: (geoObjectIds: string[]) => Promise<number>;
   /** The geo object groups of the selected version, by name. */
   geoObjectGroups: GeoObjectGroup[];
   /** The color each geo object group is drawn in, by name: the one saved

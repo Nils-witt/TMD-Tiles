@@ -10,6 +10,8 @@ import type {
   MapVersion,
 } from '../api/types.ts';
 import { errorMessage } from '../lib/errors';
+import { geoObjectAddress } from '../lib/address.ts';
+import { concurrencyLimiter } from '../lib/concurrency.ts';
 import { useApi } from '../hooks/useApi.ts';
 import { queryKeys } from '../api/queryKeys.ts';
 import { useApiQuery } from '../hooks/useApiQuery.ts';
@@ -35,6 +37,8 @@ const NO_SELECTION: string[] = [];
 const NO_LAYERS: MapLayer[] = [];
 const NO_LAYER_NAMES: string[] = [];
 const NO_GEO_OBJECT_GROUPS: GeoObjectGroup[] = [];
+/** How many address lookups a bulk lookup sends at once. */
+const ADDRESS_LOOKUP_CONCURRENCY = 4;
 
 // Module-level so its identity is stable: react-query then only recombines
 // when a layer's query result changes, and `loadedLayers` keeps its identity
@@ -457,6 +461,33 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
     [api, mapUuid, selectedVersionId, geoObjects, runBulk],
   );
 
+  const lookUpGeoObjectAddresses = useCallback(
+    async (geoObjectIds: string[]) => {
+      if (!mapUuid || !selectedVersionId) throw new Error('No map version selected');
+      // Spares the address server a burst of one lookup per selected object.
+      const lookUp = concurrencyLimiter(ADDRESS_LOOKUP_CONCURRENCY);
+      let notFound = 0;
+      await runBulk(
+        geoObjectIds,
+        async (id) => {
+          const current = geoObjects.find((o) => o.uuid === id);
+          if (!current) throw new Error('Geo object no longer exists');
+          const [nearest] = await lookUp(() =>
+            api.reverseGeocode(current.latitude, current.longitude, 1),
+          );
+          if (!nearest) {
+            notFound++;
+            return;
+          }
+          await updateMerged(id, geoObjectAddress(nearest));
+        },
+        'lookups',
+      );
+      return notFound;
+    },
+    [api, mapUuid, selectedVersionId, geoObjects, runBulk, updateMerged],
+  );
+
   const error =
     versionsError ??
     geoObjectsError ??
@@ -488,6 +519,7 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
       patchGeoObjects,
       importGeoObjects,
       addGeoObjectsToGroup,
+      lookUpGeoObjectAddresses,
       geoObjectGroups,
       geoObjectGroupColors,
       suggestGeoObjectGroupColor,
@@ -529,6 +561,7 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
       patchGeoObjects,
       importGeoObjects,
       addGeoObjectsToGroup,
+      lookUpGeoObjectAddresses,
       geoObjectGroups,
       geoObjectGroupColors,
       suggestGeoObjectGroupColor,

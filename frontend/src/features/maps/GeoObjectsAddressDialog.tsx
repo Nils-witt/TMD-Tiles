@@ -2,7 +2,7 @@ import { type FormEvent, useState } from 'react';
 import { Button, Stack, TextField, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import type { Address, GeoObject } from '../../api/types';
-import { formatHouseNumber } from '../../lib/address';
+import { geoObjectAddress } from '../../lib/address';
 import AddressStreetField from './AddressStreetField';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
@@ -50,14 +50,7 @@ function AddressForm({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const selectAddress = (address: Address) =>
-    setValues({
-      street: address.street,
-      housenumber: formatHouseNumber(address),
-      postcode: address.postcode ?? '',
-      city: address.city,
-      cityDistrict: address.district,
-    });
+  const selectAddress = (address: Address) => setValues(geoObjectAddress(address));
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();

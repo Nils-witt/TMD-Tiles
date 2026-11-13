@@ -1,5 +1,6 @@
 import { type MouseEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
   Badge,
   Checkbox,
   Divider,
@@ -25,6 +26,7 @@ import EditRoadIcon from '@mui/icons-material/EditRoad';
 import FilterAltIcon from '@mui/icons-material/FilterAlt';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import SortIcon from '@mui/icons-material/Sort';
+import TravelExploreIcon from '@mui/icons-material/TravelExplore';
 import ViewListIcon from '@mui/icons-material/ViewList';
 import WorkspacesIcon from '@mui/icons-material/Workspaces';
 import { useTranslation } from 'react-i18next';
@@ -51,6 +53,7 @@ import {
 import type { SortDirection } from '../../lib/sort.ts';
 import ErrorBanner from '../../components/ErrorBanner.tsx';
 import { useConfirm } from '../../hooks/useConfirm.ts';
+import { useAddressServerAvailable } from '../../hooks/useAddressServer.ts';
 import SyncedMapNotice from '../../features/maps/SyncedMapNotice.tsx';
 import { isSyncedMap } from '../../features/maps/syncedMap.ts';
 
@@ -73,15 +76,19 @@ export default function GeoObjectsSidebar() {
     patchGeoObjects,
     importGeoObjects,
     addGeoObjectsToGroup,
+    lookUpGeoObjectAddresses,
     geoObjectGroups,
     map,
     selectedVersion,
   } = useMap();
   const confirm = useConfirm();
+  const addressServerAvailable = useAddressServerAvailable();
   // A synced map's geo objects come from its remote, so they can't be changed here.
   const readOnly = isSyncedMap(map);
 
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [lookingUpAddresses, setLookingUpAddresses] = useState(false);
   const [editingObject, setEditingObject] = useState<Partial<GeoObject> | null>(null);
   const [addressDialogOpen, setAddressDialogOpen] = useState(false);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
@@ -252,6 +259,28 @@ export default function GeoObjectsSidebar() {
       );
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const onLookUpAddresses = async (objects: GeoObject[]) => {
+    const ok = await confirm({
+      title: t('geoObjectsSidebar.lookUpAddressesTitle'),
+      message: t('geoObjectsSidebar.lookUpAddressesMessage', { count: objects.length }),
+      confirmLabel: t('geoObjectsSidebar.lookUpAddressesConfirm'),
+    });
+    if (!ok) return;
+    setActionError(null);
+    setActionNotice(null);
+    setLookingUpAddresses(true);
+    try {
+      const notFound = await lookUpGeoObjectAddresses(objects.map((o) => o.uuid));
+      if (notFound > 0) {
+        setActionNotice(t('geoObjectsSidebar.lookUpAddressesNotFound', { count: notFound }));
+      }
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLookingUpAddresses(false);
     }
   };
 
@@ -483,6 +512,21 @@ export default function GeoObjectsSidebar() {
                   <EditRoadIcon />
                 </IconButton>
               </Tooltip>
+              {addressServerAvailable && (
+                <Tooltip title={t('geoObjectsSidebar.lookUpAddresses')}>
+                  <span>
+                    <IconButton
+                      size={'small'}
+                      disabled={readOnly || lookingUpAddresses}
+                      color="warning"
+                      aria-label={t('geoObjectsSidebar.lookUpAddresses')}
+                      onClick={() => void onLookUpAddresses(checkedObjects)}
+                    >
+                      <TravelExploreIcon />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+              )}
               <Tooltip title={t('geoObjectsSidebar.addToGroup')}>
                 <IconButton
                   size={'small'}
@@ -521,6 +565,11 @@ export default function GeoObjectsSidebar() {
         </div>
         {map && <SyncedMapNotice map={map} />}
         <ErrorBanner message={actionError} />
+        {actionNotice && (
+          <Alert severity="info" onClose={() => setActionNotice(null)}>
+            {actionNotice}
+          </Alert>
+        )}
         <List dense disablePadding className="geo-objects-sidebar__list">
           {sortedGeoObjects.map((o) => {
             const lines = geoObjectDisplayLines(o, displayFields);

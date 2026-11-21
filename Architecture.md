@@ -43,9 +43,9 @@ flowchart LR
 1. Takes the login JWT secret from `-jwt-secret`, refusing one under 32 bytes, or else loads or generates one in
    `-keys-dir` (`secrets`). Then loads or creates this server's RSA key pair (`serverkey`) and UUID (`serverid`) under
    `-keys-dir`. Both identify this server to the remotes it syncs from.
-2. Opens the store and runs `Migrate`. It also gives admin to the OIDC admin group, if configured, and warns about
-   local accounts left over from password login, which can no longer sign in. `run` refuses to start at all without
-   OIDC login configured, since it is the only way to sign in.
+2. Opens the store and runs `Migrate`, which deletes the local accounts left over from password login after handing
+   their maps to the oldest OIDC admin. Then gives admin to the OIDC admin group, if configured. `run` refuses to
+   start at all without OIDC login configured, since it is the only way to sign in.
 3. Creates the `events.Hub` and attaches it to the store as its publisher. This has to happen before anything else
    uses the store.
 4. Starts two backfills in the background. `tilearchive.EnsureTileIndexes` writes any missing `index.json` and

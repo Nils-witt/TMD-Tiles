@@ -45,12 +45,16 @@ func uniqueName(prefix string) string {
 	return prefix + "-" + uuid.NewString()[:8]
 }
 
-// mustCreateUser inserts a local account, one without an OIDC subject.
+// mustCreateUser inserts an OIDC account with perms.
 func mustCreateUser(t *testing.T, s *Store, perms Permissions) string {
 	t.Helper()
 
+	// An OIDC subject keeps Migrate's deleteLocalUsers, which other test
+	// binaries run against the same database, from deleting the account.
 	u := UserRecord{
 		Username:            uniqueName("user"),
+		OIDCIssuer:          "https://idp.example.com",
+		OIDCSubject:         uniqueName("subject"),
 		CanCreate:           perms.CanCreate,
 		CanEdit:             perms.CanEdit,
 		CanDelete:           perms.CanDelete,

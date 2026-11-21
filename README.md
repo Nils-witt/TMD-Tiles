@@ -232,9 +232,9 @@ from time to time.
 ## Upgrading from password login
 
 Password login, the seeded `admin` account and `-seed-username`/`-seed-password` are gone; remove those options, since
-unknown flags stop the server from starting. On the first start after upgrading, the server signs out every local
-account (one without an OpenID Connect identity) and drops the stored password hashes. The accounts themselves stay,
-with their maps, permissions, API keys and API and MCP tokens, so nothing is lost, but they can no longer sign in. Local
-accounts will be removed entirely in a future version: the server logs them at startup, and the UI shows admins a
-warning listing them. Move their maps (transfer ownership), map and group permissions, API keys and tokens to
-OpenID Connect accounts, then delete them. A leftover `<keys-dir>/initial-admin-password` file can be deleted.
+unknown flags stop the server from starting. On every start, the server deletes the local accounts (those without an
+OpenID Connect identity, apart from the internal `sync` account) and drops the stored password hashes. The maps a local
+account owns go to the oldest OpenID Connect admin first. Everything else it held is deleted with it: its map
+permissions, group memberships, API keys and API and MCP tokens. If you need any of that, move it to an OpenID Connect
+account before upgrading. If no OpenID Connect admin exists yet, local accounts that own maps are kept and logged at
+startup; sign in as an admin and restart to finish. A leftover `<keys-dir>/initial-admin-password` file can be deleted.

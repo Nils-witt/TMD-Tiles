@@ -1581,35 +1581,6 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-  /users/local:
-    get:
-      tags: [users]
-      summary: List local accounts
-      description: >-
-        Requires the acting user's `is_admin` permission. Lists the accounts
-        left over from password login: they have no OpenID Connect identity,
-        so they can no longer sign in, and they will be removed in a future
-        version. Move their maps, permissions, API keys and MCP tokens to
-        OpenID Connect accounts, then delete them. The internal sync account
-        isn't listed.
-      responses:
-        "200":
-          description: Usernames of the local accounts, sorted
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [usernames]
-                properties:
-                  usernames:
-                    type: array
-                    items:
-                      type: string
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
   /users/{username}:
     parameters:
       - name: username

@@ -581,8 +581,6 @@ func initStore(ctx context.Context, config *ApplicationConfig) (*store.Store, er
 		return nil, err
 	}
 
-	warnLocalUsers(ctx, st)
-
 	return st, nil
 }
 

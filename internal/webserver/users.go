@@ -138,27 +138,6 @@ func UserDirectoryHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// localUsersResponse is the body of GET /users/local.
-type localUsersResponse struct {
-	Usernames []string `json:"usernames"`
-}
-
-// LocalUsersListHandler serves GET /users/local (admin-only): the accounts left
-// over from password login, which can no longer sign in and will be removed in
-// a future version, so the UI can ask admins to move their data to OIDC
-// accounts.
-func LocalUsersListHandler(st *store.Store) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		usernames, err := st.ListLocalUsernames(r.Context())
-		if err != nil {
-			http.Error(w, "failed to list local users", http.StatusInternalServerError)
-			return
-		}
-
-		httputil.WriteJSON(w, http.StatusOK, localUsersResponse{Usernames: usernames})
-	}
-}
-
 // UserUpdateHandler serves PUT /users/{username} (admin-only).
 func UserUpdateHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

@@ -123,7 +123,6 @@ func (r *routes) registerAdminRoutes() {
 
 	mux.Handle("GET /users", r.guardAdmin(webserver.UsersListHandler(st)))
 	mux.Handle("GET /users/directory", r.guardAuth(webserver.UserDirectoryHandler(st)))
-	mux.Handle("GET /users/local", r.guardAdmin(webserver.LocalUsersListHandler(st)))
 	mux.Handle("PUT /users/{username}", r.guardAdmin(webserver.UserUpdateHandler(st)))
 	mux.Handle("DELETE /users/{username}", r.guardAdmin(webserver.UserDeleteHandler(st)))
 

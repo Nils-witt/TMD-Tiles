@@ -40,7 +40,7 @@ func TestAdminOnlyRefusesDelegatedCredentials(t *testing.T) {
 			t.Parallel()
 
 			ctx := tt.ctx(auth.ContextWithUsername(t.Context(), "admin"))
-			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/users/local", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/users", nil)
 			w := httptest.NewRecorder()
 
 			called := false

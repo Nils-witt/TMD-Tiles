@@ -603,21 +603,12 @@
     "you": "Sie",
     "apiKeys": "API-Schlüssel",
     "apiKeysOfAria": "API-Schlüssel von {{name}}",
-    "local": "lokal",
-    "localHint": "Stammt aus der Passwort-Anmeldung: kann sich nicht mehr anmelden und wird in einer zukünftigen Version entfernt",
     "apiTokens": "API-Tokens",
     "apiTokensOfAria": "API-Tokens von {{name}}"
   },
   "usersListCard": {
     "selectAll": "Alle Benutzer auswählen",
     "empty": "Keine Benutzer gefunden"
-  },
-  "localUsersNotice": {
-    "title_one": "{{count}} lokales Konto vorhanden",
-    "title_other": "{{count}} lokale Konten vorhanden",
-    "message_one": "Die Anmeldung per Passwort wird nicht mehr unterstützt, daher kann sich {{names}} nicht mehr anmelden. Lokale Konten werden in einer zukünftigen Version vollständig entfernt: Übertragen Sie Karten, Karten- und Gruppenberechtigungen, API-Schlüssel und MCP-Tokens auf ein OIDC-Konto und löschen Sie es anschließend.",
-    "message_other": "Die Anmeldung per Passwort wird nicht mehr unterstützt, daher können sich {{names}} nicht mehr anmelden. Lokale Konten werden in einer zukünftigen Version vollständig entfernt: Übertragen Sie Karten, Karten- und Gruppenberechtigungen, API-Schlüssel und MCP-Tokens auf OIDC-Konten und löschen Sie sie anschließend.",
-    "manageUsers": "Benutzer verwalten"
   },
   "apiKeysModal": {
     "title": "API-Schlüssel — {{username}}",

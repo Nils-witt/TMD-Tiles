@@ -11,25 +11,20 @@ import (
 	"time"
 
 	"nilswitt.dev/tileserve-go/internal/httputil"
+	"nilswitt.dev/tileserve-go/internal/logout"
 )
 
 // backchannelLogoutEvent in the "events" claim tells a logout token apart from
 // any other JWT the provider signs for this client.
 const backchannelLogoutEvent = "http://schemas.openid.net/event/backchannel-logout"
 
-const (
-	// maxLogoutRequestBytes caps the body of a request that stays
-	// unauthenticated until its logout token is verified.
-	maxLogoutRequestBytes = 64 << 10
+// maxLogoutRequestBytes caps the body of a request that stays unauthenticated
+// until its logout token is verified.
+const maxLogoutRequestBytes = 64 << 10
 
-	// logoutClockSkew tolerates a provider clock running behind this one when
-	// comparing session start times with the logout token's iat.
-	logoutClockSkew = 2 * time.Minute
-)
-
-// SessionRevoker revokes the login sessions a verified logout token names.
-type SessionRevoker interface {
-	RevokeOIDCLoginSessions(ctx context.Context, subject, sid string, issuedBefore time.Time) (int, error)
+// LogoutReceiver applies a verified logout (logout.Service).
+type LogoutReceiver interface {
+	BackchannelLogout(ctx context.Context, l logout.Logout) error
 }
 
 type logoutTokenClaims struct {
@@ -41,20 +36,13 @@ type logoutTokenClaims struct {
 	Nonce json.RawMessage `json:"nonce"`
 }
 
-// logoutTarget selects sessions by subject, sid or both (see
-// store.RevokeOIDCLoginSessions), started no later than revokeBefore.
-type logoutTarget struct {
-	subject      string
-	sid          string
-	revokeBefore time.Time
-}
-
 // BackchannelLogoutHandler serves POST /login/oidc/backchannel-logout (OpenID
 // Connect Back-Channel Logout 1.0). The provider calls it directly when a
-// user's session there ends, and every matching login session is revoked
-// together with its refresh tokens and login JWTs. As the spec requires, it
+// user's session there ends; logouts revokes every matching login session with
+// its refresh tokens and login JWTs, the provider's access tokens issued
+// before it, and shares it with the other services. As the spec requires, it
 // answers 200 or 400 with an OAuth-style JSON error, neither cacheable.
-func BackchannelLogoutHandler(auth *Authenticator, sessions SessionRevoker) http.HandlerFunc {
+func BackchannelLogoutHandler(auth *Authenticator, logouts LogoutReceiver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !httputil.RequireMethod(w, r, http.MethodPost) {
 			return
@@ -70,23 +58,21 @@ func BackchannelLogoutHandler(auth *Authenticator, sessions SessionRevoker) http
 			return
 		}
 
-		target, err := auth.verifyLogoutToken(r.Context(), rawToken, time.Now())
+		l, err := auth.verifyLogoutToken(r.Context(), rawToken)
 		if err != nil {
-			slog.Warn("rejected back-channel logout token", "error", err)
+			slog.WarnContext(r.Context(), "rejected back-channel logout token", "error", err)
 			writeLogoutError(w, "invalid_request", "invalid logout_token")
 
 			return
 		}
 
-		revoked, err := sessions.RevokeOIDCLoginSessions(r.Context(), target.subject, target.sid, target.revokeBefore)
-		if err != nil {
-			slog.Error("failed to revoke sessions for back-channel logout", "error", err)
+		if err := logouts.BackchannelLogout(r.Context(), l); err != nil {
+			slog.ErrorContext(r.Context(), "failed to apply back-channel logout", "error", err)
 			writeLogoutError(w, "server_error", "failed to revoke sessions")
 
 			return
 		}
 
-		slog.Info("back-channel logout revoked login sessions", "sessions", revoked)
 		w.WriteHeader(http.StatusOK)
 	}
 }
@@ -101,51 +87,44 @@ func writeLogoutError(w http.ResponseWriter, code, description string) {
 // verifyLogoutToken validates rawToken per section 2.6 of the Back-Channel
 // Logout spec, using the login callback's ID token verifier for signature, alg,
 // iss, aud and exp. The error is for the server log, not the caller.
-func (auth *Authenticator) verifyLogoutToken(ctx context.Context, rawToken string, now time.Time) (logoutTarget, error) {
+func (auth *Authenticator) verifyLogoutToken(ctx context.Context, rawToken string) (logout.Logout, error) {
 	idToken, err := auth.verifier.Verify(ctx, rawToken)
 	if err != nil {
-		return logoutTarget{}, fmt.Errorf("verify: %w", err)
+		return logout.Logout{}, fmt.Errorf("verify: %w", err)
 	}
 
 	var claims logoutTokenClaims
 	if err := idToken.Claims(&claims); err != nil {
-		return logoutTarget{}, fmt.Errorf("decode claims: %w", err)
+		return logout.Logout{}, fmt.Errorf("decode claims: %w", err)
 	}
 
-	return logoutTargetFromClaims(idToken.Subject, idToken.IssuedAt, claims, now)
+	return logoutFromClaims(idToken.Issuer, idToken.Subject, idToken.IssuedAt, claims)
 }
 
-// logoutTargetFromClaims revokes sessions started before iat plus
-// logoutClockSkew, but never later than now, so neither a replayed token nor
-// one with a future iat can end a session that started after the logout it
-// announces.
-func logoutTargetFromClaims(subject string, issuedAt time.Time, claims logoutTokenClaims, now time.Time) (logoutTarget, error) {
+func logoutFromClaims(issuer, subject string, issuedAt time.Time, claims logoutTokenClaims) (logout.Logout, error) {
 	if issuedAt.IsZero() {
-		return logoutTarget{}, errors.New("missing iat claim")
+		return logout.Logout{}, errors.New("missing iat claim")
 	}
 
 	if claims.JTI == "" {
-		return logoutTarget{}, errors.New("missing jti claim")
+		return logout.Logout{}, errors.New("missing jti claim")
 	}
 
 	if subject == "" && claims.SID == "" {
-		return logoutTarget{}, errors.New("neither sub nor sid claim present")
+		return logout.Logout{}, errors.New("neither sub nor sid claim present")
 	}
 
 	if !isJSONObject(claims.Events[backchannelLogoutEvent]) {
-		return logoutTarget{}, errors.New("events claim lacks the back-channel logout event")
+		return logout.Logout{}, errors.New("events claim lacks the back-channel logout event")
 	}
 
 	if len(claims.Nonce) > 0 {
-		return logoutTarget{}, errors.New("nonce claim present")
+		return logout.Logout{}, errors.New("nonce claim present")
 	}
 
-	revokeBefore := issuedAt.Add(logoutClockSkew)
-	if revokeBefore.After(now) {
-		revokeBefore = now
-	}
-
-	return logoutTarget{subject: subject, sid: claims.SID, revokeBefore: revokeBefore}, nil
+	return logout.Logout{
+		ID: logout.ID(issuer, claims.JTI), Issuer: issuer, Subject: subject, SID: claims.SID, IssuedAt: issuedAt,
+	}, nil
 }
 
 func isJSONObject(raw json.RawMessage) bool {

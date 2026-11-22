@@ -26,6 +26,7 @@ import (
 	"nilswitt.dev/tileserve-go/internal/auth/oidc"
 	"nilswitt.dev/tileserve-go/internal/events"
 	"nilswitt.dev/tileserve-go/internal/httputil"
+	"nilswitt.dev/tileserve-go/internal/logout"
 	"nilswitt.dev/tileserve-go/internal/router"
 	"nilswitt.dev/tileserve-go/internal/serverid"
 	"nilswitt.dev/tileserve-go/internal/serverkey"
@@ -76,6 +77,8 @@ type ApplicationConfig struct {
 	AuditLogRetention time.Duration
 
 	OIDC auth.ApplicationOIDCConfig
+
+	Logout LogoutConfig
 }
 
 // AddressServerConfig connects to an address-serv instance for address
@@ -218,6 +221,7 @@ func main() {
 	syncAllowHTTP := flag.Bool("sync-allow-http", envBool("SYNC_ALLOW_HTTP"), "allow sync remotes with a plain http:// base URL, e.g. on a trusted internal network; by default only https:// is accepted, since every sync request carries a token signed as this server (env SYNC_ALLOW_HTTP)")
 	auditLogRetention := flag.String("audit-log-retention", envOrDefault("AUDIT_LOG_RETENTION", "8760h"), "how long audit log entries are kept, as a Go duration, e.g. 8760h for 365 days; older ones are deleted daily; 0 keeps them forever (env AUDIT_LOG_RETENTION)")
 	addressServer := addressServerFlags()
+	logoutSharing := logoutFlags()
 	oidcIssuerURL := flag.String("oidc-issuer-url", envOrDefault("OIDC_ISSUER_URL", ""), "OpenID Connect issuer URL, required together with -oidc-client-id, -oidc-client-secret and -oidc-redirect-url: OpenID Connect is the only way to sign in (env OIDC_ISSUER_URL)")
 	oidcClientID := flag.String("oidc-client-id", envOrDefault("OIDC_CLIENT_ID", ""), "OpenID Connect client id (env OIDC_CLIENT_ID)")
 	oidcClientSecret := flag.String("oidc-client-secret", envOrDefault("OIDC_CLIENT_SECRET", ""), "OpenID Connect client secret (env OIDC_CLIENT_SECRET)")
@@ -268,6 +272,11 @@ func main() {
 		fatal("invalid address server configuration", err)
 	}
 
+	logoutConfig, err := logoutSharing()
+	if err != nil {
+		fatal("invalid logout configuration", err)
+	}
+
 	config := ApplicationConfig{
 		DataRoot:                *dataRoot,
 		ArchivePerms:            archivePerms,
@@ -294,6 +303,7 @@ func main() {
 			AccessTokenIssuers:   splitList(*oidcAccessTokenIssuers),
 			AdminGroup:           strings.TrimSpace(*oidcAdminGroup),
 		},
+		Logout: logoutConfig,
 	}
 
 	if err := run(&config); err != nil {
@@ -492,9 +502,9 @@ func run(config *ApplicationConfig) error {
 
 	addressServer := startAddressSync(ctx, config.AddressServer, st, hub, serverUUID)
 
-	oidcAuth, err := auth.NewOIDCAuthenticator(ctx, config.OIDC)
+	authn, err := newAuthenticators(ctx, config, st, hub)
 	if err != nil {
-		return fmt.Errorf("init oidc: %w", err)
+		return err
 	}
 
 	spaHandler, err := spa.Handler(frontend.DistFS)
@@ -502,17 +512,13 @@ func run(config *ApplicationConfig) error {
 		return fmt.Errorf("build frontend handler: %w", err)
 	}
 
-	accessTokens, err := newAccessTokenAuthenticator(ctx, st, oidcAuth, config.OIDC)
-	if err != nil {
-		return err
-	}
-
 	handler := router.New(router.Deps{
 		Store:            st,
 		JWTSecret:        secret,
 		SessionLifetimes: config.SessionLifetimes,
-		OIDC:             oidcAuth,
-		AccessTokens:     accessTokens,
+		OIDC:             authn.oidc,
+		Logouts:          authn.logouts,
+		AccessTokens:     authn.accessTokens,
 		SyncManager:      syncManager,
 		SyncAllowHTTP:    config.SyncAllowHTTP,
 		Hub:              hub,
@@ -603,9 +609,36 @@ func ensureOIDCAdminGroup(ctx context.Context, st *store.Store, adminGroup strin
 	return nil
 }
 
+// authenticators are the OIDC login, the back-channel logouts and the
+// provider access tokens they revoke.
+type authenticators struct {
+	oidc         *oidc.Authenticator
+	logouts      *logout.Service
+	accessTokens auth.AccessTokenAuthenticator
+}
+
+func newAuthenticators(ctx context.Context, config *ApplicationConfig, st *store.Store, hub *events.Hub) (authenticators, error) {
+	oidcAuth, err := auth.NewOIDCAuthenticator(ctx, config.OIDC)
+	if err != nil {
+		return authenticators{}, fmt.Errorf("init oidc: %w", err)
+	}
+
+	logouts, err := startLogouts(ctx, config.Logout, st, hub, config.InstanceName)
+	if err != nil {
+		return authenticators{}, err
+	}
+
+	accessTokens, err := newAccessTokenAuthenticator(ctx, st, oidcAuth, config.OIDC, logouts)
+	if err != nil {
+		return authenticators{}, err
+	}
+
+	return authenticators{oidc: oidcAuth, logouts: logouts, accessTokens: accessTokens}, nil
+}
+
 // newAccessTokenAuthenticator returns an untyped nil when access tokens aren't
 // enabled.
-func newAccessTokenAuthenticator(ctx context.Context, st *store.Store, oidcAuth *oidc.Authenticator, oidcConfig auth.ApplicationOIDCConfig) (auth.AccessTokenAuthenticator, error) {
+func newAccessTokenAuthenticator(ctx context.Context, st *store.Store, oidcAuth *oidc.Authenticator, oidcConfig auth.ApplicationOIDCConfig, revocations oidc.Revocations) (auth.AccessTokenAuthenticator, error) {
 	a, err := oidc.NewAccessTokenAuthenticator(ctx, st, oidcAuth, oidcConfig.AccessTokenIssuers, oidcConfig.AccessTokenAudiences)
 	if err != nil {
 		return nil, fmt.Errorf("init oidc access tokens: %w", err)
@@ -614,6 +647,8 @@ func newAccessTokenAuthenticator(ctx context.Context, st *store.Store, oidcAuth 
 	if a == nil {
 		return nil, nil
 	}
+
+	a.SetRevocations(revocations)
 
 	return a, nil
 }

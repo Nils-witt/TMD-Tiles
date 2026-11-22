@@ -16,7 +16,7 @@ version. A web UI is built into the binary, and the data lives in Postgres.
   tiles anonymously, and you can disable that server-wide or limit it to certain subnets.
 - **Several ways to authenticate:**
   - OpenID Connect SSO, the only way to sign in, with auto-provisioned accounts, group sync from the `groups` claim
-    and back-channel logout
+    and back-channel logout, shared with the other services over RabbitMQ
   - OIDC access tokens sent directly as bearer tokens
   - RS256-signed API keys, which can be limited to certain maps and versions
   - long-lived API tokens (`tsapi_…`) for scripts and map clients. Each belongs to a user and acts with that user's
@@ -111,6 +111,10 @@ options are required.
 | `-address-server-token` | `ADDRESS_SERVER_TOKEN` | API token (`asv_…`) used on the address server; required with `-address-server-url` |
 | `-address-server-allow-http` | `ADDRESS_SERVER_ALLOW_HTTP` | Allow a plain `http://` address server URL (by default only `https://`) |
 | `-address-sync-interval` | `ADDRESS_SYNC_INTERVAL` | How often every map with address sync on is pushed in full (default `15m`, at least `1m`); changes are also pushed as they happen |
+| `-amqp-url` | `AMQP_URL` | RabbitMQ `amqp://user:pass@host:5672/vhost` (or `amqps://`) sharing OIDC back-channel logouts with the other services (the API, address-serv). The logouts this server receives are published, and the ones they receive applied here. Empty: logouts stay on this server |
+| `-amqp-logout-exchange` | `AMQP_LOGOUT_EXCHANGE` | Fanout exchange every service publishes its logouts to (default `oidc.logout`); the same everywhere |
+| `-amqp-logout-queue` | `AMQP_LOGOUT_QUEUE` | This server's durable queue on that exchange, shared by its replicas (default `oidc.logout.tiles`) |
+| `-oidc-logout-retention` | `OIDC_LOGOUT_RETENTION` | How long a back-channel logout is remembered (default `24h`); longer than the provider's access tokens live |
 | `-audit-log-retention` | `AUDIT_LOG_RETENTION` | How long audit log entries are kept (default `8760h`, 365 days; `0` keeps them forever) |
 
 Run `tileserve-go -h` to see the details of each option.

@@ -16,6 +16,8 @@ import (
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/golang-jwt/jwt/v5"
+
+	"nilswitt.dev/tileserve-go/internal/logout"
 )
 
 const (
@@ -24,27 +26,20 @@ const (
 	testSID      = "idp-session-1"
 	testSubject  = "subject-1"
 	claimExp     = "exp"
+	claimSID     = "sid"
 )
 
-type fakeSessionRevoker struct {
-	called       bool
-	subject      string
-	sid          string
-	issuedBefore time.Time
-	err          error
+type fakeLogoutReceiver struct {
+	called bool
+	logout logout.Logout
+	err    error
 }
 
-func (f *fakeSessionRevoker) RevokeOIDCLoginSessions(_ context.Context, subject, sid string, issuedBefore time.Time) (int, error) {
+func (f *fakeLogoutReceiver) BackchannelLogout(_ context.Context, l logout.Logout) error {
 	f.called = true
-	f.subject = subject
-	f.sid = sid
-	f.issuedBefore = issuedBefore
+	f.logout = l
 
-	if f.err != nil {
-		return 0, f.err
-	}
-
-	return 1, nil
+	return f.err
 }
 
 func testAuthenticator(key *rsa.PrivateKey) *Authenticator {
@@ -61,7 +56,7 @@ func validLogoutClaims(now time.Time) jwt.MapClaims {
 		"iss":    testIssuer,
 		"aud":    testClientID,
 		"sub":    testSubject,
-		"sid":    testSID,
+		claimSID: testSID,
 		"iat":    now.Unix(),
 		claimExp: now.Add(2 * time.Minute).Unix(),
 		"jti":    "logout-1",
@@ -94,7 +89,7 @@ func testRSAKey(t *testing.T) *rsa.PrivateKey {
 	return key
 }
 
-func postLogout(t *testing.T, auth *Authenticator, revoker SessionRevoker, rawToken string) *httptest.ResponseRecorder {
+func postLogout(t *testing.T, auth *Authenticator, revoker LogoutReceiver, rawToken string) *httptest.ResponseRecorder {
 	t.Helper()
 
 	form := url.Values{}
@@ -165,7 +160,7 @@ func TestBackchannelLogoutHandler(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			revoker := &fakeSessionRevoker{}
+			revoker := &fakeLogoutReceiver{}
 			w := postLogout(t, testAuthenticator(key), revoker, tc.token)
 
 			if w.Code != tc.wantStatus {
@@ -186,9 +181,14 @@ func TestBackchannelLogoutHandler(t *testing.T) {
 				return
 			}
 
-			if !revoker.called || revoker.subject != tc.wantSubject || revoker.sid != tc.wantSID {
-				t.Fatalf("revoked (called=%v, subject=%q, sid=%q), want (subject=%q, sid=%q)",
-					revoker.called, revoker.subject, revoker.sid, tc.wantSubject, tc.wantSID)
+			got := revoker.logout
+			if !revoker.called || got.Subject != tc.wantSubject || got.SID != tc.wantSID {
+				t.Fatalf("logout (called=%v, subject=%q, sid=%q), want (subject=%q, sid=%q)",
+					revoker.called, got.Subject, got.SID, tc.wantSubject, tc.wantSID)
+			}
+
+			if got.ID != logout.ID(testIssuer, "logout-1") || got.Issuer != testIssuer || got.IssuedAt.Unix() != now.Unix() {
+				t.Fatalf("logout = %+v, want id, issuer and iat of the token", got)
 			}
 		})
 	}
@@ -198,7 +198,7 @@ func TestBackchannelLogoutHandlerRevocationFailure(t *testing.T) {
 	t.Parallel()
 
 	key := testRSAKey(t)
-	revoker := &fakeSessionRevoker{err: errors.New("database unavailable")}
+	revoker := &fakeLogoutReceiver{err: errors.New("database unavailable")}
 
 	w := postLogout(t, testAuthenticator(key), revoker, signLogoutToken(t, key, validLogoutClaims(time.Now())))
 
@@ -212,7 +212,7 @@ func TestBackchannelLogoutHandlerRevocationFailure(t *testing.T) {
 func TestBackchannelLogoutHandlerRejectsGet(t *testing.T) {
 	t.Parallel()
 
-	revoker := &fakeSessionRevoker{}
+	revoker := &fakeLogoutReceiver{}
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/login/oidc/backchannel-logout", nil)
 	w := httptest.NewRecorder()
 
@@ -240,41 +240,5 @@ func assertLogoutError(t *testing.T, w *httptest.ResponseRecorder, wantCode stri
 
 	if body.Error != wantCode {
 		t.Fatalf("error = %q, want %q", body.Error, wantCode)
-	}
-}
-
-func TestLogoutTargetFromClaims(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2026, 10, 14, 12, 0, 0, 0, time.UTC)
-	claims := logoutTokenClaims{
-		SID:    testSID,
-		JTI:    "logout-1",
-		Events: map[string]json.RawMessage{backchannelLogoutEvent: json.RawMessage(`{}`)},
-	}
-
-	tests := []struct {
-		name             string
-		issuedAt         time.Time
-		wantRevokeBefore time.Time
-	}{
-		{name: "past iat allows for clock skew", issuedAt: now.Add(-time.Hour), wantRevokeBefore: now.Add(-time.Hour + logoutClockSkew)},
-		{name: "recent iat is capped at now", issuedAt: now.Add(-time.Second), wantRevokeBefore: now},
-		{name: "future iat is capped at now", issuedAt: now.Add(time.Hour), wantRevokeBefore: now},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			got, err := logoutTargetFromClaims(testSubject, tc.issuedAt, claims, now)
-			if err != nil {
-				t.Fatalf("logoutTargetFromClaims: %v", err)
-			}
-
-			if !got.revokeBefore.Equal(tc.wantRevokeBefore) {
-				t.Fatalf("revokeBefore = %v, want %v", got.revokeBefore, tc.wantRevokeBefore)
-			}
-		})
 	}
 }

@@ -15,6 +15,10 @@ const subscriberBuffer = 64
 // hub has been closed.
 var ErrClosed = errors.New("events: subscription closed")
 
+// ErrSignedOut is returned by Subscription.Next once Hub.DisconnectUser
+// closed the subscription because its user signed out.
+var ErrSignedOut = errors.New("events: user signed out")
+
 // Hub fans events out to subscribers without ever blocking the publisher: a
 // subscriber that can't keep up loses its queued events and gets a single
 // resync notice instead. Construct it with NewHub.
@@ -51,11 +55,18 @@ func (h *Hub) Publish(ev Event) {
 // Subscription.Next on the subscriber's goroutine, so it may do slow work such
 // as permission lookups.
 func (h *Hub) Subscribe(filter func(context.Context, Event) bool) *Subscription {
+	return h.SubscribeUser("", filter)
+}
+
+// SubscribeUser is Subscribe for a subscriber acting as username, which
+// DisconnectUser can close.
+func (h *Hub) SubscribeUser(username string, filter func(context.Context, Event) bool) *Subscription {
 	s := &Subscription{
-		hub:    h,
-		filter: filter,
-		ch:     make(chan Event, subscriberBuffer),
-		done:   make(chan struct{}),
+		hub:      h,
+		username: username,
+		filter:   filter,
+		ch:       make(chan Event, subscriberBuffer),
+		done:     make(chan struct{}),
 	}
 
 	h.mu.Lock()
@@ -94,6 +105,33 @@ func (h *Hub) Close() {
 	}
 }
 
+// DisconnectUser closes the subscriptions of username, whose Next then
+// returns ErrSignedOut, and returns how many it closed.
+func (h *Hub) DisconnectUser(username string) int {
+	if username == "" {
+		return 0
+	}
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	closed := 0
+
+	for s := range h.subs {
+		if s.username != username {
+			continue
+		}
+
+		s.signedOut.Store(true)
+		s.closeOnce.Do(func() { close(s.done) })
+		delete(h.subs, s)
+
+		closed++
+	}
+
+	return closed
+}
+
 func (h *Hub) remove(s *Subscription) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -103,11 +141,13 @@ func (h *Hub) remove(s *Subscription) {
 
 // Subscription is one subscriber's view of a Hub.
 type Subscription struct {
-	hub    *Hub
-	filter func(context.Context, Event) bool
-	ch     chan Event
-	done   chan struct{}
-	resync atomic.Bool
+	hub       *Hub
+	username  string
+	filter    func(context.Context, Event) bool
+	ch        chan Event
+	done      chan struct{}
+	resync    atomic.Bool
+	signedOut atomic.Bool
 
 	closeOnce sync.Once
 }
@@ -129,6 +169,10 @@ func (s *Subscription) Next(ctx context.Context) (Event, error) {
 				return ev, nil
 			}
 		case <-s.done:
+			if s.signedOut.Load() {
+				return Event{}, ErrSignedOut
+			}
+
 			return Event{}, ErrClosed
 		case <-ctx.Done():
 			return Event{}, ctx.Err()

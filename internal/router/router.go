@@ -35,8 +35,10 @@ type Deps struct {
 	// SessionLifetimes bound login sessions started by OIDC login.
 	SessionLifetimes store.SessionLifetimes
 	OIDC             *oidc.Authenticator
-	AccessTokens     auth.AccessTokenAuthenticator
-	SyncManager      *sync.Manager
+	// Logouts applies back-channel logouts (logout.Service).
+	Logouts      oidc.LogoutReceiver
+	AccessTokens auth.AccessTokenAuthenticator
+	SyncManager  *sync.Manager
 	// SyncAllowHTTP lets sync remotes be added with a plain http:// base URL.
 	SyncAllowHTTP bool
 	Hub           *events.Hub

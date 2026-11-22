@@ -165,7 +165,7 @@ func serveWebSocket(access eventAccess, hub *events.Hub, allowedOrigins []string
 		ctx := c.CloseRead(r.Context())
 		username := auth.UsernameFromContext(ctx)
 
-		sub := hub.Subscribe(func(ctx context.Context, ev events.Event) bool {
+		sub := hub.SubscribeUser(username, func(ctx context.Context, ev events.Event) bool {
 			return mayReceive(ctx, access, username, ev)
 		})
 		defer sub.Close()
@@ -180,7 +180,10 @@ func pumpEvents(ctx context.Context, c *websocket.Conn, sub *events.Subscription
 	for {
 		ev, err := sub.Next(ctx)
 		if err != nil {
-			if errors.Is(err, events.ErrClosed) {
+			switch {
+			case errors.Is(err, events.ErrSignedOut):
+				_ = c.Close(websocket.StatusPolicyViolation, "signed out")
+			case errors.Is(err, events.ErrClosed):
 				_ = c.Close(websocket.StatusGoingAway, "server shutting down")
 			}
 

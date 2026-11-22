@@ -3,8 +3,10 @@ package oidc
 import (
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"maps"
 	"math/big"
 	"net/http"
@@ -61,6 +63,8 @@ func signAccessToken(t *testing.T, key *rsa.PrivateKey, claims jwt.MapClaims) st
 }
 
 const (
+	testAccessSubject = "user-1"
+	testAccessUser    = "alice"
 	testAudience      = "tileserve-api"
 	testOtherAudience = "other-api"
 	claimAud          = "aud"
@@ -108,7 +112,7 @@ func newAccessTokenFixture(t *testing.T) accessTokenFixture {
 func accessClaims(issuer string, overrides jwt.MapClaims) jwt.MapClaims {
 	c := jwt.MapClaims{
 		"iss":    issuer,
-		"sub":    "user-1",
+		"sub":    testAccessSubject,
 		claimAud: testAudience,
 		"exp":    time.Now().Add(time.Hour).Unix(),
 		"iat":    time.Now().Unix(),
@@ -148,8 +152,8 @@ func TestAccessTokenAuthenticatorVerify(t *testing.T) {
 				t.Fatalf("verify: %v", err)
 			}
 
-			if token.Subject != "user-1" {
-				t.Fatalf("subject = %q, want %q", token.Subject, "user-1")
+			if token.Subject != testAccessSubject {
+				t.Fatalf("subject = %q, want %q", token.Subject, testAccessSubject)
 			}
 		})
 	}
@@ -255,5 +259,40 @@ func TestNewAccessTokenAuthenticatorConfig(t *testing.T) {
 				t.Fatal("expected a configuration error")
 			}
 		})
+	}
+}
+
+type fakeRevocations struct {
+	subject, sid string
+}
+
+func (f fakeRevocations) Revoked(subject, sid string, _ time.Time) bool {
+	return subject == f.subject && sid == f.sid
+}
+
+func TestAccessTokenAuthenticatorRefusesRevokedTokens(t *testing.T) {
+	t.Parallel()
+
+	f := newAccessTokenFixture(t)
+	f.a.SetRevocations(fakeRevocations{subject: testAccessSubject, sid: "s1"})
+
+	revoked := signAccessToken(t, f.loginKey, accessClaims(f.loginIssuer, jwt.MapClaims{claimSID: "s1"}))
+	if _, handled, err := f.a.AuthenticateAccessToken(t.Context(), revoked); !handled || !errors.Is(err, errSignedOut) {
+		t.Fatalf("revoked token: handled %v, err %v; want errSignedOut", handled, err)
+	}
+
+	// A token verified before the logout is refused from the cache, too.
+	cachedRevoked := signAccessToken(t, f.loginKey, accessClaims(f.loginIssuer, jwt.MapClaims{claimSID: "s1", "jti": "cached"}))
+	f.a.store(sha256.Sum256([]byte(cachedRevoked)), cachedAccessToken{username: testAccessUser, subject: testAccessSubject, sid: "s1"}, time.Now().Add(time.Hour))
+
+	if _, _, err := f.a.AuthenticateAccessToken(t.Context(), cachedRevoked); !errors.Is(err, errSignedOut) {
+		t.Fatalf("cached revoked token: err %v; want errSignedOut", err)
+	}
+
+	otherSession := signAccessToken(t, f.loginKey, accessClaims(f.loginIssuer, jwt.MapClaims{claimSID: "s2"}))
+	f.a.store(sha256.Sum256([]byte(otherSession)), cachedAccessToken{username: testAccessUser, subject: testAccessSubject, sid: "s2"}, time.Now().Add(time.Hour))
+
+	if username, _, err := f.a.AuthenticateAccessToken(t.Context(), otherSession); err != nil || username != testAccessUser {
+		t.Fatalf("token of another session: %q, %v; want alice", username, err)
 	}
 }

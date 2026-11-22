@@ -198,6 +198,7 @@ func autoMigrate(db *gorm.DB) error {
 		&mapPermissionModel{},
 		&loginSessionModel{},
 		&refreshTokenModel{},
+		&providerLogoutModel{},
 		&mapVersionAliasModel{},
 		&APIKeyRecord{},
 		&MCPTokenRecord{},

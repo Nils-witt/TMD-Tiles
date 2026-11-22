@@ -90,7 +90,8 @@ in the request context. It accepts four kinds of token:
    registered public key. The identity comes from the key's database row, not from `sub`, and the lifetime is capped.
    `aud` must name this server's UUID, so a token sent to one server can't be replayed against another.
 3. **OIDC access tokens** (optional). These are picked by issuer and verified against that issuer's JWKS and an
-   accepted audience. They are tried before JWTs.
+   accepted audience. They are tried before JWTs. One issued before a back-channel logout of its `sub` (or `sid`)
+   is refused, even from the verification cache.
 4. **API tokens.** Opaque, long-lived secrets with the `tsapi_` prefix, recognized by that prefix and tried first.
    They are looked up by SHA3-256 digest (cached, dropped at once on revocation) and act as their owner. The owner's
    permissions are evaluated on each request, like a login. Header or `?token=` both work.
@@ -272,6 +273,8 @@ through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`. The page an
 | `internal/auth` | Refresh, logout, bearer-token middleware (including API tokens), MCP-token middleware |
 | `internal/auth/jwt` | Issuing and verifying login and API-key JWTs |
 | `internal/auth/oidc` | OIDC login, account provisioning, group sync, back-channel logout, access tokens |
+| `internal/logout` | Applies back-channel logouts: revokes login sessions and access tokens, closes `/ws`, the outbox |
+| `internal/logoutbus` | Shares back-channel logouts with the other services over RabbitMQ |
 | `internal/webserver` | REST handlers (one file per resource), `/ws`, the OpenAPI spec |
 | `internal/webserver/auditlog` | `Record`: the audit entry plus the change event for each mutation |
 | `internal/webserver/spa` | Serving the embedded SPA |
@@ -285,3 +288,21 @@ through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`. The page an
 | `internal/secrets` | The generated login JWT secret in the keys directory |
 | `internal/httputil` | JSON I/O, path parameters, CORS, security headers, client-IP resolution |
 | `internal/version` | Build metadata set through `-ldflags` |
+
+## Back-channel logout across services
+
+A user who signs out at the provider is signed out everywhere. The provider sends a logout token to
+`/login/oidc/backchannel-logout`, and `logout.Service` then:
+
+1. stores it in `provider_logouts`, so it survives a restart and the other replicas load it within 5 seconds,
+2. revokes the matching login sessions (`store.RevokeOIDCLoginSessions`),
+3. refuses the provider access tokens issued before it (`oidc.AccessTokenAuthenticator`),
+4. closes the `/ws` connections of the users it signed out (`events.Hub.DisconnectUser`, close code 1008), and
+5. with `-amqp-url`, publishes it to the RabbitMQ fanout exchange `oidc.logout`.
+
+The API and address-serv do the same with the logouts they receive, and this server applies theirs from its own
+durable queue `oidc.logout.tiles`, which its replicas share. `provider_logouts` is also the outbox: a logout
+received while RabbitMQ is down is published once it is back. The broker keeps the logouts published while this
+server is down. A message is JSON with `schema_version` 1: `id` (SHA-256 of the issuer and the token's `jti`),
+`issuer`, `subject` and/or `sid`, `issued_at` (the token's `iat`) and `origin`. Subjects are matched across issuers,
+like OIDC accounts are.

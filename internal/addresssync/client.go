@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -149,21 +150,74 @@ func IsStatus(err error, status int) bool {
 	return errors.As(err, &se) && se.Status == status
 }
 
-// Client calls an address server's REST API with an API token.
+// ErrNotConfigured is returned by a Client that doesn't know its address
+// server yet: one waiting for service discovery to find it.
+var ErrNotConfigured = errors.New("the address server is not known yet")
+
+// Client calls an address server's REST API with an API token. Its address
+// server and token can change at run time (SetEndpoint), as service
+// discovery finds them.
 type Client struct {
+	http *http.Client
+
+	mu      sync.RWMutex
 	baseURL string
 	token   string
-	http    *http.Client
+	// onUnauthorized is called with the token the address server rejected.
+	onUnauthorized func(token string)
 }
 
 // NewClient returns a Client for the address server at baseURL that sends
-// token (an "asv_" API token) as its bearer token.
+// token (an "asv_" API token) as its bearer token. With an empty baseURL it
+// answers ErrNotConfigured until SetEndpoint is called.
 func NewClient(baseURL, token string) *Client {
 	return &Client{
 		baseURL: strings.TrimSuffix(baseURL, "/"),
 		token:   token,
 		http:    &http.Client{Timeout: httpTimeout},
 	}
+}
+
+// SetEndpoint points c at the address server at baseURL with token.
+func (c *Client) SetEndpoint(baseURL, token string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.baseURL = strings.TrimSuffix(baseURL, "/")
+	c.token = token
+}
+
+// Endpoint returns the current address server URL, empty while unknown.
+func (c *Client) Endpoint() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	return c.baseURL
+}
+
+// Configured reports whether c knows its address server and token.
+func (c *Client) Configured() bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	return c.baseURL != "" && c.token != ""
+}
+
+// OnUnauthorized has fn called with the token sent, on the request's
+// goroutine, whenever the address server answers 401: the token was revoked
+// or has expired. fn must return quickly.
+func (c *Client) OnUnauthorized(fn func(token string)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.onUnauthorized = fn
+}
+
+func (c *Client) endpoint() (baseURL, token string, onUnauthorized func(string)) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	return c.baseURL, c.token, c.onUnauthorized
 }
 
 // FindStreets returns the streets whose name contains name, narrowed to city
@@ -272,13 +326,18 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any, wan
 		reqBody = bytes.NewReader(encoded)
 	}
 
-	//nolint:gosec // G704: baseURL is the operator's -address-server-url, checked by httputil.ValidateBaseURL at startup
-	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, reqBody)
+	baseURL, token, onUnauthorized := c.endpoint()
+	if baseURL == "" || token == "" {
+		return fmt.Errorf("%s %s: %w", method, path, ErrNotConfigured)
+	}
+
+	//nolint:gosec // G704: baseURL is the operator's -address-server-url or a signed announcement's URL, both checked by httputil.ValidateBaseURL
+	req, err := http.NewRequestWithContext(ctx, method, baseURL+path, reqBody)
 	if err != nil {
 		return fmt.Errorf("build %s %s: %w", method, path, err)
 	}
 
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
 
 	if body != nil {
@@ -290,6 +349,10 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any, wan
 		return fmt.Errorf("%s %s: %w", method, path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode == http.StatusUnauthorized && onUnauthorized != nil {
+		onUnauthorized(token)
+	}
 
 	if !slices.Contains(want, resp.StatusCode) {
 		return &StatusError{Method: method, Path: path, Status: resp.StatusCode, Message: errorMessage(resp.Body)}

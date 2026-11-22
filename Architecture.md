@@ -275,6 +275,7 @@ through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`. The page an
 | `internal/auth/oidc` | OIDC login, account provisioning, group sync, back-channel logout, access tokens |
 | `internal/logout` | Applies back-channel logouts: revokes login sessions and access tokens, closes `/ws`, the outbox |
 | `internal/logoutbus` | Shares back-channel logouts with the other services over RabbitMQ |
+| `internal/servicebus` | Service discovery over RabbitMQ: announces this server and gets address-serv's URL and an API token (`cmd/tileserve-go/discovery.go`); copied verbatim in address-serv |
 | `internal/webserver` | REST handlers (one file per resource), `/ws`, the OpenAPI spec |
 | `internal/webserver/auditlog` | `Record`: the audit entry plus the change event for each mutation |
 | `internal/webserver/spa` | Serving the embedded SPA |

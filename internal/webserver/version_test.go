@@ -27,7 +27,7 @@ func TestVersionHandler(t *testing.T) {
 
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/version", nil)
 		w := httptest.NewRecorder()
-		VersionHandler("", testServerUUID, false).ServeHTTP(w, r)
+		VersionHandler("", testServerUUID, nil).ServeHTTP(w, r)
 
 		if w.Code != http.StatusOK {
 			t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
@@ -49,7 +49,7 @@ func TestVersionHandler(t *testing.T) {
 
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/version", nil)
 		w := httptest.NewRecorder()
-		VersionHandler("", testServerUUID, false).ServeHTTP(w, r)
+		VersionHandler("", testServerUUID, nil).ServeHTTP(w, r)
 
 		var body versionResponse
 		if err := json.NewDecoder(w.Body).Decode(&body); err != nil {
@@ -72,7 +72,7 @@ func TestVersionHandlerFields(t *testing.T) {
 
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/version", nil)
 		w := httptest.NewRecorder()
-		VersionHandler("Staging", testServerUUID, false).ServeHTTP(w, r)
+		VersionHandler("Staging", testServerUUID, nil).ServeHTTP(w, r)
 
 		var body versionResponse
 		if err := json.NewDecoder(w.Body).Decode(&body); err != nil {
@@ -89,7 +89,7 @@ func TestVersionHandlerFields(t *testing.T) {
 
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/version", nil)
 		w := httptest.NewRecorder()
-		VersionHandler("", testServerUUID, false).ServeHTTP(w, r)
+		VersionHandler("", testServerUUID, nil).ServeHTTP(w, r)
 
 		var raw map[string]any
 		if err := json.NewDecoder(w.Body).Decode(&raw); err != nil {
@@ -106,7 +106,7 @@ func TestVersionHandlerFields(t *testing.T) {
 
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/version", nil)
 		w := httptest.NewRecorder()
-		VersionHandler("", testServerUUID, false).ServeHTTP(w, r)
+		VersionHandler("", testServerUUID, nil).ServeHTTP(w, r)
 
 		var body versionResponse
 		if err := json.NewDecoder(w.Body).Decode(&body); err != nil {
@@ -123,7 +123,7 @@ func TestVersionHandlerFields(t *testing.T) {
 
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/version", nil)
 		w := httptest.NewRecorder()
-		VersionHandler("", testServerUUID, true).ServeHTTP(w, r)
+		VersionHandler("", testServerUUID, func() bool { return true }).ServeHTTP(w, r)
 
 		var body versionResponse
 		if err := json.NewDecoder(w.Body).Decode(&body); err != nil {
@@ -140,7 +140,7 @@ func TestVersionHandlerFields(t *testing.T) {
 
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/version", nil)
 		w := httptest.NewRecorder()
-		VersionHandler("", testServerUUID, false).ServeHTTP(w, r)
+		VersionHandler("", testServerUUID, nil).ServeHTTP(w, r)
 
 		if w.Code != http.StatusMethodNotAllowed {
 			t.Fatalf("status = %d, want %d", w.Code, http.StatusMethodNotAllowed)

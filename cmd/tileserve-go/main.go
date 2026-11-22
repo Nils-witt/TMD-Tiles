@@ -79,6 +79,8 @@ type ApplicationConfig struct {
 	OIDC auth.ApplicationOIDCConfig
 
 	Logout LogoutConfig
+
+	Discovery DiscoveryConfig
 }
 
 // AddressServerConfig connects to an address-serv instance for address
@@ -89,6 +91,9 @@ type AddressServerConfig struct {
 	AllowHTTP bool
 	// SyncInterval is how often every map is pushed in full.
 	SyncInterval time.Duration
+	// Discover finds the address server and its token through service
+	// discovery instead of URL and Token.
+	Discover bool
 }
 
 func envOrDefault(key, fallback string) string {
@@ -222,6 +227,7 @@ func main() {
 	auditLogRetention := flag.String("audit-log-retention", envOrDefault("AUDIT_LOG_RETENTION", "8760h"), "how long audit log entries are kept, as a Go duration, e.g. 8760h for 365 days; older ones are deleted daily; 0 keeps them forever (env AUDIT_LOG_RETENTION)")
 	addressServer := addressServerFlags()
 	logoutSharing := logoutFlags()
+	discovery := discoveryFlags()
 	oidcIssuerURL := flag.String("oidc-issuer-url", envOrDefault("OIDC_ISSUER_URL", ""), "OpenID Connect issuer URL, required together with -oidc-client-id, -oidc-client-secret and -oidc-redirect-url: OpenID Connect is the only way to sign in (env OIDC_ISSUER_URL)")
 	oidcClientID := flag.String("oidc-client-id", envOrDefault("OIDC_CLIENT_ID", ""), "OpenID Connect client id (env OIDC_CLIENT_ID)")
 	oidcClientSecret := flag.String("oidc-client-secret", envOrDefault("OIDC_CLIENT_SECRET", ""), "OpenID Connect client secret (env OIDC_CLIENT_SECRET)")
@@ -277,6 +283,11 @@ func main() {
 		fatal("invalid logout configuration", err)
 	}
 
+	discoveryConfig, err := discovery()
+	if err != nil {
+		fatal("invalid service discovery configuration", err)
+	}
+
 	config := ApplicationConfig{
 		DataRoot:                *dataRoot,
 		ArchivePerms:            archivePerms,
@@ -303,7 +314,8 @@ func main() {
 			AccessTokenIssuers:   splitList(*oidcAccessTokenIssuers),
 			AdminGroup:           strings.TrimSpace(*oidcAdminGroup),
 		},
-		Logout: logoutConfig,
+		Logout:    logoutConfig,
+		Discovery: discoveryConfig,
 	}
 
 	if err := run(&config); err != nil {
@@ -335,8 +347,9 @@ func addressServerFlags() func() (AddressServerConfig, error) {
 }
 
 // Validate requires a token with a URL, and a URL fit to send it to.
+// Discovered address servers are checked as they're announced.
 func (c AddressServerConfig) Validate() error {
-	if c.URL == "" {
+	if c.URL == "" || c.Discover {
 		return nil
 	}
 
@@ -351,10 +364,11 @@ func (c AddressServerConfig) Validate() error {
 	return nil
 }
 
-// startAddressSync returns nil when no address server is configured.
-// Otherwise it starts pushing geo objects until ctx is done.
+// startAddressSync returns nil when no address server is configured or to
+// be discovered. Otherwise it starts pushing geo objects until ctx is done;
+// a discovered address server is used once it has been found.
 func startAddressSync(ctx context.Context, config AddressServerConfig, st *store.Store, hub *events.Hub, serverUUID uuid.UUID) *addresssync.Client {
-	if config.URL == "" {
+	if config.URL == "" && !config.Discover {
 		return nil
 	}
 
@@ -369,7 +383,11 @@ func startAddressSync(ctx context.Context, config AddressServerConfig, st *store
 
 	go syncer.Run(ctx)
 
-	slog.Info("address server configured", "address_server_url", config.URL)
+	if config.Discover {
+		slog.Info("address server to be found by service discovery")
+	} else {
+		slog.Info("address server configured", "address_server_url", config.URL)
+	}
 
 	return client
 }
@@ -442,6 +460,14 @@ func validateConfig(config *ApplicationConfig) error {
 		return err
 	}
 
+	if err := config.Discovery.Validate(); err != nil {
+		return err
+	}
+
+	if config.Discovery.Secret != "" && config.Logout.AMQPURL == "" {
+		slog.Warn("-service-discovery-secret is set but -amqp-url is not, so service discovery is off")
+	}
+
 	if config.OIDC.AdminGroup == "" {
 		slog.Warn("no -oidc-admin-group is set, so no one can become admin through OpenID Connect; only accounts already flagged admin can grant admin")
 	}
@@ -449,7 +475,15 @@ func validateConfig(config *ApplicationConfig) error {
 	return nil
 }
 
+// discoversAddressServer reports whether service discovery is to find the
+// address server: it is on and no address server is configured.
+func (c *ApplicationConfig) discoversAddressServer() bool {
+	return c.AddressServer.URL == "" && c.Discovery.Secret != "" && c.Logout.AMQPURL != ""
+}
+
 func run(config *ApplicationConfig) error {
+	config.AddressServer.Discover = config.discoversAddressServer()
+
 	if err := validateConfig(config); err != nil {
 		return err
 	}
@@ -501,6 +535,10 @@ func run(config *ApplicationConfig) error {
 	go syncManager.Start(ctx)
 
 	addressServer := startAddressSync(ctx, config.AddressServer, st, hub, serverUUID)
+
+	if err := startDiscovery(ctx, config, serverUUID, addressServer); err != nil {
+		return err
+	}
 
 	authn, err := newAuthenticators(ctx, config, st, hub)
 	if err != nil {

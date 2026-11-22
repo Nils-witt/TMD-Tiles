@@ -107,13 +107,16 @@ options are required.
 | `-session-max-lifetime` | `SESSION_MAX_LIFETIME` | How long a login session lasts at most from sign-in, however often it is refreshed (default `168h`) |
 | `-session-idle-timeout` | `SESSION_IDLE_TIMEOUT` | How long a login session survives without being refreshed (default `24h`, at most the max lifetime) |
 | `-sync-allow-http` | `SYNC_ALLOW_HTTP` | Allow sync remotes with a plain `http://` base URL (by default only `https://`) |
-| `-address-server-url` | `ADDRESS_SERVER_URL` | Base URL of an [TMD-Address](https://github.com/Nils-witt/TMD-Address) instance. Enables address autocompletion in the geo object forms and the per-map address sync switch; empty (the default) disables both |
+| `-address-server-url` | `ADDRESS_SERVER_URL` | Base URL of an [TMD-Address](https://github.com/Nils-witt/TMD-Address) instance. Enables address autocompletion in the geo object forms and the per-map address sync switch; empty (the default) disables both, unless service discovery finds the address server |
 | `-address-server-token` | `ADDRESS_SERVER_TOKEN` | API token (`asv_…`) used on the address server; required with `-address-server-url` |
 | `-address-server-allow-http` | `ADDRESS_SERVER_ALLOW_HTTP` | Allow a plain `http://` address server URL (by default only `https://`) |
 | `-address-sync-interval` | `ADDRESS_SYNC_INTERVAL` | How often every map with address sync on is pushed in full (default `15m`, at least `1m`); changes are also pushed as they happen |
 | `-amqp-url` | `AMQP_URL` | RabbitMQ `amqp://user:pass@host:5672/vhost` (or `amqps://`) sharing OIDC back-channel logouts with the other services (the API, address-serv). The logouts this server receives are published, and the ones they receive applied here. Empty: logouts stay on this server |
 | `-amqp-logout-exchange` | `AMQP_LOGOUT_EXCHANGE` | Fanout exchange every service publishes its logouts to (default `oidc.logout`); the same everywhere |
 | `-amqp-logout-queue` | `AMQP_LOGOUT_QUEUE` | This server's durable queue on that exchange, shared by its replicas (default `oidc.logout.tiles`) |
+| `-service-discovery-secret` | `SERVICE_DISCOVERY_SECRET` | Secret shared by the TMD services (at least 32 bytes). With `-amqp-url`, this server announces itself on the RabbitMQ topic exchange `tmd.services` and, unless `-address-server-url` is set, finds address-serv there and gets an API token from it automatically (renewed at half its lifetime and after a 401). Messages not signed with the secret are ignored. Empty (the default): off |
+| `-service-url` | `SERVICE_URL` | Base URL the other services reach this server at, e.g. `http://tiles:80`; announced, required with `-service-discovery-secret` |
+| `-service-announce-interval` | `SERVICE_ANNOUNCE_INTERVAL` | How often this server announces itself (default `1m`) |
 | `-oidc-logout-retention` | `OIDC_LOGOUT_RETENTION` | How long a back-channel logout is remembered (default `24h`); longer than the provider's access tokens live |
 | `-audit-log-retention` | `AUDIT_LOG_RETENTION` | How long audit log entries are kept (default `8760h`, 365 days; `0` keeps them forever) |
 

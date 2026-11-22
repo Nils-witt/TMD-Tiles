@@ -22,7 +22,9 @@ type versionResponse struct {
 
 // VersionHandler serves the build metadata and instance identity,
 // unauthenticated, since the UI fetches it without a token.
-func VersionHandler(instanceName string, serverUUID uuid.UUID, addressServerAvailable bool) http.HandlerFunc {
+// addressServerAvailable is asked on every request, as service discovery may
+// find the address server after startup; nil means never.
+func VersionHandler(instanceName string, serverUUID uuid.UUID, addressServerAvailable func() bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -35,7 +37,7 @@ func VersionHandler(instanceName string, serverUUID uuid.UUID, addressServerAvai
 			InstanceName: instanceName,
 			ServerUUID:   serverUUID,
 
-			AddressServerAvailable: addressServerAvailable,
+			AddressServerAvailable: addressServerAvailable != nil && addressServerAvailable(),
 		})
 	}
 }

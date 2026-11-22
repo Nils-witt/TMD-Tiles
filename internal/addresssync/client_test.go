@@ -2,9 +2,11 @@ package addresssync
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
@@ -152,5 +154,70 @@ func TestReverseGeocodeMapsHouseNumbers(t *testing.T) {
 
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("ReverseGeocode = %+v, want %+v", got, want)
+	}
+}
+
+func TestClientWithoutEndpoint(t *testing.T) {
+	t.Parallel()
+
+	c := NewClient("", "")
+	if c.Configured() {
+		t.Fatal("configured without an endpoint")
+	}
+
+	if _, err := c.SearchAddresses(t.Context(), "Haupt", 5); !errors.Is(err, ErrNotConfigured) {
+		t.Errorf("err = %v, want ErrNotConfigured", err)
+	}
+}
+
+func TestClientSetEndpoint(t *testing.T) {
+	t.Parallel()
+
+	var gotAuth atomic.Value
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth.Store(r.Header.Get("Authorization"))
+
+		if r.Header.Get("Authorization") != "Bearer asv_new" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+
+		_, _ = w.Write([]byte("[]"))
+	}))
+	t.Cleanup(srv.Close)
+
+	c := NewClient("", "")
+
+	var unauthorized atomic.Int32
+
+	c.OnUnauthorized(func(token string) {
+		if token == "asv_old" {
+			unauthorized.Add(1)
+		}
+	})
+
+	c.SetEndpoint(srv.URL+"/", "asv_old")
+
+	if _, err := c.SearchAddresses(t.Context(), "Haupt", 5); !IsStatus(err, http.StatusUnauthorized) {
+		t.Fatalf("err = %v, want 401", err)
+	}
+
+	if unauthorized.Load() != 1 {
+		t.Errorf("OnUnauthorized called %d times, want 1", unauthorized.Load())
+	}
+
+	c.SetEndpoint(srv.URL, "asv_new")
+
+	if !c.Configured() || c.Endpoint() != srv.URL {
+		t.Fatalf("Endpoint = %q, Configured = %v", c.Endpoint(), c.Configured())
+	}
+
+	if _, err := c.SearchAddresses(t.Context(), "Haupt", 5); err != nil {
+		t.Fatalf("err = %v", err)
+	}
+
+	if got := gotAuth.Load(); got != "Bearer asv_new" {
+		t.Errorf("Authorization = %v", got)
 	}
 }

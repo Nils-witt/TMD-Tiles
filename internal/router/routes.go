@@ -17,7 +17,7 @@ func (r *routes) register() {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
-	mux.HandleFunc("/version", webserver.VersionHandler(r.InstanceName, r.ServerUUID, r.AddressServer != nil))
+	mux.HandleFunc("/version", webserver.VersionHandler(r.InstanceName, r.ServerUUID, r.addressServerAvailable))
 	mux.HandleFunc("/refresh", auth.RefreshHandler(r.JWTSecret, st, r.SessionLifetimes))
 	mux.HandleFunc("/logout", auth.LogoutHandler(st))
 	mux.HandleFunc("/login/oidc", oidc.LoginHandler(r.OIDC))
@@ -237,6 +237,12 @@ func (r *routes) mcpHandlers() mcpserver.Handlers {
 		SetGeoObjectGroupColor: webserver.GeoObjectGroupColorPutHandler(st),
 		DeleteGeoObjectGroup:   webserver.GeoObjectGroupDeleteHandler(st),
 	}
+}
+
+// addressServerAvailable reports whether the address server can be used now:
+// it is configured, or service discovery has found it.
+func (r *routes) addressServerAvailable() bool {
+	return r.AddressServer != nil && r.AddressServer.Configured()
 }
 
 // addressSearcher keeps a nil *addresssync.Client from becoming a non-nil

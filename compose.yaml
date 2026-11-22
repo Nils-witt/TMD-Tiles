@@ -15,7 +15,7 @@ services:
       timeout: 5s
       retries: 5
   overlay-serv:
-    image: ghcr.io/nils-witt/tileserve-go
+    image: ghcr.io/nils-witt/tmd-tiles
     ports:
       - "8085:80"
     environment:

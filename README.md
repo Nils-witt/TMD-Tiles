@@ -25,7 +25,7 @@ version. A web UI is built into the binary, and the data lives in Postgres.
     `?token=` (e.g. in tile URLs), and can expire or stay valid until revoked
 - **Sync between instances.** One server can mirror maps, versions, layers and geo objects from other tileserve-go
   servers. Mirrored maps are read-only.
-- **Address server integration.** With an [address-serv](https://github.com/Nils-witt/Address-Serve) instance
+- **Address server integration.** With an [TMD-Address](https://github.com/Nils-witt/TMD-Address) instance
   configured, the geo object forms suggest addresses as you type and can look up the address nearest to a
   position. A per-map switch pushes the current version's geo
   objects there, matched to its streets by name and grouped under the map's name.
@@ -107,7 +107,7 @@ options are required.
 | `-session-max-lifetime` | `SESSION_MAX_LIFETIME` | How long a login session lasts at most from sign-in, however often it is refreshed (default `168h`) |
 | `-session-idle-timeout` | `SESSION_IDLE_TIMEOUT` | How long a login session survives without being refreshed (default `24h`, at most the max lifetime) |
 | `-sync-allow-http` | `SYNC_ALLOW_HTTP` | Allow sync remotes with a plain `http://` base URL (by default only `https://`) |
-| `-address-server-url` | `ADDRESS_SERVER_URL` | Base URL of an [address-serv](https://github.com/Nils-witt/Address-Serve) instance. Enables address autocompletion in the geo object forms and the per-map address sync switch; empty (the default) disables both |
+| `-address-server-url` | `ADDRESS_SERVER_URL` | Base URL of an [TMD-Address](https://github.com/Nils-witt/TMD-Address) instance. Enables address autocompletion in the geo object forms and the per-map address sync switch; empty (the default) disables both |
 | `-address-server-token` | `ADDRESS_SERVER_TOKEN` | API token (`asv_…`) used on the address server; required with `-address-server-url` |
 | `-address-server-allow-http` | `ADDRESS_SERVER_ALLOW_HTTP` | Allow a plain `http://` address server URL (by default only `https://`) |
 | `-address-sync-interval` | `ADDRESS_SYNC_INTERVAL` | How often every map with address sync on is pushed in full (default `15m`, at least `1m`); changes are also pushed as they happen |

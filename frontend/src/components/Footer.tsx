@@ -19,7 +19,7 @@ export default function Footer() {
       <Typography variant="caption" color="text.secondary">
         &copy; 2026 Nils Witt &middot; TileServe &middot;{' '}
         <Link
-          href="https://github.com/Nils-witt/Tileserve-GO"
+          href="https://github.com/Nils-witt/TMD-Tiles"
           target="_blank"
           rel="noopener noreferrer"
           color="inherit"

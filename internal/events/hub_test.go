@@ -133,3 +133,40 @@ func TestNextHonorsContext(t *testing.T) {
 		t.Errorf("Next error = %v, want context.Canceled", err)
 	}
 }
+
+func TestDisconnectUserClosesOnlyThatUsersSubscriptions(t *testing.T) {
+	t.Parallel()
+
+	h := NewHub()
+	alice := h.SubscribeUser("alice", nil)
+	aliceAgain := h.SubscribeUser("alice", nil)
+	bob := h.SubscribeUser("bob", nil)
+	anonymous := h.Subscribe(nil)
+
+	defer bob.Close()
+	defer anonymous.Close()
+
+	if got := h.DisconnectUser("alice"); got != 2 {
+		t.Fatalf("DisconnectUser = %d, want 2", got)
+	}
+
+	for _, s := range []*Subscription{alice, aliceAgain} {
+		if _, err := s.Next(t.Context()); !errors.Is(err, ErrSignedOut) {
+			t.Errorf("Next = %v, want ErrSignedOut", err)
+		}
+	}
+
+	if h.Subscribers() != 2 {
+		t.Errorf("Subscribers = %d, want 2", h.Subscribers())
+	}
+
+	if h.DisconnectUser("") != 0 {
+		t.Error("DisconnectUser(\"\") closed anonymous subscriptions")
+	}
+
+	h.Publish(Event{Entity: EntityMap})
+
+	if _, err := bob.Next(t.Context()); err != nil {
+		t.Errorf("bob's subscription: %v", err)
+	}
+}

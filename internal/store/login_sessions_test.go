@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -272,13 +273,13 @@ func TestRevokeOIDCLoginSessionsBySID(t *testing.T) {
 
 	assertSessionActive(t, s, target.ID, true) // populate the cache, which revocation must drop
 
-	revoked, err := s.RevokeOIDCLoginSessions(t.Context(), "", sid, time.Now())
+	signedOut, err := s.RevokeOIDCLoginSessions(t.Context(), "", sid, time.Now())
 	if err != nil {
 		t.Fatalf("RevokeOIDCLoginSessions: %v", err)
 	}
 
-	if revoked != 2 {
-		t.Fatalf("revoked = %d, want 2", revoked)
+	if !slices.Equal(signedOut, []string{username}) {
+		t.Fatalf("signed out %v, want [%s]", signedOut, username)
 	}
 
 	assertSessionActive(t, s, target.ID, false)
@@ -305,13 +306,13 @@ func TestRevokeOIDCLoginSessionsBySubject(t *testing.T) {
 	withoutSID := mustCreateLoginSession(t, s, username, "")
 	otherUsers := mustCreateLoginSession(t, s, otherUser, "")
 
-	revoked, err := s.RevokeOIDCLoginSessions(t.Context(), subject, "", time.Now())
+	signedOut, err := s.RevokeOIDCLoginSessions(t.Context(), subject, "", time.Now())
 	if err != nil {
 		t.Fatalf("RevokeOIDCLoginSessions: %v", err)
 	}
 
-	if revoked != 2 {
-		t.Fatalf("revoked = %d, want 2", revoked)
+	if !slices.Equal(signedOut, []string{username}) {
+		t.Fatalf("signed out %v, want [%s]", signedOut, username)
 	}
 
 	assertSessionActive(t, s, withSID.ID, false)
@@ -346,13 +347,15 @@ func TestRevokeOIDCLoginSessionsIssuedBefore(t *testing.T) {
 	username, subject := mustCreateOIDCUser(t, s)
 	session := mustCreateLoginSession(t, s, username, "")
 
-	revoked, err := s.RevokeOIDCLoginSessions(t.Context(), subject, "", time.Now().Add(-time.Hour))
+	// The account is still signed out: its provider access tokens are
+	// revoked, whatever its login sessions.
+	signedOut, err := s.RevokeOIDCLoginSessions(t.Context(), subject, "", time.Now().Add(-time.Hour))
 	if err != nil {
 		t.Fatalf("RevokeOIDCLoginSessions: %v", err)
 	}
 
-	if revoked != 0 {
-		t.Fatalf("revoked = %d, want 0", revoked)
+	if !slices.Equal(signedOut, []string{username}) {
+		t.Fatalf("signed out %v, want [%s]", signedOut, username)
 	}
 
 	assertSessionActive(t, s, session.ID, true)
@@ -378,13 +381,13 @@ func TestRevokeOIDCLoginSessionsNothingToRevoke(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			revoked, err := s.RevokeOIDCLoginSessions(t.Context(), tc.subject, tc.sid, time.Now())
+			signedOut, err := s.RevokeOIDCLoginSessions(t.Context(), tc.subject, tc.sid, time.Now())
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
 			}
 
-			if revoked != 0 {
-				t.Fatalf("revoked = %d, want 0", revoked)
+			if len(signedOut) != 0 {
+				t.Fatalf("signed out %v, want none", signedOut)
 			}
 		})
 	}

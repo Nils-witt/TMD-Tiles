@@ -248,7 +248,12 @@ paths:
         its refresh tokens stop working at once, and its login JWTs within
         about 15 seconds. A logout by `sid` ends the sessions signed in
         under that provider session; a logout by `sub` alone ends all of
-        that account's sessions.
+        that account's sessions. The provider's access tokens of the user
+        issued before the logout are refused as bearer tokens, and the
+        user's `/ws` connections close with code 1008. With `-amqp-url`
+        the logout is also published to the other services (the API,
+        address-serv) over RabbitMQ, and the logouts they receive are
+        applied here the same way.
       security: []
       requestBody:
         required: true

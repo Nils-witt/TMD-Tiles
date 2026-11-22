@@ -22,7 +22,7 @@ func (r *routes) register() {
 	mux.HandleFunc("/logout", auth.LogoutHandler(st))
 	mux.HandleFunc("/login/oidc", oidc.LoginHandler(r.OIDC))
 	mux.HandleFunc("/login/oidc/callback", oidc.CallbackHandler(r.OIDC, r.JWTSecret, st, r.SessionLifetimes))
-	mux.HandleFunc("/login/oidc/backchannel-logout", oidc.BackchannelLogoutHandler(r.OIDC, st))
+	mux.HandleFunc("/login/oidc/backchannel-logout", oidc.BackchannelLogoutHandler(r.OIDC, r.Logouts))
 
 	// The unpinned "/" catches "/", "/login", "/ui" and deep links without
 	// shadowing any more specific route. It must not be "GET /": against routes

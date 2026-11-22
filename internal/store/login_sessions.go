@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -211,17 +212,20 @@ func (s *Store) LoginSessionActive(ctx context.Context, id uuid.UUID) (bool, err
 }
 
 // RevokeOIDCLoginSessions revokes the sessions a back-channel logout names,
-// with their refresh tokens, and returns how many it revoked:
+// with their refresh tokens:
 //
 //   - sid alone: the sessions under that provider session.
 //   - subject alone: every session of the account linked to it.
 //   - both: that account's sessions under that sid.
 //
 // Only sessions created at or before issuedBefore are revoked, so a replayed
-// logout token can't end a later session. Nothing to revoke is not an error.
-func (s *Store) RevokeOIDCLoginSessions(ctx context.Context, subject, sid string, issuedBefore time.Time) (int, error) {
+// logout token can't end a later session. It returns the users signed out, to
+// close their live connections: those whose sessions it revoked, and the
+// account linked to subject, whose provider access tokens the logout revokes
+// too. Nothing to revoke is not an error.
+func (s *Store) RevokeOIDCLoginSessions(ctx context.Context, subject, sid string, issuedBefore time.Time) ([]string, error) {
 	if subject == "" && sid == "" {
-		return 0, errNoLogoutTarget
+		return nil, errNoLogoutTarget
 	}
 
 	var username string
@@ -231,11 +235,11 @@ func (s *Store) RevokeOIDCLoginSessions(ctx context.Context, subject, sid string
 
 		username, err = s.FindUserByOIDCSubject(ctx, subject)
 		if errors.Is(err, ErrUserNotFound) {
-			return 0, nil
+			return nil, nil
 		}
 
 		if err != nil {
-			return 0, fmt.Errorf("revoke oidc login sessions: %w", err)
+			return nil, fmt.Errorf("revoke oidc login sessions: %w", err)
 		}
 	}
 
@@ -243,7 +247,7 @@ func (s *Store) RevokeOIDCLoginSessions(ctx context.Context, subject, sid string
 
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		q := tx.Model(&revoked).
-			Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}}}).
+			Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}, {Name: "username"}}}).
 			Where("revoked_at IS NULL AND created_at <= ?", issuedBefore)
 
 		if sid != "" {
@@ -261,14 +265,23 @@ func (s *Store) RevokeOIDCLoginSessions(ctx context.Context, subject, sid string
 		return revokeSessionRefreshTokens(tx, revoked)
 	})
 	if err != nil {
-		return 0, fmt.Errorf("revoke oidc login sessions: %w", err)
+		return nil, fmt.Errorf("revoke oidc login sessions: %w", err)
+	}
+
+	signedOut := make([]string, 0, len(revoked)+1)
+	if username != "" {
+		signedOut = append(signedOut, username)
 	}
 
 	for _, ls := range revoked {
 		s.loginSessionCache.invalidate(ls.ID)
+
+		if !slices.Contains(signedOut, ls.Username) {
+			signedOut = append(signedOut, ls.Username)
+		}
 	}
 
-	return len(revoked), nil
+	return signedOut, nil
 }
 
 // RotateRefreshToken already refuses tokens of revoked sessions; this keeps

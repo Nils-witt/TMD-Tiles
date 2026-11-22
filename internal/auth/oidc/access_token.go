@@ -20,6 +20,9 @@ import (
 // re-syncing group membership). A token's own expiry caps it further.
 const accessTokenCacheTTL = time.Minute
 
+// errSignedOut rejects an access token a back-channel logout revoked.
+var errSignedOut = errors.New("oidc access token revoked: the user signed out")
+
 // accessTokenCachePruneSize is the cache size above which inserting a new
 // entry first sweeps out expired ones, keeping the cache from growing
 // without bound under a steady stream of distinct tokens.
@@ -35,14 +38,37 @@ type AccessTokenAuthenticator struct {
 	verifiers map[string]*oidc.IDTokenVerifier
 	audiences []string
 	st        *store.Store
+	revoked   Revocations
 
 	mu    sync.Mutex
 	cache map[[sha256.Size]byte]cachedAccessToken
 }
 
+// Revocations tells which access tokens a sign-out at the provider revoked
+// (logout.Service).
+type Revocations interface {
+	Revoked(subject, sid string, issuedAt time.Time) bool
+}
+
 type cachedAccessToken struct {
 	username string
 	expires  time.Time
+	// subject, sid and issuedAt are what a logout revokes the token by.
+	subject  string
+	sid      string
+	issuedAt time.Time
+}
+
+// SetRevocations makes a refuse the access tokens r revoked, also those it
+// verified already.
+func (a *AccessTokenAuthenticator) SetRevocations(r Revocations) {
+	if a != nil {
+		a.revoked = r
+	}
+}
+
+func (a *AccessTokenAuthenticator) isRevoked(subject, sid string, issuedAt time.Time) bool {
+	return a.revoked != nil && a.revoked.Revoked(subject, sid, issuedAt)
 }
 
 // NewAccessTokenAuthenticator trusts login's provider (if login is non-nil) and
@@ -98,6 +124,8 @@ type accessTokenClaims struct {
 	Groups *[]string `json:"groups"`
 	// Typ is Keycloak's token type: "Bearer" or "ID".
 	Typ string `json:"typ"`
+	// SID is the provider session, which a back-channel logout may name.
+	SID string `json:"sid"`
 }
 
 // AuthenticateAccessToken leaves a token from an untrusted issuer, or one that
@@ -115,13 +143,21 @@ func (a *AccessTokenAuthenticator) AuthenticateAccessToken(ctx context.Context, 
 	}
 
 	key := sha256.Sum256([]byte(raw))
-	if username, ok := a.cached(key); ok {
-		return username, true, nil
+	if e, ok := a.cached(key); ok {
+		if a.isRevoked(e.subject, e.sid, e.issuedAt) {
+			return "", true, errSignedOut
+		}
+
+		return e.username, true, nil
 	}
 
 	token, claims, err := a.verify(ctx, verifier, raw)
 	if err != nil {
 		return "", true, err
+	}
+
+	if a.isRevoked(token.Subject, claims.SID, token.IssuedAt) {
+		return "", true, errSignedOut
 	}
 
 	profile := oidcClaims{PreferredUsername: claims.PreferredUsername, Email: claims.Email}
@@ -134,7 +170,9 @@ func (a *AccessTokenAuthenticator) AuthenticateAccessToken(ctx context.Context, 
 		return "", true, errors.New("failed to resolve account")
 	}
 
-	a.store(key, username, token.Expiry)
+	a.store(key, cachedAccessToken{
+		username: username, subject: token.Subject, sid: claims.SID, issuedAt: token.IssuedAt,
+	}, token.Expiry)
 
 	return username, true, nil
 }
@@ -175,23 +213,25 @@ func (a *AccessTokenAuthenticator) verifierFor(raw string) *oidc.IDTokenVerifier
 	return a.verifiers[claims.Issuer]
 }
 
-func (a *AccessTokenAuthenticator) cached(key [sha256.Size]byte) (string, bool) {
+func (a *AccessTokenAuthenticator) cached(key [sha256.Size]byte) (cachedAccessToken, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
 	e, ok := a.cache[key]
 	if !ok || time.Now().After(e.expires) {
-		return "", false
+		return cachedAccessToken{}, false
 	}
 
-	return e.username, true
+	return e, true
 }
 
-func (a *AccessTokenAuthenticator) store(key [sha256.Size]byte, username string, tokenExpiry time.Time) {
+func (a *AccessTokenAuthenticator) store(key [sha256.Size]byte, entry cachedAccessToken, tokenExpiry time.Time) {
 	expires := time.Now().Add(accessTokenCacheTTL)
 	if tokenExpiry.Before(expires) {
 		expires = tokenExpiry
 	}
+
+	entry.expires = expires
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -205,5 +245,5 @@ func (a *AccessTokenAuthenticator) store(key [sha256.Size]byte, username string,
 		}
 	}
 
-	a.cache[key] = cachedAccessToken{username: username, expires: expires}
+	a.cache[key] = entry
 }

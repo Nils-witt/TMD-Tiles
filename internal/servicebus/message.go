@@ -17,8 +17,10 @@
 // derived from the secret and the request's nonce), so it never crosses the
 // broker readable.
 //
-// This package is copied verbatim into each service that speaks the
-// protocol (the tile server, address-serv); keep the copies identical.
+// This package is copied into each service that speaks the protocol (the
+// tile server, address-serv); keep the protocol and the messages identical.
+// The tile server's copy leaves the connection and reconnect handling to
+// amqpconn, so its bus.go differs from the others.
 package servicebus
 
 import (

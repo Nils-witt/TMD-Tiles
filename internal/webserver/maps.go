@@ -449,7 +449,14 @@ func MapCreateHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		m, err := st.CreateMap(r.Context(), req.Name, req.Description, req.CurrentVersion, req.VisibleToAll, req.AnonymousAllowed, auth.UsernameFromContext(r.Context()))
+		m, err := st.CreateMap(r.Context(), store.NewMap{
+			Name:             req.Name,
+			Description:      req.Description,
+			CurrentVersion:   req.CurrentVersion,
+			VisibleToAll:     req.VisibleToAll,
+			AnonymousAllowed: req.AnonymousAllowed,
+			CreatedBy:        auth.UsernameFromContext(r.Context()),
+		})
 		if err != nil {
 			http.Error(w, "failed to create map", http.StatusInternalServerError)
 			return

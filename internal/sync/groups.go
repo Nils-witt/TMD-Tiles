@@ -14,64 +14,54 @@ import (
 // syncMapGeoObjectGroups only runs with SyncGeoObjects, since groups only
 // matter with their geo objects. It must run before syncMapGeoObjects, whose
 // memberships reference the groups by name.
-func syncMapGeoObjectGroups(ctx context.Context, st *store.Store, client *Client, remote store.SyncRemote, rm store.MapRecord, remoteVersions []store.MapVersionRecord, logs *LogStore) error {
-	if !remote.SyncGeoObjects {
+func (s *remoteSyncer) syncMapGeoObjectGroups(ctx context.Context, mapID uuid.UUID, remoteVersions []store.MapVersionRecord) error {
+	if !s.remote.SyncGeoObjects {
 		return nil
 	}
 
 	for _, v := range remoteVersions {
-		err := syncGeoObjectGroupsForVersion(ctx, st, client, rm.UUID, v.Version, remote.ID, logs)
+		err := s.syncGeoObjectGroupsForVersion(ctx, mapID, v.Version)
 		if isNotFound(err) {
 			return nil
 		}
 
 		if err != nil {
-			err = fmt.Errorf("sync geo object groups for version %s: %w", v.Version, err)
-			logs.errf(remote.ID, "sync map %s (%s): %v", rm.Name, rm.UUID, err)
-
-			return err
+			return fmt.Errorf("sync geo object groups for version %s: %w", v.Version, err)
 		}
 	}
 
 	return nil
 }
 
-func syncGeoObjectGroupsForVersion(ctx context.Context, st *store.Store, client *Client, mapID uuid.UUID, version string, remoteID uuid.UUID, logs *LogStore) error {
-	remoteGroups, err := client.ListGeoObjectGroups(ctx, mapID, version)
+func (s *remoteSyncer) syncGeoObjectGroupsForVersion(ctx context.Context, mapID uuid.UUID, version string) error {
+	remoteGroups, err := s.client.ListGeoObjectGroups(ctx, mapID, version)
 	if err != nil {
-		if !isNotFound(err) {
-			logs.errf(remoteID, "sync map %s: list remote geo object groups for version %s: %v", mapID, version, err)
-		}
-
 		return fmt.Errorf("list remote geo object groups: %w", err)
 	}
 
-	localGroups, err := st.ListGeoObjectGroups(ctx, mapID, version)
+	localGroups, err := s.st.ListGeoObjectGroups(ctx, mapID, version)
 	if err != nil {
-		logs.errf(remoteID, "sync map %s: list local geo object groups for version %s: %v", mapID, version, err)
 		return fmt.Errorf("list local geo object groups: %w", err)
 	}
 
 	toUpsert, toDelete := reconcileGeoObjectGroups(localGroups, remoteGroups)
 	if len(toUpsert) > 0 || len(toDelete) > 0 {
-		logs.logf(remoteID, "sync map %s: upserting %d geo object group(s), deleting %d geo object group(s) for version %s", mapID, len(toUpsert), len(toDelete), version)
+		s.logf("sync map %s: upserting %d geo object group(s), deleting %d geo object group(s) for version %s", mapID, len(toUpsert), len(toDelete), version)
 	}
 
 	// One notice per version, even if a later group fails.
 	if len(toUpsert) > 0 || len(toDelete) > 0 {
-		defer publishSynced(st, events.EntityGeoObjectGroup, mapID, version)
+		defer publishSynced(s.st, events.EntityGeoObjectGroup, mapID, version)
 	}
 
 	for _, info := range toUpsert {
-		if err := st.UpsertSyncedGeoObjectGroup(ctx, mapID, version, info); err != nil {
-			logs.errf(remoteID, "sync map %s: upsert geo object group %q: %v", mapID, info.Name, err)
+		if err := s.st.UpsertSyncedGeoObjectGroup(ctx, mapID, version, info); err != nil {
 			return fmt.Errorf("upsert geo object group %q: %w", info.Name, err)
 		}
 	}
 
 	for _, name := range toDelete {
-		if err := st.DeleteGeoObjectGroup(ctx, mapID, version, name); err != nil && !errors.Is(err, store.ErrGeoObjectGroupNotFound) {
-			logs.errf(remoteID, "sync map %s: delete geo object group %q: %v", mapID, name, err)
+		if err := s.st.DeleteGeoObjectGroup(ctx, mapID, version, name); err != nil && !errors.Is(err, store.ErrGeoObjectGroupNotFound) {
 			return fmt.Errorf("delete geo object group %q: %w", name, err)
 		}
 	}

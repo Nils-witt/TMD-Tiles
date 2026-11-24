@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"crypto/rsa"
+	"fmt"
 	"sync"
 	"time"
 
@@ -16,28 +17,38 @@ import (
 // somehow non-positive.
 const defaultPollInterval = 5 * time.Minute
 
-// runRemote syncs immediately, then every PollIntervalSec or whenever trigger
-// fires: from Manager.Trigger or from runListener, which forwards the remote's
-// pushed changes so they usually arrive well before the next poll. Outcomes go
-// to SetSyncRemoteStatus and logs.
-func runRemote(ctx context.Context, st *store.Store, dataRoot string, perms tilearchive.ArchivePerms, remote store.SyncRemote, privateKey *rsa.PrivateKey, serverUUID uuid.UUID, trigger chan struct{}, logs *LogStore) {
-	interval := time.Duration(remote.PollIntervalSec) * time.Second
+// remoteWorker is the long-running loop for one remote. Each pass gets a fresh
+// remoteSyncer with its own Client.
+type remoteWorker struct {
+	st         *store.Store
+	dataRoot   string
+	perms      tilearchive.ArchivePerms
+	remote     store.SyncRemote
+	privateKey *rsa.PrivateKey
+	serverUUID uuid.UUID
+	logs       *LogStore
+}
+
+// run syncs immediately, then every PollIntervalSec or whenever trigger fires:
+// from Manager.Trigger or from runListener, which forwards the remote's pushed
+// changes so they usually arrive well before the next poll. Outcomes go to
+// SetSyncRemoteStatus and logs.
+func (w *remoteWorker) run(ctx context.Context, trigger chan struct{}) {
+	interval := time.Duration(w.remote.PollIntervalSec) * time.Second
 	if interval <= 0 {
 		interval = defaultPollInterval
 	}
 
-	logs.logf(remote.ID, "sync remote %s (%s): worker started, polling every %s", remote.Name, remote.ID, interval)
-
-	listenerClient := NewClient(remote.BaseURL, serverUUID, privateKey)
+	w.logf("worker started, polling every %s", interval)
 
 	var wg sync.WaitGroup
 
 	wg.Go(func() {
-		runListener(ctx, listenerClient, remote.ID, remote.Name, trigger, logs)
+		runListener(ctx, w.newClient(), w.remote.ID, w.remote.Name, trigger, w.logs)
 	})
 	defer wg.Wait()
 
-	runOnce(ctx, st, dataRoot, perms, remote, privateKey, serverUUID, logs)
+	w.runOnce(ctx)
 
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -45,37 +56,57 @@ func runRemote(ctx context.Context, st *store.Store, dataRoot string, perms tile
 	for {
 		select {
 		case <-ctx.Done():
-			logs.logf(remote.ID, "sync remote %s (%s): worker stopped", remote.Name, remote.ID)
+			w.logf("worker stopped")
 			return
 		case <-ticker.C:
-			runOnce(ctx, st, dataRoot, perms, remote, privateKey, serverUUID, logs)
+			w.runOnce(ctx)
 		case <-trigger:
-			logs.logf(remote.ID, "sync remote %s (%s): running triggered sync", remote.Name, remote.ID)
-			runOnce(ctx, st, dataRoot, perms, remote, privateKey, serverUUID, logs)
+			w.logf("running triggered sync")
+			w.runOnce(ctx)
 		}
 	}
 }
 
 // runOnce logs errors instead of returning them: the next tick retries.
-func runOnce(ctx context.Context, st *store.Store, dataRoot string, perms tilearchive.ArchivePerms, remote store.SyncRemote, privateKey *rsa.PrivateKey, serverUUID uuid.UUID, logs *LogStore) {
+func (w *remoteWorker) runOnce(ctx context.Context) {
 	start := time.Now()
 	status, errMsg := "ok", ""
 
-	logs.logf(remote.ID, "sync remote %s (%s): starting sync pass", remote.Name, remote.ID)
+	w.logf("starting sync pass")
 
-	client := NewClient(remote.BaseURL, serverUUID, privateKey)
-	if err := syncRemoteOnce(ctx, st, dataRoot, perms, client, remote, logs); err != nil {
+	syncer := &remoteSyncer{
+		st:       w.st,
+		dataRoot: w.dataRoot,
+		perms:    w.perms,
+		client:   w.newClient(),
+		remote:   w.remote,
+		// Manager.reconcile made sure this account exists.
+		actor: store.SyncUsername,
+		logs:  w.logs,
+	}
+
+	if err := syncer.syncOnce(ctx); err != nil {
 		status, errMsg = "error", err.Error()
-		logs.errf(remote.ID, "sync remote %s (%s): sync pass failed: %v", remote.Name, remote.ID, err)
-	}
-
-	if status == "ok" {
-		logs.logf(remote.ID, "sync remote %s (%s): sync pass complete in %s", remote.Name, remote.ID, time.Since(start).Round(time.Millisecond))
+		w.errf("sync pass failed after %s: %v", time.Since(start).Round(time.Millisecond), err)
 	} else {
-		logs.errf(remote.ID, "sync remote %s (%s): sync pass failed after %s", remote.Name, remote.ID, time.Since(start).Round(time.Millisecond))
+		w.logf("sync pass complete in %s", time.Since(start).Round(time.Millisecond))
 	}
 
-	if err := st.SetSyncRemoteStatus(ctx, remote.ID, status, errMsg, time.Now()); err != nil {
-		logs.errf(remote.ID, "sync remote %s (%s): record status: %v", remote.Name, remote.ID, err)
+	if err := w.st.SetSyncRemoteStatus(ctx, w.remote.ID, status, errMsg, time.Now()); err != nil {
+		w.errf("record status: %v", err)
 	}
+}
+
+func (w *remoteWorker) newClient() *Client {
+	return NewClient(w.remote.BaseURL, w.serverUUID, w.privateKey)
+}
+
+// logf records an info entry prefixed with the remote's name and id.
+func (w *remoteWorker) logf(format string, args ...any) {
+	w.logs.logf(w.remote.ID, "sync remote %s (%s): %s", w.remote.Name, w.remote.ID, fmt.Sprintf(format, args...))
+}
+
+// errf records an error entry prefixed with the remote's name and id.
+func (w *remoteWorker) errf(format string, args ...any) {
+	w.logs.errf(w.remote.ID, "sync remote %s (%s): %s", w.remote.Name, w.remote.ID, fmt.Sprintf(format, args...))
 }

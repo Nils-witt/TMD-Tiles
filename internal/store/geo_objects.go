@@ -44,24 +44,42 @@ type GeoObjectRecord struct {
 // TableName implements the gorm.Tabler interface.
 func (GeoObjectRecord) TableName() string { return "geo_objects" }
 
+// GeoObjectInput holds the writable fields of a geo object for
+// CreateGeoObject and UpdateGeoObject.
+type GeoObjectInput struct {
+	Name         string
+	ExternalID   string
+	Latitude     float64
+	Longitude    float64
+	Street       string
+	HouseNumber  string
+	Postcode     string
+	City         string
+	CityDistrict string
+	// Groups replaces the object's group memberships.
+	Groups []string
+	// Actor is recorded as updated_by, and as created_by on create.
+	Actor string
+}
+
 // CreateGeoObject returns ErrGeoObjectInvalid for an unknown map version and
 // ErrGeoObjectGroupInvalid for an unknown group.
-func (s *Store) CreateGeoObject(ctx context.Context, mapID uuid.UUID, version, name, externalID string, latitude, longitude float64, street, houseNumber, postcode, city, cityDistrict, createdBy string, groups []string) (GeoObjectRecord, error) {
+func (s *Store) CreateGeoObject(ctx context.Context, mapID uuid.UUID, version string, in GeoObjectInput) (GeoObjectRecord, error) {
 	g := GeoObjectRecord{
 		UUID:         uuid.Must(uuid.NewV7()),
 		MapUUID:      mapID,
 		Version:      version,
-		Name:         name,
-		ExternalID:   externalID,
-		Latitude:     latitude,
-		Longitude:    longitude,
-		Street:       street,
-		HouseNumber:  houseNumber,
-		Postcode:     postcode,
-		City:         city,
-		CityDistrict: cityDistrict,
-		CreatedBy:    createdBy,
-		UpdatedBy:    createdBy,
+		Name:         in.Name,
+		ExternalID:   in.ExternalID,
+		Latitude:     in.Latitude,
+		Longitude:    in.Longitude,
+		Street:       in.Street,
+		HouseNumber:  in.HouseNumber,
+		Postcode:     in.Postcode,
+		City:         in.City,
+		CityDistrict: in.CityDistrict,
+		CreatedBy:    in.Actor,
+		UpdatedBy:    in.Actor,
 	}
 
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -69,7 +87,7 @@ func (s *Store) CreateGeoObject(ctx context.Context, mapID uuid.UUID, version, n
 			return err
 		}
 
-		return replaceGeoObjectGroups(tx, mapID, version, g.UUID, groups)
+		return replaceGeoObjectGroups(tx, mapID, version, g.UUID, in.Groups)
 	})
 	if err != nil {
 		if errors.Is(err, ErrGeoObjectGroupInvalid) {
@@ -83,7 +101,7 @@ func (s *Store) CreateGeoObject(ctx context.Context, mapID uuid.UUID, version, n
 		return GeoObjectRecord{}, fmt.Errorf("create geo object: %w", err)
 	}
 
-	g.Groups = dedupSortedStrings(groups)
+	g.Groups = dedupSortedStrings(in.Groups)
 
 	return g, nil
 }
@@ -194,23 +212,23 @@ func (s *Store) GetGeoObject(ctx context.Context, id uuid.UUID) (GeoObjectRecord
 // immutable. Scoping by mapID and version reports a mismatch as
 // ErrGeoObjectNotFound in one query. It returns ErrGeoObjectGroupInvalid for an
 // unknown group.
-func (s *Store) UpdateGeoObject(ctx context.Context, mapID uuid.UUID, version string, id uuid.UUID, name, externalID string, latitude, longitude float64, street, houseNumber, postcode, city, cityDistrict, updatedBy string, groups []string) (GeoObjectRecord, error) {
+func (s *Store) UpdateGeoObject(ctx context.Context, mapID uuid.UUID, version string, id uuid.UUID, in GeoObjectInput) (GeoObjectRecord, error) {
 	var g GeoObjectRecord
 
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		res := tx.Model(&GeoObjectRecord{}).
 			Where("uuid = ? AND map_uuid = ? AND version = ?", id, mapID, version).
 			Updates(map[string]any{
-				colName:         name,
-				"external_id":   externalID,
-				"latitude":      latitude,
-				"longitude":     longitude,
-				"street":        street,
-				"housenumber":   houseNumber,
-				"postcode":      postcode,
-				"city":          city,
-				"city_district": cityDistrict,
-				colUpdatedBy:    updatedBy,
+				colName:         in.Name,
+				"external_id":   in.ExternalID,
+				"latitude":      in.Latitude,
+				"longitude":     in.Longitude,
+				"street":        in.Street,
+				"housenumber":   in.HouseNumber,
+				"postcode":      in.Postcode,
+				"city":          in.City,
+				"city_district": in.CityDistrict,
+				colUpdatedBy:    in.Actor,
 				colUpdatedAt:    gorm.Expr("now()"),
 			})
 		if res.Error != nil {
@@ -221,7 +239,7 @@ func (s *Store) UpdateGeoObject(ctx context.Context, mapID uuid.UUID, version st
 			return ErrGeoObjectNotFound
 		}
 
-		if err := replaceGeoObjectGroups(tx, mapID, version, id, groups); err != nil {
+		if err := replaceGeoObjectGroups(tx, mapID, version, id, in.Groups); err != nil {
 			return err
 		}
 
@@ -235,7 +253,7 @@ func (s *Store) UpdateGeoObject(ctx context.Context, mapID uuid.UUID, version st
 		return GeoObjectRecord{}, fmt.Errorf("update geo object: %w", err)
 	}
 
-	g.Groups = dedupSortedStrings(groups)
+	g.Groups = dedupSortedStrings(in.Groups)
 
 	return g, nil
 }

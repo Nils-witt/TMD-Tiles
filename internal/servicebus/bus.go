@@ -10,11 +10,11 @@ import (
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
+
+	"nilswitt.dev/tileserve-go/internal/amqpconn"
 )
 
 const (
-	minReconnectDelay = time.Second
-	maxReconnectDelay = 30 * time.Second
 	// DefaultAnnounceInterval is how often a Bus announces itself unless
 	// Options.AnnounceInterval says otherwise.
 	DefaultAnnounceInterval = time.Minute
@@ -26,7 +26,7 @@ const (
 )
 
 // ErrNotConnected is returned while the bus has no broker connection.
-var ErrNotConnected = errors.New("not connected to the message broker")
+var ErrNotConnected = amqpconn.ErrNotConnected
 
 // ErrNoReply is returned when no instance answered a token request in time.
 var ErrNoReply = errors.New("no answer to the token request")
@@ -59,13 +59,13 @@ type Options struct {
 type Bus struct {
 	opts  Options
 	codec *codec
+	// client publishes and receives direct replies on its publisher channel.
+	client *amqpconn.Client
 
 	issue    IssueFunc
 	watchers map[string][]WatchFunc
 
-	mu sync.Mutex
-	// pub publishes and receives direct replies, nil while disconnected.
-	pub     *amqp.Channel
+	mu      sync.Mutex
 	pending map[string]chan []byte
 }
 
@@ -88,7 +88,10 @@ func New(opts Options) (*Bus, error) {
 		opts.AnnounceInterval = DefaultAnnounceInterval
 	}
 
-	return &Bus{opts: opts, codec: c, watchers: map[string][]WatchFunc{}, pending: map[string]chan []byte{}}, nil
+	return &Bus{
+		opts: opts, codec: c, client: amqpconn.New(amqpconn.Options{URL: opts.URL, Name: opts.Name}),
+		watchers: map[string][]WatchFunc{}, pending: map[string]chan []byte{},
+	}, nil
 }
 
 // ServeTokens has this instance answer the token requests sent to its
@@ -105,40 +108,16 @@ func (b *Bus) Watch(service string, fn WatchFunc) {
 
 // Connected reports whether the bus is connected to the broker.
 func (b *Bus) Connected() bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	return b.pub != nil
+	return b.client.Connected()
 }
 
 // Run connects to the broker and serves until ctx is done, reconnecting
 // with backoff when the connection is lost. It is meant to run in its own
 // goroutine.
 func (b *Bus) Run(ctx context.Context) {
-	delay := minReconnectDelay
-
-	for ctx.Err() == nil {
-		start := time.Now()
-
-		err := b.session(ctx)
-		if ctx.Err() != nil {
-			return
-		}
-
-		if time.Since(start) > maxReconnectDelay {
-			delay = minReconnectDelay // it was up a while: retry soon
-		}
-
-		slog.WarnContext(ctx, "lost the service discovery broker connection", "error", err, "retry_in", delay)
-
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(delay):
-		}
-
-		delay = min(delay*2, maxReconnectDelay)
-	}
+	b.client.Run(ctx, b.setup, func(ctx context.Context, err error, retryIn time.Duration) {
+		slog.WarnContext(ctx, "lost the service discovery broker connection", "error", err, "retry_in", retryIn)
+	})
 }
 
 // streams are the deliveries of one session. tokens is nil unless this
@@ -147,24 +126,9 @@ type streams struct {
 	own, tokens, replies <-chan amqp.Delivery
 }
 
-// session runs one connection until it fails or ctx is done.
-func (b *Bus) session(ctx context.Context) error {
-	cfg := amqp.Config{Properties: amqp.NewConnectionProperties()}
-	cfg.Properties.SetClientConnectionName(b.opts.Name)
-
-	conn, err := amqp.DialConfig(b.opts.URL, cfg)
-	if err != nil {
-		return fmt.Errorf("connecting: %w", err)
-	}
-
-	defer func() { _ = conn.Close() }()
-
-	s, err := b.setup(ctx, conn)
-	if err != nil {
-		return err
-	}
-	defer b.setPublisher(nil)
-
+// serve announces this instance, asks the watched services to announce and
+// handles the session's deliveries until it fails or ctx is done.
+func (b *Bus) serve(ctx context.Context, s streams, closed <-chan *amqp.Error) error {
 	slog.InfoContext(ctx, "connected to service discovery", "exchange", Exchange, "service", b.opts.Self.Service)
 
 	b.announce(ctx)
@@ -173,7 +137,6 @@ func (b *Bus) session(ctx context.Context) error {
 		b.publish(ctx, TypeDiscover+"."+service, TypeDiscover, Discover{Client: b.opts.Self.Service})
 	}
 
-	closed := conn.NotifyClose(make(chan *amqp.Error, 1))
 	ticker := time.NewTicker(b.opts.AnnounceInterval)
 
 	defer ticker.Stop()
@@ -214,42 +177,45 @@ func (b *Bus) loop(ctx context.Context, s streams, closed <-chan *amqp.Error, ti
 	}
 }
 
-// setup declares the topology and starts consuming.
-func (b *Bus) setup(ctx context.Context, conn *amqp.Connection) (streams, error) {
+// setup declares the topology, starts consuming and returns the publisher
+// channel, which also receives the direct replies.
+func (b *Bus) setup(ctx context.Context, conn *amqp.Connection) (*amqp.Channel, amqpconn.ServeFunc, error) {
 	ch, err := conn.Channel()
 	if err != nil {
-		return streams{}, fmt.Errorf("opening channel: %w", err)
+		return nil, nil, fmt.Errorf("opening channel: %w", err)
 	}
 
 	if err := ch.ExchangeDeclare(Exchange, amqp.ExchangeTopic, true, false, false, false, nil); err != nil {
-		return streams{}, fmt.Errorf("declaring exchange %q: %w", Exchange, err)
+		return nil, nil, fmt.Errorf("declaring exchange %q: %w", Exchange, err)
 	}
 
 	var s streams
 
 	if s.own, err = b.consumeOwn(ctx, ch); err != nil {
-		return streams{}, err
+		return nil, nil, err
 	}
 
 	if b.issue != nil {
 		if s.tokens, err = b.consumeTokens(ctx, conn); err != nil {
-			return streams{}, err
+			return nil, nil, err
 		}
 	}
 
 	pub, err := conn.Channel()
 	if err != nil {
-		return streams{}, fmt.Errorf("opening publisher channel: %w", err)
+		return nil, nil, fmt.Errorf("opening publisher channel: %w", err)
 	}
 
 	// Direct reply-to: consume on the channel that publishes the requests.
 	if s.replies, err = pub.ConsumeWithContext(ctx, directReplyTo, "", true, false, false, false, nil); err != nil {
-		return streams{}, fmt.Errorf("consuming replies: %w", err)
+		return nil, nil, fmt.Errorf("consuming replies: %w", err)
 	}
 
-	b.setPublisher(pub)
+	serve := func(ctx context.Context, closed <-chan *amqp.Error) error {
+		return b.serve(ctx, s, closed)
+	}
 
-	return s, nil
+	return pub, serve, nil
 }
 
 // consumeOwn binds this instance's private queue to the discover requests
@@ -310,13 +276,6 @@ func (b *Bus) consumeTokens(ctx context.Context, conn *amqp.Connection) (<-chan 
 	return deliveries, nil
 }
 
-func (b *Bus) setPublisher(pub *amqp.Channel) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	b.pub = pub
-}
-
 func (b *Bus) announce(ctx context.Context) {
 	b.publish(ctx, TypeAnnounce+"."+b.opts.Self.Service, TypeAnnounce, b.opts.Self)
 }
@@ -335,22 +294,17 @@ func (b *Bus) publish(ctx context.Context, key, typ string, body any) {
 }
 
 func (b *Bus) send(ctx context.Context, exchange, key string, p amqp.Publishing) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	return b.client.Publish(func(pub *amqp.Channel) error {
+		p.ContentType = "application/json"
+		p.AppId = b.opts.Self.Service
+		p.Timestamp = time.Now().UTC()
 
-	if b.pub == nil {
-		return ErrNotConnected
-	}
+		if err := pub.PublishWithContext(ctx, exchange, key, false, false, p); err != nil {
+			return fmt.Errorf("publishing to %q: %w", key, err)
+		}
 
-	p.ContentType = "application/json"
-	p.AppId = b.opts.Self.Service
-	p.Timestamp = time.Now().UTC()
-
-	if err := b.pub.PublishWithContext(ctx, exchange, key, false, false, p); err != nil {
-		return fmt.Errorf("publishing to %q: %w", key, err)
-	}
-
-	return nil
+		return nil
+	})
 }
 
 // handleOwn answers a discover request or hands an announcement to its

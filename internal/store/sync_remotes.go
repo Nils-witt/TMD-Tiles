@@ -50,20 +50,35 @@ type SyncLogEntry struct {
 	Message string    `json:"message"`
 }
 
+// SyncRemoteInput holds the writable settings of a sync remote for
+// CreateSyncRemote and UpdateSyncRemote. The map selection is not part of it;
+// see SetSyncRemoteSelectedMaps.
+type SyncRemoteInput struct {
+	Name            string
+	BaseURL         string
+	PollIntervalSec int
+	Enabled         bool
+	SyncAllMaps     bool
+	SyncNewMaps     bool
+	SyncGeoObjects  bool
+	// Actor is recorded as updated_by, and as created_by on create.
+	Actor string
+}
+
 // CreateSyncRemote registers a remote. Its map selection is set separately with
 // SetSyncRemoteSelectedMaps.
-func (s *Store) CreateSyncRemote(ctx context.Context, name, baseURL string, pollIntervalSec int, enabled, syncAllMaps, syncNewMaps, syncGeoObjects bool, createdBy string) (SyncRemote, error) {
+func (s *Store) CreateSyncRemote(ctx context.Context, in SyncRemoteInput) (SyncRemote, error) {
 	sr := SyncRemote{
 		ID:              uuid.Must(uuid.NewV7()),
-		Name:            name,
-		BaseURL:         baseURL,
-		PollIntervalSec: pollIntervalSec,
-		Enabled:         enabled,
-		SyncAllMaps:     syncAllMaps,
-		SyncNewMaps:     syncNewMaps,
-		SyncGeoObjects:  syncGeoObjects,
-		CreatedBy:       createdBy,
-		UpdatedBy:       createdBy,
+		Name:            in.Name,
+		BaseURL:         in.BaseURL,
+		PollIntervalSec: in.PollIntervalSec,
+		Enabled:         in.Enabled,
+		SyncAllMaps:     in.SyncAllMaps,
+		SyncNewMaps:     in.SyncNewMaps,
+		SyncGeoObjects:  in.SyncGeoObjects,
+		CreatedBy:       in.Actor,
+		UpdatedBy:       in.Actor,
 	}
 
 	if err := s.db.WithContext(ctx).Create(&sr).Error; err != nil {
@@ -102,16 +117,16 @@ func (s *Store) GetSyncRemote(ctx context.Context, id uuid.UUID) (SyncRemote, er
 
 // UpdateSyncRemote returns ErrSyncRemoteNotFound if id doesn't exist. The map
 // selection is updated with SetSyncRemoteSelectedMaps.
-func (s *Store) UpdateSyncRemote(ctx context.Context, id uuid.UUID, name, baseURL string, pollIntervalSec int, enabled, syncAllMaps, syncNewMaps, syncGeoObjects bool, updatedBy string) (SyncRemote, error) {
+func (s *Store) UpdateSyncRemote(ctx context.Context, id uuid.UUID, in SyncRemoteInput) (SyncRemote, error) {
 	res := s.db.WithContext(ctx).Model(&SyncRemote{}).Where("id = ?", id).Updates(map[string]any{
-		colName:             name,
-		"base_url":          baseURL,
-		"poll_interval_sec": pollIntervalSec,
-		"enabled":           enabled,
-		"sync_all_maps":     syncAllMaps,
-		"sync_new_maps":     syncNewMaps,
-		"sync_geo_objects":  syncGeoObjects,
-		colUpdatedBy:        updatedBy,
+		colName:             in.Name,
+		"base_url":          in.BaseURL,
+		"poll_interval_sec": in.PollIntervalSec,
+		"enabled":           in.Enabled,
+		"sync_all_maps":     in.SyncAllMaps,
+		"sync_new_maps":     in.SyncNewMaps,
+		"sync_geo_objects":  in.SyncGeoObjects,
+		colUpdatedBy:        in.Actor,
 		colUpdatedAt:        gorm.Expr("now()"),
 	})
 	if res.Error != nil {

@@ -37,6 +37,20 @@ type syncRemoteRequest struct {
 	SelectedMapIDs *[]string `json:"selectedMapUuids,omitempty"`
 }
 
+// input converts a decoded request into the store's input for actor.
+func (req syncRemoteRequest) input(actor string) store.SyncRemoteInput {
+	return store.SyncRemoteInput{
+		Name:            req.Name,
+		BaseURL:         req.BaseURL,
+		PollIntervalSec: req.PollIntervalSec,
+		Enabled:         req.Enabled,
+		SyncAllMaps:     req.SyncAllMaps,
+		SyncNewMaps:     req.SyncNewMaps,
+		SyncGeoObjects:  req.SyncGeoObjects,
+		Actor:           actor,
+	}
+}
+
 // SyncRemotesListHandler serves GET /sync/remotes (admin-only).
 func SyncRemotesListHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -74,7 +88,7 @@ func SyncRemoteCreateHandler(st *store.Store, mgr syncManager, allowHTTP bool) h
 			return
 		}
 
-		sr, err := st.CreateSyncRemote(r.Context(), req.Name, req.BaseURL, req.PollIntervalSec, req.Enabled, req.SyncAllMaps, req.SyncNewMaps, req.SyncGeoObjects, auth.UsernameFromContext(r.Context()))
+		sr, err := st.CreateSyncRemote(r.Context(), req.input(auth.UsernameFromContext(r.Context())))
 		if err != nil {
 			http.Error(w, "failed to create sync remote", http.StatusInternalServerError)
 			return
@@ -181,7 +195,7 @@ func SyncRemoteUpdateHandler(st *store.Store, allowHTTP bool) http.HandlerFunc {
 			}
 		}
 
-		sr, err := st.UpdateSyncRemote(r.Context(), id, req.Name, req.BaseURL, req.PollIntervalSec, req.Enabled, req.SyncAllMaps, req.SyncNewMaps, req.SyncGeoObjects, auth.UsernameFromContext(r.Context()))
+		sr, err := st.UpdateSyncRemote(r.Context(), id, req.input(auth.UsernameFromContext(r.Context())))
 		if err != nil {
 			writeStoreError(w, err, store.ErrSyncRemoteNotFound, http.StatusNotFound, "sync remote not found", "failed to update sync remote")
 			return

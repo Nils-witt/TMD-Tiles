@@ -20,11 +20,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sync"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 
+	"nilswitt.dev/tileserve-go/internal/amqpconn"
 	"nilswitt.dev/tileserve-go/internal/logout"
 )
 
@@ -35,8 +35,6 @@ const SchemaVersion = 1
 const MessageType = "oidc.backchannel_logout"
 
 const (
-	minReconnectDelay = time.Second
-	maxReconnectDelay = 30 * time.Second
 	// retryDelay holds back a logout whose handling failed before it is
 	// delivered again, so a database outage does not spin.
 	retryDelay = 2 * time.Second
@@ -103,25 +101,20 @@ type Handler func(ctx context.Context, l logout.Logout) error
 // implements logout.Broadcaster.
 type Bus struct {
 	opts Options
-
-	mu sync.Mutex
-	// pub is the confirming publisher channel, nil while disconnected.
-	pub *amqp.Channel
+	// client publishes on a confirming channel.
+	client *amqpconn.Client
 }
 
 var _ logout.Broadcaster = (*Bus)(nil)
 
 // New creates a Bus; Run connects it.
 func New(opts Options) *Bus {
-	return &Bus{opts: opts}
+	return &Bus{opts: opts, client: amqpconn.New(amqpconn.Options{URL: opts.URL, Name: opts.Name})}
 }
 
 // Connected reports whether the bus is connected to the broker.
 func (b *Bus) Connected() bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	return b.pub != nil
+	return b.client.Connected()
 }
 
 // Publish sends l and returns once the broker confirmed it. Without a
@@ -132,17 +125,23 @@ func (b *Bus) Publish(ctx context.Context, l logout.Logout) error {
 		return err
 	}
 
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	if b.pub == nil {
+	err = b.client.Publish(func(pub *amqp.Channel) error {
+		return publishConfirmed(ctx, pub, b.opts.Exchange, amqp.Publishing{
+			ContentType: "application/json", DeliveryMode: amqp.Persistent, MessageId: l.ID,
+			Type: MessageType, Timestamp: time.Now().UTC(), AppId: l.Origin, Body: body,
+		})
+	})
+	if errors.Is(err, amqpconn.ErrNotConnected) {
 		return logout.ErrBrokerUnavailable
 	}
 
-	confirm, err := b.pub.PublishWithDeferredConfirmWithContext(ctx, b.opts.Exchange, "", false, false, amqp.Publishing{
-		ContentType: "application/json", DeliveryMode: amqp.Persistent, MessageId: l.ID,
-		Type: MessageType, Timestamp: time.Now().UTC(), AppId: l.Origin, Body: body,
-	})
+	return err
+}
+
+// publishConfirmed publishes p to exchange and waits for the broker to
+// confirm it.
+func publishConfirmed(ctx context.Context, pub *amqp.Channel, exchange string, p amqp.Publishing) error {
+	confirm, err := pub.PublishWithDeferredConfirmWithContext(ctx, exchange, "", false, false, p)
 	if err != nil {
 		return fmt.Errorf("publishing logout: %w", err)
 	}
@@ -164,53 +163,19 @@ func (b *Bus) Publish(ctx context.Context, l logout.Logout) error {
 // backoff when the connection is lost. It is meant to run in its own
 // goroutine.
 func (b *Bus) Run(ctx context.Context, handle Handler) {
-	delay := minReconnectDelay
-
-	for ctx.Err() == nil {
-		start := time.Now()
-
-		err := b.session(ctx, handle)
-		if ctx.Err() != nil {
-			return
-		}
-
-		if time.Since(start) > maxReconnectDelay {
-			delay = minReconnectDelay // it was up a while: retry soon
-		}
-
-		slog.WarnContext(ctx, "lost the message broker connection", "error", err, "retry_in", delay)
-
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(delay):
-		}
-
-		delay = min(delay*2, maxReconnectDelay)
+	setup := func(ctx context.Context, conn *amqp.Connection) (*amqp.Channel, amqpconn.ServeFunc, error) {
+		return b.setup(ctx, conn, handle)
 	}
+
+	b.client.Run(ctx, setup, func(ctx context.Context, err error, retryIn time.Duration) {
+		slog.WarnContext(ctx, "lost the message broker connection", "error", err, "retry_in", retryIn)
+	})
 }
 
-// session runs one connection until it fails or ctx is done.
-func (b *Bus) session(ctx context.Context, handle Handler) error {
-	cfg := amqp.Config{Properties: amqp.NewConnectionProperties()}
-	cfg.Properties.SetClientConnectionName(b.opts.Name)
-
-	conn, err := amqp.DialConfig(b.opts.URL, cfg)
-	if err != nil {
-		return fmt.Errorf("connecting: %w", err)
-	}
-
-	defer func() { _ = conn.Close() }()
-
-	deliveries, err := b.setup(ctx, conn)
-	if err != nil {
-		return err
-	}
-	defer b.setPublisher(nil)
-
+// serve hands the session's deliveries to handle until it fails or ctx is
+// done.
+func (b *Bus) serve(ctx context.Context, deliveries <-chan amqp.Delivery, closed <-chan *amqp.Error, handle Handler) error {
 	slog.InfoContext(ctx, "connected to the message broker", "exchange", b.opts.Exchange, "queue", b.opts.Queue)
-
-	closed := conn.NotifyClose(make(chan *amqp.Error, 1))
 
 	for {
 		select {
@@ -232,52 +197,47 @@ func (b *Bus) session(ctx context.Context, handle Handler) error {
 
 // setup declares the topology, opens the confirming publisher channel and
 // starts consuming.
-func (b *Bus) setup(ctx context.Context, conn *amqp.Connection) (<-chan amqp.Delivery, error) {
+func (b *Bus) setup(ctx context.Context, conn *amqp.Connection, handle Handler) (*amqp.Channel, amqpconn.ServeFunc, error) {
 	ch, err := conn.Channel()
 	if err != nil {
-		return nil, fmt.Errorf("opening channel: %w", err)
+		return nil, nil, fmt.Errorf("opening channel: %w", err)
 	}
 
 	if err := ch.ExchangeDeclare(b.opts.Exchange, amqp.ExchangeFanout, true, false, false, false, nil); err != nil {
-		return nil, fmt.Errorf("declaring exchange %q: %w", b.opts.Exchange, err)
+		return nil, nil, fmt.Errorf("declaring exchange %q: %w", b.opts.Exchange, err)
 	}
 
 	if _, err := ch.QueueDeclare(b.opts.Queue, true, false, false, false, nil); err != nil {
-		return nil, fmt.Errorf("declaring queue %q: %w", b.opts.Queue, err)
+		return nil, nil, fmt.Errorf("declaring queue %q: %w", b.opts.Queue, err)
 	}
 
 	if err := ch.QueueBind(b.opts.Queue, "", b.opts.Exchange, false, nil); err != nil {
-		return nil, fmt.Errorf("binding queue %q: %w", b.opts.Queue, err)
+		return nil, nil, fmt.Errorf("binding queue %q: %w", b.opts.Queue, err)
 	}
 
 	if err := ch.Qos(prefetch, 0, false); err != nil {
-		return nil, fmt.Errorf("setting prefetch: %w", err)
+		return nil, nil, fmt.Errorf("setting prefetch: %w", err)
 	}
 
 	deliveries, err := ch.ConsumeWithContext(ctx, b.opts.Queue, b.opts.Name, false, false, false, false, nil)
 	if err != nil {
-		return nil, fmt.Errorf("consuming %q: %w", b.opts.Queue, err)
+		return nil, nil, fmt.Errorf("consuming %q: %w", b.opts.Queue, err)
 	}
 
 	pub, err := conn.Channel()
 	if err != nil {
-		return nil, fmt.Errorf("opening publisher channel: %w", err)
+		return nil, nil, fmt.Errorf("opening publisher channel: %w", err)
 	}
 
 	if err := pub.Confirm(false); err != nil {
-		return nil, fmt.Errorf("enabling publisher confirms: %w", err)
+		return nil, nil, fmt.Errorf("enabling publisher confirms: %w", err)
 	}
 
-	b.setPublisher(pub)
+	serve := func(ctx context.Context, closed <-chan *amqp.Error) error {
+		return b.serve(ctx, deliveries, closed, handle)
+	}
 
-	return deliveries, nil
-}
-
-func (b *Bus) setPublisher(pub *amqp.Channel) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	b.pub = pub
+	return pub, serve, nil
 }
 
 // deliver hands d to handle and acknowledges it. Only a failed

@@ -1,5 +1,5 @@
-// Package router builds the HTTP route table on one http.ServeMux, each route
-// in the auth guard it needs, behind CORS. It is the only package that knows
+// Package router builds the HTTP route table on one Gin engine, each route in
+// the auth guard it needs, behind CORS. It is the only package that knows
 // every handler package, so they don't have to import each other to be wired
 // together.
 package router
@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tileserve-go/internal/addresssync"
@@ -65,22 +66,28 @@ type Deps struct {
 }
 
 // New wraps the route table in CORS, security headers and request logging. It
-// panics if a route is ambiguous with another; TestNew catches that before it
+// panics if a route conflicts with another; TestNew catches that before it
 // ships.
 func New(d Deps) http.Handler {
-	r := &routes{mux: http.NewServeMux(), Deps: d}
+	engine := newEngine()
+	r := &routes{Deps: d, engine: engine, public: routeGroup{engine}}
+	r.authed = routeGroup{engine.Group("", r.guardAuth())}
+	r.admin = routeGroup{r.authed.Group("", r.adminOnly())}
 	r.register()
 
-	cors := httputil.CORS(d.CORSAllowedOrigins, corsExcludedPaths, r.mux)
+	cors := httputil.CORS(d.CORSAllowedOrigins, corsExcludedPaths, engine)
 
 	return requestlog.Middleware(slog.Default(), d.TrustedProxies, httputil.SecurityHeaders(cors))
 }
 
 // routes is split across register* methods only to keep each within funlen.
+// public, authed and admin register on the engine behind no guard, guardAuth,
+// and guardAuth plus adminOnly.
 type routes struct {
 	Deps
 
-	mux *http.ServeMux
+	engine                *gin.Engine
+	public, authed, admin routeGroup
 }
 
 // tokenVerifier requires API-key JWTs to name this server as their audience.
@@ -88,17 +95,22 @@ func (r *routes) tokenVerifier() jwt.Verifier {
 	return jwt.Verifier{LoginSecret: r.JWTSecret, Audience: r.ServerUUID.String(), Credentials: r.Store}
 }
 
-func (r *routes) guardAuth(h http.Handler) http.Handler {
-	return auth.Middleware(r.tokenVerifier(), r.Store, r.AccessTokens, h, true)
+// guardAuth requires a valid token.
+func (r *routes) guardAuth() gin.HandlerFunc {
+	return fromMiddleware(func(next http.Handler) http.Handler {
+		return auth.Middleware(r.tokenVerifier(), r.Store, r.AccessTokens, next, true)
+	})
+}
+
+// adminOnly gates admin-only routes at registration rather than inside each
+// handler. It runs after guardAuth.
+func (r *routes) adminOnly() gin.HandlerFunc {
+	return fromMiddleware(func(next http.Handler) http.Handler {
+		return webserver.AdminOnly(r.Store, next)
+	})
 }
 
 // checkAuth leaves the decision on anonymous access to the handler.
 func (r *routes) checkAuth(h http.Handler) http.Handler {
 	return auth.Middleware(r.tokenVerifier(), r.Store, r.AccessTokens, h, false)
-}
-
-// guardAdmin gates admin-only routes at registration rather than inside each
-// handler.
-func (r *routes) guardAdmin(h http.Handler) http.Handler {
-	return r.guardAuth(webserver.AdminOnly(r.Store, h))
 }

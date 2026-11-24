@@ -12,7 +12,7 @@ flowchart LR
     Remote["other tileserve-go"] -->|REST + /ws| MUX
 
     subgraph Binary["tileserve-go"]
-        MUX["http.ServeMux<br/>(internal/router)"] --> AUTH["auth.Middleware<br/>MCPTokenMiddleware"]
+        MUX["Gin engine<br/>(internal/router)"] --> AUTH["auth.Middleware<br/>MCPTokenMiddleware"]
         AUTH --> WEB["webserver handlers"]
         AUTH --> MCP["mcpserver"]
         MCP -->|in-process request| WEB
@@ -65,19 +65,23 @@ connections that `http.Server.Shutdown` would not wait for. Then it shuts down t
 
 ## Routing and auth
 
-All routes are registered in [`internal/router`](internal/router) on a stdlib `http.ServeMux` with Go 1.22+ method and
-wildcard patterns. Each route is wrapped with one of these guards:
+All routes are registered in [`internal/router`](internal/router) on a [Gin](https://github.com/gin-gonic/gin)
+engine. Handlers stay plain `http.Handler`s that read `r.PathValue`, so `mcpserver` can keep calling them in-process;
+the router copies Gin's path parameters into the request. The engine is set up to route like `http.ServeMux` did: it
+matches on escaped path segments, never redirects, answers 405 with an `Allow` header for a known path, and answers
+HEAD wherever it answers GET. Routes are registered in one of three groups:
 
-| Wrapper | Meaning |
+| Group | Meaning |
 | --- | --- |
-| `guardAuth` | `auth.Middleware` with a token required |
-| `checkAuth` | `auth.Middleware` with the token optional. Used only for tile files, which may be served anonymously |
-| `guardAdmin` | `guardAuth` plus `webserver.AdminOnly` (the global `is_admin` flag) |
-| `auth.MCPTokenMiddleware` | Used only on `/mcp`. It accepts MCP tokens and nothing else |
+| `public` | No guard. The handler decides, e.g. `checkAuth` (`auth.Middleware` with the token optional) for tile files, which may be served anonymously, or `auth.MCPTokenMiddleware` on `/mcp`, which accepts MCP tokens and nothing else |
+| `authed` | `guardAuth`: `auth.Middleware` with a token required |
+| `admin` | `guardAuth` plus `adminOnly` (`webserver.AdminOnly`, the global `is_admin` flag) |
 
-`/` goes to the SPA handler without a method in the pattern. That makes it the least specific pattern, so it never
-shadows an API route. [`mux_precedence_test.go`](internal/router/mux_precedence_test.go) locks in the precedence
-between the literal `/maps/{id}/version/{version}/<sub-resource>` routes and the wildcard tile-file route.
+Gin's route tree can't hold a catch-all next to the literal sub-resources of a version (`bounds`, `geo-objects`, ...),
+so only the bare `/maps/{id}/version/{version}` is a tile-file route. Deeper tile files and everything else that no
+route matches reach the `NoRoute` fallback (`tileOrSPA`), which sends `/maps/{id}/version/{version}/...` to the tile
+handler and every other path to the SPA. [`route_precedence_test.go`](internal/router/route_precedence_test.go) locks
+in that precedence.
 
 `auth.Middleware` resolves a bearer token to a username (plus an API-key or API-token ID if there is one) and puts it
 in the request context. It accepts four kinds of token:
@@ -122,7 +126,7 @@ permissions combine:
 - version visibility (older versions can be hidden from viewers)
 - the narrower scope of an API key (maps and versions) or an MCP token (maps)
 
-Admin-only routes (`guardAdmin`) also refuse API keys and API tokens, whoever they belong to: they serve automation
+Admin-only routes (the `admin` group) also refuse API keys and API tokens, whoever they belong to: they serve automation
 and sync, which never need those routes, so a leaked one can't manage users, keys or sync remotes. For the same
 reason neither may manage API or MCP tokens (`requireInteractiveCaller`), so a leaked one can't mint more. Inside the
 regular routes an API token gets everything its owner gets, an admin's "sees every map" included.

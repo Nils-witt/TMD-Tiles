@@ -10,7 +10,7 @@ import (
 	"nilswitt.dev/tileserve-go/internal/events"
 )
 
-// TestNew catches conflicting patterns, which make http.ServeMux panic at
+// TestNew catches conflicting routes, which make Gin panic at
 // registration. No handler runs, so no database is needed.
 func TestNew(t *testing.T) {
 	t.Parallel()

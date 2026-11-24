@@ -206,7 +206,16 @@ func (m *Manager) startWorkerLocked(remote store.SyncRemote) {
 	go func() {
 		defer close(done)
 
-		runRemote(workerCtx, m.st, m.dataRoot, m.perms, remote, m.privateKey, m.serverUUID, trigger, m.logs)
+		worker := &remoteWorker{
+			st:         m.st,
+			dataRoot:   m.dataRoot,
+			perms:      m.perms,
+			remote:     remote,
+			privateKey: m.privateKey,
+			serverUUID: m.serverUUID,
+			logs:       m.logs,
+		}
+		worker.run(workerCtx, trigger)
 	}()
 }
 

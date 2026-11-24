@@ -14,18 +14,15 @@ import (
 
 // syncMapLayers always runs, unlike geo objects. A remote predating layers
 // (404) is skipped.
-func syncMapLayers(ctx context.Context, st *store.Store, client *Client, remote store.SyncRemote, rm store.MapRecord, remoteVersions []store.MapVersionRecord, logs *LogStore) error {
+func (s *remoteSyncer) syncMapLayers(ctx context.Context, mapID uuid.UUID, remoteVersions []store.MapVersionRecord) error {
 	for _, v := range remoteVersions {
-		err := syncLayersForVersion(ctx, st, client, rm.UUID, v.Version, remote.ID, logs)
+		err := s.syncLayersForVersion(ctx, mapID, v.Version)
 		if isNotFound(err) {
 			return nil
 		}
 
 		if err != nil {
-			err = fmt.Errorf("sync layers for version %s: %w", v.Version, err)
-			logs.errf(remote.ID, "sync map %s (%s): %v", rm.Name, rm.UUID, err)
-
-			return err
+			return fmt.Errorf("sync layers for version %s: %w", v.Version, err)
 		}
 	}
 
@@ -39,41 +36,35 @@ func isNotFound(err error) bool {
 }
 
 // syncLayersForVersion only fetches data for new or changed layers.
-func syncLayersForVersion(ctx context.Context, st *store.Store, client *Client, mapID uuid.UUID, version string, remoteID uuid.UUID, logs *LogStore) error {
-	remoteLayers, err := client.ListMapLayers(ctx, mapID, version)
+func (s *remoteSyncer) syncLayersForVersion(ctx context.Context, mapID uuid.UUID, version string) error {
+	remoteLayers, err := s.client.ListMapLayers(ctx, mapID, version)
 	if err != nil {
-		if !isNotFound(err) {
-			logs.errf(remoteID, "sync map %s: list remote layers for version %s: %v", mapID, version, err)
-		}
-
 		return fmt.Errorf("list remote layers: %w", err)
 	}
 
-	localLayers, err := st.ListMapLayers(ctx, mapID, version)
+	localLayers, err := s.st.ListMapLayers(ctx, mapID, version)
 	if err != nil {
-		logs.errf(remoteID, "sync map %s: list local layers for version %s: %v", mapID, version, err)
 		return fmt.Errorf("list local layers: %w", err)
 	}
 
 	toUpsert, toDelete := reconcileLayers(localLayers, remoteLayers)
 	if len(toUpsert) > 0 || len(toDelete) > 0 {
-		logs.logf(remoteID, "sync map %s: upserting %d layer(s), deleting %d layer(s) for version %s", mapID, len(toUpsert), len(toDelete), version)
+		s.logf("sync map %s: upserting %d layer(s), deleting %d layer(s) for version %s", mapID, len(toUpsert), len(toDelete), version)
 	}
 
 	// One notice per version, even if a later layer fails.
 	if len(toUpsert) > 0 || len(toDelete) > 0 {
-		defer publishSynced(st, events.EntityMapVersionLayer, mapID, version)
+		defer publishSynced(s.st, events.EntityMapVersionLayer, mapID, version)
 	}
 
 	for _, info := range toUpsert {
-		if err := pullLayer(ctx, st, client, mapID, version, info, remoteID, logs); err != nil {
+		if err := s.pullLayer(ctx, mapID, version, info); err != nil {
 			return err
 		}
 	}
 
 	for _, name := range toDelete {
-		if err := st.DeleteMapLayer(ctx, mapID, version, name); err != nil && !errors.Is(err, store.ErrMapLayerNotFound) {
-			logs.errf(remoteID, "sync map %s: delete layer %q: %v", mapID, name, err)
+		if err := s.st.DeleteMapLayer(ctx, mapID, version, name); err != nil && !errors.Is(err, store.ErrMapLayerNotFound) {
 			return fmt.Errorf("delete layer %q: %w", name, err)
 		}
 	}
@@ -83,19 +74,17 @@ func syncLayersForVersion(ctx context.Context, st *store.Store, client *Client, 
 
 // pullLayer skips a layer that vanished on the remote since it was listed; the
 // next sync sees it gone.
-func pullLayer(ctx context.Context, st *store.Store, client *Client, mapID uuid.UUID, version string, info store.MapLayerInfo, remoteID uuid.UUID, logs *LogStore) error {
-	data, err := client.GetMapLayer(ctx, mapID, version, info.Name)
+func (s *remoteSyncer) pullLayer(ctx context.Context, mapID uuid.UUID, version string, info store.MapLayerInfo) error {
+	data, err := s.client.GetMapLayer(ctx, mapID, version, info.Name)
 	if isNotFound(err) {
 		return nil
 	}
 
 	if err != nil {
-		logs.errf(remoteID, "sync map %s: fetch layer %q for version %s: %v", mapID, info.Name, version, err)
 		return fmt.Errorf("fetch layer %q: %w", info.Name, err)
 	}
 
-	if err := st.UpsertSyncedMapLayer(ctx, mapID, version, store.MapLayerRecord{MapLayerInfo: info, Data: data}); err != nil {
-		logs.errf(remoteID, "sync map %s: upsert layer %q for version %s: %v", mapID, info.Name, version, err)
+	if err := s.st.UpsertSyncedMapLayer(ctx, mapID, version, store.MapLayerRecord{MapLayerInfo: info, Data: data}); err != nil {
 		return fmt.Errorf("upsert layer %q: %w", info.Name, err)
 	}
 

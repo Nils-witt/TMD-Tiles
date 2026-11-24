@@ -30,9 +30,10 @@ func (s *LogStore) logf(remoteID uuid.UUID, format string, args ...any) {
 	s.record(remoteID, "info", msg)
 }
 
-// errf must be used for every error a sync pass encounters: map syncs run
-// concurrently and errgroup only surfaces the first failure, so recording each
-// one here is what makes the rest observable.
+// errf records an error entry. Each failure of a sync pass is recorded once,
+// where it is finally handled: per map in remoteSyncer.syncOnce, since map
+// syncs run concurrently and errgroup only surfaces the first failure, and per
+// pass in remoteWorker.runOnce.
 func (s *LogStore) errf(remoteID uuid.UUID, format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	slog.Error(msg, "remote_id", remoteID)

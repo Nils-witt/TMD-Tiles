@@ -101,24 +101,35 @@ func lookupUserID(ctx context.Context, db *gorm.DB, username string) (int64, err
 	return id, nil
 }
 
-// CreateMap creates a map owned by createdBy.
-func (s *Store) CreateMap(ctx context.Context, name, description, currentVersion string, visibleToAll, anonymousAllowed bool, createdBy string) (MapRecord, error) {
-	ownerID, err := lookupUserID(ctx, s.db, createdBy)
+// NewMap holds the fields of a map for CreateMap.
+type NewMap struct {
+	Name             string
+	Description      string
+	CurrentVersion   string
+	VisibleToAll     bool
+	AnonymousAllowed bool
+	// CreatedBy becomes the map's creator and owner.
+	CreatedBy string
+}
+
+// CreateMap creates a map owned by nm.CreatedBy.
+func (s *Store) CreateMap(ctx context.Context, nm NewMap) (MapRecord, error) {
+	ownerID, err := lookupUserID(ctx, s.db, nm.CreatedBy)
 	if err != nil {
 		return MapRecord{}, fmt.Errorf("create map: %w", err)
 	}
 
 	m := MapRecord{
 		UUID:             uuid.Must(uuid.NewV7()),
-		Name:             name,
-		Description:      description,
-		CurrentVersion:   currentVersion,
-		VisibleToAll:     visibleToAll,
-		AnonymousAllowed: anonymousAllowed,
-		CreatedBy:        createdBy,
-		UpdatedBy:        createdBy,
+		Name:             nm.Name,
+		Description:      nm.Description,
+		CurrentVersion:   nm.CurrentVersion,
+		VisibleToAll:     nm.VisibleToAll,
+		AnonymousAllowed: nm.AnonymousAllowed,
+		CreatedBy:        nm.CreatedBy,
+		UpdatedBy:        nm.CreatedBy,
 		OwnerID:          ownerID,
-		Owner:            createdBy,
+		Owner:            nm.CreatedBy,
 	}
 
 	if err := s.db.WithContext(ctx).Create(&m).Error; err != nil {

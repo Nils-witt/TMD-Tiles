@@ -265,7 +265,15 @@ func syncMap(ctx context.Context, st *store.Store, dataRoot string, perms tilear
 	// A pass that fails part-way still announces what it applied.
 	defer change.publish(ctx)
 
-	if _, err := st.UpsertSyncedMap(ctx, rm.UUID, rm.Name, rm.Description, rm.VisibleToAll, rm.AnonymousAllowed, remote.ID, actor); err != nil {
+	if _, err := st.UpsertSyncedMap(ctx, store.SyncedMap{
+		ID:               rm.UUID,
+		Name:             rm.Name,
+		Description:      rm.Description,
+		VisibleToAll:     rm.VisibleToAll,
+		AnonymousAllowed: rm.AnonymousAllowed,
+		SyncRemoteID:     remote.ID,
+		Actor:            actor,
+	}); err != nil {
 		logs.errf(remote.ID, "sync map %s (%s): upsert local map: %v", rm.Name, rm.UUID, err)
 		return fmt.Errorf("upsert local map: %w", err)
 	}

@@ -90,7 +90,7 @@ func mustCreateClaimGroup(t *testing.T, s *Store, perms Permissions) (uuid.UUID,
 func mustCreateMap(t *testing.T, s *Store, owner string) uuid.UUID {
 	t.Helper()
 
-	m, err := s.CreateMap(context.Background(), uniqueName("map"), "", "", false, false, owner)
+	m, err := s.CreateMap(context.Background(), NewMap{Name: uniqueName("map"), CreatedBy: owner})
 	if err != nil {
 		t.Fatalf("CreateMap: %v", err)
 	}

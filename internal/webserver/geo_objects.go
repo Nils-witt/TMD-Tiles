@@ -28,6 +28,24 @@ type geoObjectRequest struct {
 	Groups []string `json:"groups"`
 }
 
+// input converts a decoded request into the store's input for actor. Latitude
+// and longitude must be set, which decodeGeoObjectRequest guarantees.
+func (req geoObjectRequest) input(actor string) store.GeoObjectInput {
+	return store.GeoObjectInput{
+		Name:         req.Name,
+		ExternalID:   req.ExternalID,
+		Latitude:     *req.Latitude,
+		Longitude:    *req.Longitude,
+		Street:       req.Street,
+		HouseNumber:  req.HouseNumber,
+		Postcode:     req.Postcode,
+		City:         req.City,
+		CityDistrict: req.CityDistrict,
+		Groups:       req.Groups,
+		Actor:        actor,
+	}
+}
+
 // Latitude and longitude are pointers so a missing value is distinguishable
 // from 0.
 func decodeGeoObjectRequest(w http.ResponseWriter, r *http.Request) (req geoObjectRequest, ok bool) {
@@ -159,7 +177,7 @@ func GeoObjectCreateHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		g, err := st.CreateGeoObject(r.Context(), mapID, version, req.Name, req.ExternalID, *req.Latitude, *req.Longitude, req.Street, req.HouseNumber, req.Postcode, req.City, req.CityDistrict, auth.UsernameFromContext(r.Context()), req.Groups)
+		g, err := st.CreateGeoObject(r.Context(), mapID, version, req.input(auth.UsernameFromContext(r.Context())))
 		if err != nil {
 			if errors.Is(err, store.ErrGeoObjectGroupInvalid) {
 				http.Error(w, "unknown geo object group", http.StatusBadRequest)
@@ -257,7 +275,7 @@ func GeoObjectUpdateHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		g, err := st.UpdateGeoObject(r.Context(), mapID, version, id, req.Name, req.ExternalID, *req.Latitude, *req.Longitude, req.Street, req.HouseNumber, req.Postcode, req.City, req.CityDistrict, auth.UsernameFromContext(r.Context()), req.Groups)
+		g, err := st.UpdateGeoObject(r.Context(), mapID, version, id, req.input(auth.UsernameFromContext(r.Context())))
 		if err != nil {
 			if errors.Is(err, store.ErrGeoObjectGroupInvalid) {
 				http.Error(w, "unknown geo object group", http.StatusBadRequest)

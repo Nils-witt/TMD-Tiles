@@ -9,10 +9,23 @@ import (
 	"github.com/google/uuid"
 )
 
+// SyncedMap holds the fields of a mirrored map for UpsertSyncedMap.
+type SyncedMap struct {
+	// ID is the map's UUID on the remote.
+	ID               uuid.UUID
+	Name             string
+	Description      string
+	VisibleToAll     bool
+	AnonymousAllowed bool
+	SyncRemoteID     uuid.UUID
+	// Actor is recorded as updated_by, and as created_by and owner on insert.
+	Actor string
+}
+
 // UpsertSyncedMap mirrors a map under the remote's UUID, so no ID-mapping table
 // is needed. Every sync re-applies name, description and visibility.
 // current_version is left to SetSyncedCurrentVersion.
-func (s *Store) UpsertSyncedMap(ctx context.Context, id uuid.UUID, name, description string, visibleToAll, anonymousAllowed bool, syncRemoteID uuid.UUID, actor string) (MapRecord, error) {
+func (s *Store) UpsertSyncedMap(ctx context.Context, sm SyncedMap) (MapRecord, error) {
 	// owner_id is only set on insert, so a local ownership transfer survives
 	// later syncs.
 	err := s.db.WithContext(ctx).Exec(`
@@ -20,16 +33,16 @@ func (s *Store) UpsertSyncedMap(ctx context.Context, id uuid.UUID, name, descrip
 		VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, (SELECT id FROM users WHERE username = ?))
 		ON CONFLICT (uuid) DO UPDATE
 		SET name = ?, description = ?, visible_to_all = ?, anonymous_allowed = ?, sync_remote_id = ?, updated_by = ?, updated_at = now()
-	`, id, name, description, visibleToAll, anonymousAllowed, syncRemoteID, actor, actor, actor,
-		name, description, visibleToAll, anonymousAllowed, syncRemoteID, actor).Error
+	`, sm.ID, sm.Name, sm.Description, sm.VisibleToAll, sm.AnonymousAllowed, sm.SyncRemoteID, sm.Actor, sm.Actor, sm.Actor,
+		sm.Name, sm.Description, sm.VisibleToAll, sm.AnonymousAllowed, sm.SyncRemoteID, sm.Actor).Error
 	if err != nil {
 		return MapRecord{}, fmt.Errorf("upsert synced map: %w", err)
 	}
 
-	s.mapCache.invalidate(id)
-	s.currentVersionCache.invalidate(id)
+	s.mapCache.invalidate(sm.ID)
+	s.currentVersionCache.invalidate(sm.ID)
 
-	return loadMapWithOwner(ctx, s.db, id)
+	return loadMapWithOwner(ctx, s.db, sm.ID)
 }
 
 // ListSyncedMapIDs includes maps the remote's selection no longer covers: they

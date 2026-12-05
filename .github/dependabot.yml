@@ -12,7 +12,7 @@ updates:
   - package-ecosystem: gomod
     directory: /
     schedule:
-      interval: weekly
+      interval: daily
     groups:
       go-minor-patch:
         update-types: [minor, patch]
@@ -20,7 +20,7 @@ updates:
   - package-ecosystem: npm
     directory: /frontend
     schedule:
-      interval: weekly
+      interval: daily
     groups:
       npm-minor-patch:
         update-types: [minor, patch]
@@ -28,4 +28,4 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule:
-      interval: weekly
+      interval: daily

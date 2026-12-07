@@ -1,22 +1,15 @@
 version: 2
-
 updates:
-  - package-ecosystem: github-actions
-    directory: /
-    schedule:
-      interval: weekly
-    groups:
-      actions:
-        patterns: ["*"]
-
+  # Go modules; the golang.org/x family moves together.
   - package-ecosystem: gomod
     directory: /
     schedule:
       interval: daily
     groups:
-      go-minor-patch:
-        update-types: [minor, patch]
+      golang-x:
+        patterns: ["golang.org/x/*"]
 
+  # The embedded UI.
   - package-ecosystem: npm
     directory: /frontend
     schedule:
@@ -25,6 +18,15 @@ updates:
       npm-minor-patch:
         update-types: [minor, patch]
 
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: daily
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # Base images of the Dockerfile (node, golang, distroless).
   - package-ecosystem: docker
     directory: /
     schedule:

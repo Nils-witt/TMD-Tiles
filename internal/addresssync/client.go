@@ -110,19 +110,17 @@ func (n nearbyHouseNumber) address() NearbyAddress {
 	postcode := n.HouseNumber.Postcode
 
 	return NearbyAddress{
-		Address: Address{
-			StreetID:       n.Street.ID,
-			HouseNumberID:  &houseNumberID,
-			Street:         n.Street.Name,
-			HouseNumber:    &number,
-			NumberAddition: n.HouseNumber.NumberAddition,
-			Postcode:       &postcode,
-			City:           n.Street.City,
-			District:       n.Street.District,
-			Country:        n.Street.Country,
-			Latitude:       n.HouseNumber.Latitude,
-			Longitude:      n.HouseNumber.Longitude,
-		},
+		StreetID:       n.Street.ID,
+		HouseNumberID:  &houseNumberID,
+		Street:         n.Street.Name,
+		HouseNumber:    &number,
+		NumberAddition: n.HouseNumber.NumberAddition,
+		Postcode:       &postcode,
+		City:           n.Street.City,
+		District:       n.Street.District,
+		Country:        n.Street.Country,
+		Latitude:       n.HouseNumber.Latitude,
+		Longitude:      n.HouseNumber.Longitude,
 		DistanceMeters: n.DistanceMeters,
 	}
 }

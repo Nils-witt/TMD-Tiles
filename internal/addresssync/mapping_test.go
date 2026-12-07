@@ -150,7 +150,7 @@ func TestDiff(t *testing.T) {
 	want := map[string]GeoObjectInput{"same": same, "changed": changed, "added": added}
 	remote := []GeoObject{
 		{GeoObjectInput: same, ExternalID: new("same")},
-		{GeoObjectInput: GeoObjectInput{Name: "Old name", Group: testGroup, StreetID: streetID}, ExternalID: new("changed")},
+		{Name: "Old name", Group: testGroup, StreetID: streetID, ExternalID: new("changed")},
 		{GeoObjectInput: same, ExternalID: new("gone")},
 		{GeoObjectInput: same},
 	}

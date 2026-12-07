@@ -9,13 +9,9 @@ builds:
   - main: ./cmd/tileserve-go
     env:
       - CGO_ENABLED=0
-    goos:
-      - linux
-      - darwin
-      - windows
-    goarch:
-      - amd64
-      - arm64
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
     ldflags:
       - -s -w
       - -X nilswitt.dev/tileserve-go/internal/version.Version={{.Tag}}

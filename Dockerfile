@@ -1,38 +1,38 @@
 # syntax=docker/dockerfile:1
 
-FROM --platform=$BUILDPLATFORM node:26-alpine AS frontend-builder
+# The UI is plain JS output, so it's built once on the builder's platform.
+FROM --platform=$BUILDPLATFORM node:26-alpine AS ui
 WORKDIR /src/frontend
-
 COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci
-
+RUN --mount=type=cache,target=/root/.npm npm ci
 COPY frontend/ ./
 RUN npm run build
 
-FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
-LABEL org.opencontainers.image.source="https://github.com/Nils-witt/TMD-Tiles"
+# The build stage runs natively on the builder's platform and cross-compiles
+# for the target, so multi-platform builds never compile under emulation.
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 WORKDIR /src
-
-ARG TARGETOS
-ARG TARGETARCH
-ARG VERSION=dev
-ARG COMMIT=unknown
-
 COPY go.mod go.sum ./
-RUN go mod download
-
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY cmd ./cmd
 COPY internal ./internal
 COPY frontend/embed.go ./frontend/embed.go
-COPY --from=frontend-builder /src/frontend/dist ./frontend/dist
-RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -ldflags "-s -w -X nilswitt.dev/tileserve-go/internal/version.Version=${VERSION} -X nilswitt.dev/tileserve-go/internal/version.Commit=${COMMIT}" -o /out/tileserve-go ./cmd/tileserve-go
+COPY --from=ui /src/frontend/dist ./frontend/dist
+ARG TARGETOS TARGETARCH
+# Build metadata (.git is not in the context). VERSION is the tag, empty for
+# untagged builds.
+ARG VERSION="" COMMIT=unknown
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w -X nilswitt.dev/tileserve-go/internal/version.Version=${VERSION} -X nilswitt.dev/tileserve-go/internal/version.Commit=${COMMIT}" -o /out/tileserve-go ./cmd/tileserve-go
 
 FROM gcr.io/distroless/static-debian13:nonroot
+LABEL org.opencontainers.image.source="https://github.com/Nils-witt/TMD-Tiles"
+COPY --from=build /out/tileserve-go /tileserve-go
 ENV DATA_ROOT=/data
 ENV PORT=80
 VOLUME ["/data"]
-COPY --from=builder /out/tileserve-go /tileserve-go
 EXPOSE 80
+USER nonroot:nonroot
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD ["/tileserve-go", "status"]
 ENTRYPOINT ["/tileserve-go"]

@@ -93,8 +93,7 @@ docker run -p 8085:80 \
 
 `tileserve-go status -port <port>` checks whether a local server is up.
 
-For development, `make` lists the common targets (`build`, `ui`, `test`, `lint`, `check`, ...). The Go targets create an
-empty `frontend/dist` placeholder when there is no UI build yet, so Go-only work doesn't need Node.
+For development, see [Development](#development).
 
 ## Configuration
 
@@ -190,6 +189,54 @@ account owns go to the oldest OpenID Connect admin first. Everything else it hel
 permissions, group memberships, API keys and API and MCP tokens. If you need any of that, move it to an OpenID Connect
 account before upgrading. If no OpenID Connect admin exists yet, local accounts that own maps are kept and logged at
 startup; sign in as an admin and restart to finish. A leftover `<keys-dir>/initial-admin-password` file can be deleted.
+
+## Development
+
+```sh
+make help              # list the targets
+make ui                # build the embedded UI into frontend/dist
+make build             # bin/tileserve-go, with whatever is in frontend/dist
+make run ARGS="..."    # go run ./cmd/tileserve-go with flags
+make test              # tests with -race -shuffle=on (store DB tests need TEST_DATABASE_URL, skipped otherwise)
+make cover             # coverage profile, report only
+make lint              # golangci-lint v2 (.golangci.yaml, the shared TMD config) and oxlint for the UI
+make fmt               # format Go and UI; make fmt-check fails on unformatted files
+make vuln              # govulncheck
+make check             # lint, vuln and test: what CI runs
+make docker            # build the container image
+make hooks             # enable the git pre-commit hook (once per clone)
+```
+
+The Go targets create an empty `frontend/dist` placeholder when there is no UI build yet, so Go-only work doesn't need
+Node. The store DB tests write data and never clean up, so point `TEST_DATABASE_URL` at a throwaway Postgres.
+
+### Pre-commit hook
+
+`make hooks` points git at the versioned hooks in [`.githooks/`](.githooks/pre-commit). On every commit the hook checks
+the staged files:
+
+| Check | What it does |
+|---|---|
+| Hygiene | trailing whitespace and conflict markers, missing final newline, files over 1 MiB, YAML syntax (`tools/yamlcheck`) |
+| Secrets | rejects `.env*` (except `.env.example`) and key files. Uses [gitleaks](https://github.com/gitleaks/gitleaks) if installed, otherwise built-in patterns |
+| Go (only when Go files changed) | `go mod tidy -diff`, `golangci-lint fmt --diff`, `golangci-lint run`, `go test -short ./...` |
+| UI (only when `frontend/` changed) | oxlint, and Prettier on the staged UI files |
+
+Run the checks without committing via `./.githooks/pre-commit`, and skip them once with `git commit --no-verify`.
+
+### CI
+
+CI runs the Go tests, golangci-lint, govulncheck, the UI's format check, lint and build, and CodeQL. It also compares
+the shared section of `CLAUDE.md` with the TMD root's copy. The TMD repository is private, so the check reads it with
+the Actions secret `TMD_ROOT_TOKEN`, a fine-grained token that can only read Nils-witt/TMD's contents. Dependabot runs
+get no Actions secrets and skip the comparison.
+
+## Releasing
+
+Push a `v*` tag (for example `v1.4.0`). The Docker workflow builds the image, scans it with Trivy (fixable HIGH and
+CRITICAL findings stop it) and pushes it to `ghcr.io/nils-witt/tmd-tiles` with the semver tags and `latest`. Pushes to
+`main` publish the `main` tag. The Release workflow runs GoReleaser, which attaches the `tileserve-go` binaries for
+Linux, macOS and Windows to a GitHub release.
 
 ## License
 

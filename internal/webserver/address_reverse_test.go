@@ -22,7 +22,7 @@ func (f fakeAddressReverseGeocoder) ReverseGeocode(context.Context, float64, flo
 func TestAddressReverseHandler(t *testing.T) {
 	t.Parallel()
 
-	found := fakeAddressReverseGeocoder{addresses: []addresssync.NearbyAddress{{Address: addresssync.Address{Street: "Hauptstraße"}}}}
+	found := fakeAddressReverseGeocoder{addresses: []addresssync.NearbyAddress{{Street: "Hauptstraße"}}}
 
 	tests := []struct {
 		name     string

@@ -136,19 +136,17 @@ func TestReverseGeocodeMapsHouseNumbers(t *testing.T) {
 
 	number, addition, postcode := 12, "a", "53111"
 	want := []NearbyAddress{{
-		Address: Address{
-			StreetID:       streetID,
-			HouseNumberID:  &houseNumberID,
-			Street:         "Hauptstraße",
-			HouseNumber:    &number,
-			NumberAddition: &addition,
-			Postcode:       &postcode,
-			City:           "Bonn",
-			District:       "Mitte",
-			Country:        "Germany",
-			Latitude:       50.71,
-			Longitude:      7.12,
-		},
+		StreetID:       streetID,
+		HouseNumberID:  &houseNumberID,
+		Street:         "Hauptstraße",
+		HouseNumber:    &number,
+		NumberAddition: &addition,
+		Postcode:       &postcode,
+		City:           "Bonn",
+		District:       "Mitte",
+		Country:        "Germany",
+		Latitude:       50.71,
+		Longitude:      7.12,
 		DistanceMeters: 4.5,
 	}}
 

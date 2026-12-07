@@ -44,11 +44,9 @@ func IssueLoginToken(secret []byte, username string, sessionID uuid.UUID, sessio
 	}
 
 	claims := loginClaims{
-		RegisteredClaims: jwt.RegisteredClaims{
-			Subject:   username,
-			ExpiresAt: jwt.NewNumericDate(expiresAt),
-			IssuedAt:  jwt.NewNumericDate(now),
-		},
+		Subject:   username,
+		ExpiresAt: jwt.NewNumericDate(expiresAt),
+		IssuedAt:  jwt.NewNumericDate(now),
 		SessionID: sessionID.String(),
 	}
 

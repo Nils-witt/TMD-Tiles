@@ -245,3 +245,13 @@ account owns go to the oldest OpenID Connect admin first. Everything else it hel
 permissions, group memberships, API keys and API and MCP tokens. If you need any of that, move it to an OpenID Connect
 account before upgrading. If no OpenID Connect admin exists yet, local accounts that own maps are kept and logged at
 startup; sign in as an admin and restart to finish. A leftover `<keys-dir>/initial-admin-password` file can be deleted.
+
+## License
+
+Copyright (C) 2026 Nils Witt
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 3 of the License.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along with this program. If not, see <https://www.gnu.org/licenses/>. The full text is in [LICENSE](LICENSE) and [COPYING](COPYING).

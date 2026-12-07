@@ -44,7 +44,7 @@ See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rule
 ## Conventions
 
 - **Reading data:** one hook per resource (`src/hooks/use*.ts`, e.g. `useMaps()`), built on
-  `useApiQuery` (`src/api/useApiQuery.ts`), which wraps TanStack Query. Every query key lives in
+  `useApiQuery` (`src/hooks/useApiQuery.ts`), which wraps TanStack Query. Every query key lives in
   `src/api/queryKeys.ts`. Hooks return `{ data, error, reload }`-style values; call the returned
   `reloadX()` after a mutation. The cache is cleared when the session ends, so it never outlives
   the user it belongs to. Data behind a dialog that is edited from what it shows uses `fresh: true`.

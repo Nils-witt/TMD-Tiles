@@ -42,6 +42,21 @@ The REST API is documented in [`internal/webserver/openapi.yaml`](internal/webse
 server serves it at `/openapi.yaml`. For how the server is put together internally, see
 [`Architecture.md`](Architecture.md).
 
+## Dependencies
+
+| Dependency | Required | Used for |
+| --- | --- | --- |
+| PostgreSQL | yes | Maps, versions, layers, geo objects, users, permissions, audit log |
+| Disk (`-data-root`, `-keys-dir`) | yes | Tile files and archives; the server's key pair, UUID and login token secret |
+| OpenID Connect provider (e.g. Authentik) | yes | The only way to sign in; optionally access tokens of other apps |
+| RabbitMQ | no | Back-channel logouts shared with the other TMD services, service discovery |
+| [TMD-Address](https://github.com/Nils-witt/TMD-Address) (address-serv) | no | Address suggestions in the geo object forms and the per-map address sync |
+| Other tileserve-go instances | no | Sync remotes |
+
+In the TMD stack, Universam's SPA ([TMD-SPA](https://github.com/Nils-witt/TMD-SPA)) loads its map overlays from this
+server with its own OIDC access tokens. A reverse proxy in front of it is expected in production, see
+[docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md).
+
 ## Quick start
 
 The UI is embedded with `go:embed`, so build it before building the Go binary:
@@ -127,82 +142,12 @@ Run `tileserve-go -h` to see the details of each option.
 The Quick start and `compose.yaml` are for local development: plain HTTP, a database without TLS and example
 passwords. For a real deployment, also take care of the following.
 
-### TLS and the reverse proxy
+### Reverse proxy and rate limiting
 
-tileserve-go speaks plain HTTP only. Put it behind a reverse proxy that terminates TLS, and don't expose its port
-anywhere else: every request carries bearer tokens, and the OIDC callback hands a fresh token pair to the browser.
-
-- Serve everything over HTTPS, and redirect HTTP to HTTPS at the proxy.
-- Have the proxy set `X-Forwarded-Proto: https`. The server sends `Strict-Transport-Security` and marks the OIDC
-  sign-in cookies `Secure` only when it sees HTTPS, directly or through that header.
-- Have the proxy set `X-Forwarded-For`, and pass its address to `-trusted-proxies`, so the request log and
-  `-anonymous-allowed-subnets` see the real client IP. Without `-trusted-proxies` the header is ignored.
-- Register an `https://` `-oidc-redirect-url` with your provider.
-- Allow uploads up to 1 GiB (`client_max_body_size 1g` in nginx), and pass WebSocket upgrades through for `/ws`.
-
-The nginx example under [Rate limiting](#rate-limiting) shows these settings.
-
-### Rate limiting
-
-tileserve-go doesn't limit how often a client may call it. Run it behind a reverse proxy that does, so that clients
-can't flood it with requests or scrape anonymously shared maps without limit. Every request with a token costs
-database lookups. Limit by client IP, and be strictest on the endpoints that need no token:
-
-- `/refresh`, `/login/oidc` and `/login/oidc/callback`: a few requests per minute per IP is plenty
-- `/mcp`: AI agents make bursts of calls, so give it a moderate limit
-- everything else, tiles included: opening a map loads hundreds of tiles at once, so allow a large burst
-
-Failed sign-in attempts are handled by your OpenID Connect provider. Configure lockout or throttling there.
-
-A starting point for nginx; tune the rates to your traffic:
-
-```nginx
-limit_req_zone $binary_remote_addr zone=tileserve_auth:10m rate=30r/m;
-limit_req_zone $binary_remote_addr zone=tileserve_mcp:10m rate=10r/s;
-limit_req_zone $binary_remote_addr zone=tileserve_api:10m rate=50r/s;
-limit_req_status 429;
-
-map $http_upgrade $connection_upgrade {
-    default upgrade;
-    ''      close;
-}
-
-server {
-    # listen, server_name and TLS settings go here.
-
-    client_max_body_size 1g; # the upload limit
-
-    proxy_http_version 1.1;
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-For $remote_addr;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection $connection_upgrade;
-
-    location ~ ^/(refresh|login/oidc|login/oidc/callback)$ {
-        limit_req zone=tileserve_auth burst=10 nodelay;
-        proxy_pass http://tileserve:80;
-    }
-
-    location = /mcp {
-        limit_req zone=tileserve_mcp burst=50 nodelay;
-        proxy_pass http://tileserve:80;
-    }
-
-    location = /ws {
-        limit_req zone=tileserve_auth burst=10 nodelay;
-        proxy_pass http://tileserve:80;
-        proxy_read_timeout 1h;
-    }
-
-    location / {
-        limit_req zone=tileserve_api burst=500 nodelay;
-        proxy_pass http://tileserve:80;
-    }
-}
-```
-
-Set `-trusted-proxies` to the proxy's address so the request log shows the real client IP.
+tileserve-go speaks plain HTTP only and doesn't limit how often a client may call it. Run it behind a reverse proxy
+that terminates TLS, sets `X-Forwarded-Proto` and `X-Forwarded-For` (with `-trusted-proxies` set to its address),
+allows 1 GiB uploads, passes WebSocket upgrades on `/ws` and rate limits by client IP. The details and an nginx
+example are in [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md).
 
 ### Database
 

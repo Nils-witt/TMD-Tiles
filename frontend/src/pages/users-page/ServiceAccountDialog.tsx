@@ -1,6 +1,5 @@
 import { type FormEvent, useState } from 'react';
 import { Button, Stack, TextField } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import Modal from '../../components/Modal';
 
 /** The names tmd-kit accepts for a service account. */
@@ -14,7 +13,6 @@ function ServiceAccountForm({
   onClose: () => void;
   onOpen: (name: string) => void;
 }) {
-  const { t } = useTranslation();
   const [name, setName] = useState('');
   const valid = SERVICE_ACCOUNT_NAME.test(name);
 
@@ -28,7 +26,7 @@ function ServiceAccountForm({
   return (
     <Stack component="form" spacing={3} onSubmit={handleSubmit}>
       <TextField
-        label={t('apiTokens.serviceAccountName')}
+        label="Name"
         size="small"
         required
         autoFocus
@@ -37,13 +35,13 @@ function ServiceAccountForm({
         value={name}
         onChange={(e) => setName(e.target.value)}
         error={name !== '' && !valid}
-        helperText={t('apiTokens.serviceAccountNameHelp')}
+        helperText="Lowercase letters, digits and dashes. The account is created on first use, without permissions. Only members of the admin group manage service accounts."
         slotProps={{ htmlInput: { maxLength: 63 } }}
       />
       <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
-        <Button onClick={onClose}>{t('common.cancel')}</Button>
+        <Button onClick={onClose}>Cancel</Button>
         <Button type="submit" variant="contained" disabled={!valid}>
-          {t('apiTokens.serviceAccountOpen')}
+          Open
         </Button>
       </Stack>
     </Stack>
@@ -60,9 +58,8 @@ export default function ServiceAccountDialog({
   onClose: () => void;
   onOpen: (name: string) => void;
 }) {
-  const { t } = useTranslation();
   return (
-    <Modal open={open} title={t('apiTokens.serviceAccountTitle')} onClose={onClose}>
+    <Modal open={open} title="Service account" onClose={onClose}>
       <ServiceAccountForm onClose={onClose} onOpen={onOpen} />
     </Modal>
   );

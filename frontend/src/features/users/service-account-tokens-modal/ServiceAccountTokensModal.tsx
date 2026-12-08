@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Button, Stack, Typography } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { ApiToken, ApiTokenInput } from '../../../api/types';
 import ErrorBanner from '../../../components/ErrorBanner';
 import Modal from '../../../components/Modal';
@@ -26,7 +25,6 @@ export default function ServiceAccountTokensModal({
   name: string | null;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
   const api = useApi();
   const confirm = useConfirm();
   const { tokens, error: loadError, loading, reloadTokens } = useServiceAccountTokens(name);
@@ -45,9 +43,9 @@ export default function ServiceAccountTokensModal({
   const onRevoke = async (token: ApiToken) => {
     if (!name) return;
     const ok = await confirm({
-      title: t('apiTokens.revokeTitle'),
-      message: t('apiTokens.revokeMessage', { name: token.name }),
-      confirmLabel: t('mcpTokens.revoke'),
+      title: 'Revoke API token?',
+      message: `Scripts and clients using “${token.name}” lose access immediately. This can't be undone.`,
+      confirmLabel: 'Revoke',
       destructive: true,
     });
     if (!ok) return;
@@ -64,7 +62,7 @@ export default function ServiceAccountTokensModal({
     <>
       <Modal
         open={!!name}
-        title={name ? t('apiTokens.modalTitle', { name }) : t('apiTokens.modalTitleDefault')}
+        title={name ? `Tokens of service account ${name}` : 'Service account tokens'}
         onClose={onClose}
         headerExtra={
           <Button
@@ -73,7 +71,7 @@ export default function ServiceAccountTokensModal({
             startIcon={<SymbolIcon name="add" />}
             onClick={() => setCreateOpen(true)}
           >
-            {t('apiTokens.newToken')}
+            New token
           </Button>
         }
       >
@@ -89,7 +87,7 @@ export default function ServiceAccountTokensModal({
             color="text.secondary"
             className="service-account-tokens-modal__note"
           >
-            {t('apiTokens.modalNote', { name: SERVICE_ACCOUNT_PREFIX + (name ?? '') })}
+            {`A token you create here acts as the account ${SERVICE_ACCOUNT_PREFIX + (name ?? '')}, which starts without permissions: grant it some on the users page like any other account. It is shown only to you, once.`}
           </Typography>
         </Stack>
       </Modal>

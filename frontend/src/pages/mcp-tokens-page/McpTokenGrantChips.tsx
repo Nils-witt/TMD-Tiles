@@ -1,11 +1,10 @@
 import { Chip, Stack, Tooltip, Typography } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { McpTokenGrants } from '../../api/types';
 import {
   MCP_ACCESS_KINDS,
   MCP_AREAS,
-  accessLabels,
-  areaLabels,
+  ACCESS_LABELS,
+  AREA_LABELS,
   grantsAnything,
 } from '../../lib/mcpTokenGrants';
 import '../../components/PermissionChips.scss';
@@ -18,18 +17,13 @@ export default function McpTokenGrantChips({
   grants: McpTokenGrants;
   mapName: (uuid: string) => string;
 }) {
-  const { t } = useTranslation();
-
   if (!grantsAnything(grants)) {
     return (
       <Typography variant="body2" color="text.secondary">
-        {t('mcpTokens.noAccess')}
+        No access
       </Typography>
     );
   }
-
-  const areas = areaLabels(t);
-  const kinds = accessLabels(t);
 
   return (
     <Stack direction="row" spacing={0.5} useFlexGap className="permission-chips">
@@ -38,22 +32,24 @@ export default function McpTokenGrantChips({
           key={area}
           size="small"
           variant="outlined"
-          label={t('mcpTokens.areaChip', {
-            area: areas[area],
-            access: MCP_ACCESS_KINDS.filter((kind) => grants[area][kind])
-              .map((kind) => kinds[kind])
-              .join(', '),
-          })}
+          label={`${AREA_LABELS[area]}: ${MCP_ACCESS_KINDS.filter((kind) => grants[area][kind])
+            .map((kind) => ACCESS_LABELS[kind])
+            .join(', ')}`}
         />
       ))}
-      {grants.createMaps && (
-        <Chip size="small" variant="outlined" label={t('mcpTokens.createMaps')} />
-      )}
+      {grants.createMaps && <Chip size="small" variant="outlined" label="Create and copy maps" />}
       {grants.allMaps ? (
-        <Chip size="small" label={t('mcpTokens.allMapsChip')} />
+        <Chip size="small" label="All maps" />
       ) : (
         <Tooltip title={grants.mapIds.map(mapName).join(', ')}>
-          <Chip size="small" label={t('mcpTokens.mapCount', { count: grants.mapIds.length })} />
+          <Chip
+            size="small"
+            label={
+              grants.mapIds.length === 1
+                ? `${grants.mapIds.length} map`
+                : `${grants.mapIds.length} maps`
+            }
+          />
         </Tooltip>
       )}
     </Stack>

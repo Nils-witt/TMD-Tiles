@@ -1,4 +1,3 @@
-import type { TFunction } from 'i18next';
 import type { McpTokenAccess, McpTokenGrants } from '../api/types';
 
 /** The areas an MCP token is granted access to, in display order. */
@@ -86,19 +85,15 @@ export function grantsAnything(grants: McpTokenGrants): boolean {
 }
 
 /** Display names of the areas. */
-export function areaLabels(t: TFunction): Record<McpArea, string> {
-  return {
-    maps: t('mcpTokens.areas.maps'),
-    layers: t('mcpTokens.areas.layers'),
-    geoObjects: t('mcpTokens.areas.geoObjects'),
-  };
-}
+export const AREA_LABELS: Record<McpArea, string> = {
+  maps: 'Maps, versions & aliases',
+  layers: 'Layers',
+  geoObjects: 'Geo objects & groups',
+};
 
 /** Display names of the kinds of access. */
-export function accessLabels(t: TFunction): Record<McpAccessKind, string> {
-  return {
-    read: t('mcpTokens.access.read'),
-    write: t('mcpTokens.access.write'),
-    delete: t('mcpTokens.access.delete'),
-  };
-}
+export const ACCESS_LABELS: Record<McpAccessKind, string> = {
+  read: 'Read',
+  write: 'Write',
+  delete: 'Delete',
+};

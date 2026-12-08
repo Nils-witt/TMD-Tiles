@@ -11,7 +11,6 @@ import {
   Stack,
   TextField,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import CopyButton from '../../../components/CopyButton';
 import './PrivateKeyDialog.scss';
 import SymbolIcon from '@/components/symbols/SymbolIcon';
@@ -28,7 +27,6 @@ export default function PrivateKeyDialog({
   privateKeyPem: string | null;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
   const [saved, setSaved] = useState(false);
 
   const download = () => {
@@ -55,12 +53,15 @@ export default function PrivateKeyDialog({
       fullWidth
       aria-labelledby="private-key-dialog-title"
     >
-      <DialogTitle id="private-key-dialog-title">{t('privateKeyDialog.title')}</DialogTitle>
+      <DialogTitle id="private-key-dialog-title">Save your private key</DialogTitle>
       <DialogContent>
         <Stack spacing={2}>
-          <Alert severity="warning">{t('privateKeyDialog.warning')}</Alert>
+          <Alert severity="warning">
+            This private key is shown exactly once. The server only keeps the public half, so a lost
+            key can't be recovered — you would have to generate a new key pair.
+          </Alert>
           <TextField
-            label={t('privateKeyDialog.privateKeyLabel')}
+            label="Private key (PEM)"
             multiline
             minRows={8}
             fullWidth
@@ -74,7 +75,7 @@ export default function PrivateKeyDialog({
           <Stack direction="row" spacing={1}>
             <CopyButton text={privateKeyPem ?? ''} />
             <Button size="small" startIcon={<SymbolIcon name="download" />} onClick={download}>
-              {t('common.download')}
+              Download
             </Button>
           </Stack>
         </Stack>
@@ -82,10 +83,10 @@ export default function PrivateKeyDialog({
       <DialogActions className="private-key-dialog__actions">
         <FormControlLabel
           control={<Checkbox checked={saved} onChange={(e) => setSaved(e.target.checked)} />}
-          label={t('privateKeyDialog.savedConfirm')}
+          label="I have saved this private key"
         />
         <Button variant="contained" disabled={!saved} onClick={close}>
-          {t('privateKeyDialog.done')}
+          Done
         </Button>
       </DialogActions>
     </Dialog>

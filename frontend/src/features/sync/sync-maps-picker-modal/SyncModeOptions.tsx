@@ -1,5 +1,4 @@
 import { Checkbox, FormControlLabel, Stack, Typography } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import './SyncModeOptions.scss';
 
 export default function SyncModeOptions({
@@ -13,7 +12,6 @@ export default function SyncModeOptions({
   onSyncAllChange: (checked: boolean) => void;
   onSyncNewChange: (checked: boolean) => void;
 }) {
-  const { t } = useTranslation();
   return (
     <>
       <Stack direction="row" spacing={2} className="sync-mode-options__options">
@@ -21,7 +19,7 @@ export default function SyncModeOptions({
           control={
             <Checkbox checked={syncAll} onChange={(e) => onSyncAllChange(e.target.checked)} />
           }
-          label={t('syncModeOptions.syncAll')}
+          label="Sync all maps"
         />
         <FormControlLabel
           control={
@@ -31,11 +29,13 @@ export default function SyncModeOptions({
               onChange={(e) => onSyncNewChange(e.target.checked)}
             />
           }
-          label={t('syncModeOptions.syncNew')}
+          label="Automatically sync new maps"
         />
       </Stack>
       <Typography variant="body2" color="text.secondary" className="sync-mode-options__note">
-        {t('syncModeOptions.note')}
+        With "Sync all maps" off, only the maps checked below are mirrored. "Automatically sync new
+        maps" additionally mirrors any map first noticed on the remote from then on, even if it
+        isn't checked.
       </Typography>
     </>
   );

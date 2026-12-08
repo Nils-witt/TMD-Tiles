@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from 'react';
 import { Button, Stack, TextField, Typography } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import { useApi } from '../../hooks/useApi';
 import type { MapSummary } from '../../api/types';
 import Modal from '../../components/Modal';
@@ -18,7 +17,6 @@ export default function CopyMapDialog({
   onClose: () => void;
   onCopied: () => void | Promise<void>;
 }) {
-  const { t } = useTranslation();
   const api = useApi();
   const [name, setName] = useState(`${map.name} (copy)`);
   const [error, setError] = useState<string | null>(null);
@@ -40,18 +38,15 @@ export default function CopyMapDialog({
   };
 
   return (
-    <Modal
-      open
-      title={t('copyMapDialog.title', { name: map.name })}
-      onClose={copying ? () => undefined : onClose}
-    >
+    <Modal open title={`Copy map — ${map.name}`} onClose={copying ? () => undefined : onClose}>
       <Stack component="form" spacing={2} onSubmit={copy} className="map-form-modal__form">
         <Typography variant="body2" color="text.secondary">
-          {t('copyMapDialog.description')}
+          Creates a new map that you own, with the versions you can see and their geo objects,
+          layers and aliases. Permissions are copied too if you own the map or are an admin.
         </Typography>
         <ErrorBanner message={error} />
         <TextField
-          label={t('copyMapDialog.nameLabel')}
+          label="Name"
           required
           autoFocus
           size="small"
@@ -60,10 +55,10 @@ export default function CopyMapDialog({
         />
         <Stack direction="row" spacing={1} className="map-form-modal__actions">
           <Button onClick={onClose} disabled={copying}>
-            {t('common.cancel')}
+            Cancel
           </Button>
           <Button type="submit" variant="contained" disabled={copying || !name.trim()}>
-            {copying ? t('copyMapDialog.copying') : t('copyMapDialog.copy')}
+            {copying ? 'Copying…' : 'Copy'}
           </Button>
         </Stack>
       </Stack>

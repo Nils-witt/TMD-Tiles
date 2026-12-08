@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 type CopyState = 'idle' | 'copied' | 'failed';
@@ -9,7 +8,6 @@ type CopyState = 'idle' | 'copied' | 'failed';
  * The clipboard API is unavailable on insecure origins, hence the failure
  * state (the caller should keep the text selectable as a fallback). */
 export default function CopyButton({ text, label }: { text: string; label?: string }) {
-  const { t } = useTranslation();
   const [state, setState] = useState<CopyState>('idle');
 
   useEffect(() => {
@@ -29,11 +27,7 @@ export default function CopyButton({ text, label }: { text: string; label?: stri
 
   return (
     <Button size="small" startIcon={<SymbolIcon name="content_copy" />} onClick={copy}>
-      {state === 'copied'
-        ? t('common.copied')
-        : state === 'failed'
-          ? t('common.copyFailed')
-          : (label ?? t('common.copy'))}
+      {state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : (label ?? 'Copy')}
     </Button>
   );
 }

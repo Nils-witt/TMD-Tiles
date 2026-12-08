@@ -10,7 +10,6 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { AddressSyncState, MapSummary } from '../../api/types.ts';
 import { useAddressServerAvailable, useMapDetail } from '../../hooks/useAddressServer.ts';
 import { fmtDate } from '../../lib/format.ts';
@@ -29,7 +28,6 @@ import VersionsModalContent from '../../features/maps/versions-modal/VersionsMod
 import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function MapDetailsPanel() {
-  const { t } = useTranslation();
   const { map } = useMap();
   const { username, isAdmin } = useCurrentPermissions();
   const { reloadMaps } = useMaps();
@@ -44,11 +42,11 @@ export default function MapDetailsPanel() {
       {canManagePermissions && (
         <>
           <Divider />
-          <Section title={t('mapDetails.sectionPermissions')}>
+          <Section title="Permissions">
             <PermissionsPanel key={map.uuid} map={map} />
           </Section>
           <Divider />
-          <Section title={t('mapDetails.sectionOwner')}>
+          <Section title="Owner">
             <TransferOwnerPanel key={map.uuid} map={map} onSaved={reloadMaps} />
           </Section>
         </>
@@ -69,7 +67,6 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function MapDetailsForm({ map }: { map: MapSummary }) {
-  const { t } = useTranslation();
   const api = useApi();
   const { reloadMaps } = useMaps();
   const [name, setName] = useState(map.name);
@@ -130,12 +127,12 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
   };
 
   return (
-    <Section title={t('mapDetails.sectionDetails')}>
+    <Section title="Details">
       <Stack component="form" spacing={2} onSubmit={save}>
         <SyncedMapNotice map={map} />
         <ErrorBanner message={error} />
         <TextField
-          label={t('mapDetails.nameLabel')}
+          label="Name"
           required
           size="small"
           disabled={readOnly}
@@ -143,7 +140,7 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
           onChange={(e) => setName(e.target.value)}
         />
         <TextField
-          label={t('mapDetails.descriptionLabel')}
+          label="Description (optional)"
           size="small"
           multiline
           minRows={2}
@@ -154,7 +151,7 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
           onChange={(e) => setDescription(e.target.value)}
         />
         <TextField
-          label={t('mapDetails.currentVersionLabel')}
+          label="Current version (optional)"
           size="small"
           disabled={readOnly}
           value={currentVersion}
@@ -168,7 +165,7 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
               onChange={(e) => setVisibleToAll(e.target.checked)}
             />
           }
-          label={t('mapDetails.visibleToAll')}
+          label="Visible to all"
         />
         <FormControlLabel
           control={
@@ -178,7 +175,7 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
               onChange={(e) => setAnonymousAllowed(e.target.checked)}
             />
           }
-          label={t('mapDetails.anonymousAccess')}
+          label="Anonymous tile access"
         />
         {addressServerAvailable && (
           <FormControlLabel
@@ -189,7 +186,7 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
                 onChange={(e) => setAddressSyncEnabled(e.target.checked)}
               />
             }
-            label={t('mapDetails.addressSync')}
+            label="Sync geo objects to the address server"
           />
         )}
         {addressServerAvailable && map.addressSyncEnabled && (
@@ -197,16 +194,16 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
         )}
         <Stack direction="row" spacing={1} className="map-details-panel__actions">
           <Button onClick={reset} disabled={readOnly || !dirty || saving}>
-            {t('mapDetails.reset')}
+            Reset
           </Button>
           <Button type="submit" variant="contained" disabled={readOnly || !dirty || saving}>
-            {t('common.save')}
+            Save
           </Button>
         </Stack>
       </Stack>
-      <Tooltip title={t('mapDetails.manageVersions')}>
-        <Button aria-label={t('mapDetails.manageVersions')} onClick={() => setVersionsOpen(true)}>
-          <SymbolIcon name="layers" /> {t('mapDetails.manageVersions')}
+      <Tooltip title="Manage versions">
+        <Button aria-label="Manage versions" onClick={() => setVersionsOpen(true)}>
+          <SymbolIcon name="layers" /> Manage versions
         </Button>
       </Tooltip>
       {versionsOpen && (
@@ -223,11 +220,10 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
 
 /** The outcome of the map's last push to the address server. */
 function AddressSyncStatus({ state }: { state: AddressSyncState | undefined }) {
-  const { t } = useTranslation();
   if (!state) {
     return (
       <Typography variant="body2" color="text.secondary">
-        {t('mapDetails.addressSyncPending')}
+        Waiting for the first sync to the address server…
       </Typography>
     );
   }
@@ -236,12 +232,8 @@ function AddressSyncStatus({ state }: { state: AddressSyncState | undefined }) {
     <Box>
       <Typography variant="body2" color={failed ? 'error' : 'text.secondary'}>
         {failed
-          ? t('mapDetails.addressSyncFailed', { date: fmtDate(state.lastSyncAt) })
-          : t('mapDetails.addressSyncOk', {
-              date: fmtDate(state.lastSyncAt),
-              synced: state.synced,
-              skipped: state.skipped,
-            })}
+          ? `Sync to the address server failed at ${fmtDate(state.lastSyncAt)}.`
+          : `Synced to the address server at ${fmtDate(state.lastSyncAt)}: ${state.synced} geo objects, ${state.skipped} skipped.`}
       </Typography>
       {state.message && (
         <Typography variant="caption" color={failed ? 'error' : 'warning.main'}>

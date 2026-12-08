@@ -27,7 +27,6 @@ export const ICON_NAMES = [
   'sort',
   'sync',
   'timeline',
-  'translate',
   'travel_explore',
   'undo',
   'upload_file',

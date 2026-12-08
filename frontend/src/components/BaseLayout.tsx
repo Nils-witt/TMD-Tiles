@@ -11,9 +11,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import Footer from './Footer.tsx';
-import LanguageSwitcher from './LanguageSwitcher.tsx';
 import { useAuth } from '../hooks/useAuth.ts';
 import { useInstanceName } from '../hooks/useInstanceName.ts';
 import { useCurrentPermissions } from '../hooks/useCurrentPermissions.ts';
@@ -23,7 +21,6 @@ import { ROUTES } from '../routes.ts';
 import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function BaseLayout() {
-  const { t } = useTranslation();
   const { username, logout } = useAuth();
   const { isAdmin } = useCurrentPermissions();
   const instanceName = useInstanceName();
@@ -31,13 +28,13 @@ export default function BaseLayout() {
   const [anchorElUser, setAnchorElUser] = useState<null | HTMLElement>(null);
 
   const tabs: { to: string; label: string }[] = [
-    { to: ROUTES.maps, label: t('nav.maps') },
+    { to: ROUTES.maps, label: 'Maps' },
     ...(isAdmin
       ? [
-          { to: ROUTES.users, label: t('nav.users') },
-          { to: ROUTES.groups, label: t('nav.groups') },
-          { to: ROUTES.sync, label: t('nav.sync') },
-          { to: ROUTES.audit, label: t('nav.auditLog') },
+          { to: ROUTES.users, label: 'Users' },
+          { to: ROUTES.groups, label: 'Groups' },
+          { to: ROUTES.sync, label: 'Sync' },
+          { to: ROUTES.audit, label: 'Audit log' },
         ]
       : []),
   ];
@@ -71,7 +68,7 @@ export default function BaseLayout() {
             <Box className="base-layout__nav-toggle">
               <IconButton
                 size="large"
-                aria-label={t('nav.openNavMenu')}
+                aria-label="Open navigation menu"
                 aria-controls="nav-menu"
                 aria-haspopup="true"
                 onClick={handleOpenNavMenu}
@@ -113,7 +110,7 @@ export default function BaseLayout() {
               to={ROUTES.root}
               className="base-layout__brand"
             >
-              {instanceName || t('nav.brandFallback')}
+              {instanceName || 'TileServe'}
             </Typography>
 
             <Box className="base-layout__nav">
@@ -129,8 +126,7 @@ export default function BaseLayout() {
               ))}
             </Box>
             <Box className="base-layout__actions">
-              <LanguageSwitcher />
-              <Tooltip title={t('nav.account')}>
+              <Tooltip title="Account">
                 <Button
                   onClick={handleOpenUserMenu}
                   aria-controls="user-menu"
@@ -155,12 +151,12 @@ export default function BaseLayout() {
                 onClose={handleCloseUserMenu}
               >
                 <MenuItem component={Link} to={ROUTES.mcpTokens} onClick={handleCloseUserMenu}>
-                  {t('nav.mcpTokens')}
+                  MCP tokens
                 </MenuItem>
                 <MenuItem component={Link} to={ROUTES.apiTokens} onClick={handleCloseUserMenu}>
-                  {t('nav.apiTokens')}
+                  API tokens
                 </MenuItem>
-                <MenuItem onClick={handleLogout}>{t('nav.logout')}</MenuItem>
+                <MenuItem onClick={handleLogout}>Logout</MenuItem>
               </Menu>
             </Box>
           </Toolbar>

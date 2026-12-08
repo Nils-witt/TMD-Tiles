@@ -1,18 +1,15 @@
 import { useState } from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { Alert, Box, Button, Container, Paper, Typography } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import { useAuth } from '../hooks/useAuth';
 import { useInstanceName } from '../hooks/useInstanceName';
 import Footer from '../components/Footer';
-import LanguageSwitcher from '../components/LanguageSwitcher';
 import { errorMessage } from '../lib/errors';
 import { ROUTES } from '../routes';
 import './LoginPage.scss';
 import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function LoginPage() {
-  const { t } = useTranslation();
   const auth = useAuth();
   const routerLocation = useLocation();
   const from = (routerLocation.state as { from?: string } | null)?.from ?? null;
@@ -35,20 +32,17 @@ export default function LoginPage() {
       // Leaves the page on success.
       await auth.login(from);
     } catch (err) {
-      setError(t('login.loginFailed', { reason: errorMessage(err) }));
+      setError(`Sign-in failed: ${errorMessage(err)}`);
       setSubmitting(false);
     }
   };
 
   return (
     <Box className="login-page">
-      <Box className="login-page__language-switcher">
-        <LanguageSwitcher />
-      </Box>
       <Container maxWidth="xs" disableGutters>
         <Paper elevation={3}>
           <Typography variant="h5" component="h1" gutterBottom sx={{ textAlign: 'center' }}>
-            {instanceName || t('nav.brandFallback')}
+            {instanceName || 'TileServe'}
           </Typography>
           <Button
             type="button"
@@ -58,7 +52,7 @@ export default function LoginPage() {
             startIcon={<SymbolIcon name="login" />}
             onClick={() => void handleSignIn()}
           >
-            {submitting ? t('login.signingIn') : t('login.signInWithSso')}
+            {submitting ? 'Signing in…' : 'Sign in with SSO'}
           </Button>
           {shownError && <Alert severity="error">{shownError}</Alert>}
         </Paper>

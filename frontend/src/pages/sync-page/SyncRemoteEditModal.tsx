@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from 'react';
 import { Button, Stack } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import { useApi } from '../../hooks/useApi';
 import type { SyncRemote } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
@@ -20,7 +19,6 @@ function EditForm({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const { t } = useTranslation();
   const api = useApi();
   const [values, setValues] = useState<RemoteFormValues>({
     name: remote.name,
@@ -34,7 +32,7 @@ function EditForm({
     e.preventDefault();
     const pollIntervalSec = parsePollInterval(values.pollIntervalSec);
     if (pollIntervalSec === null) {
-      setError(t('syncRemote.pollIntervalError'));
+      setError('Poll interval must be a whole number of seconds, at least 1.');
       return;
     }
     setError(null);
@@ -67,10 +65,10 @@ function EditForm({
       />
       <Stack direction="row" spacing={1} className="sync-remote-edit-modal__actions">
         <Button onClick={onClose} disabled={submitting}>
-          {t('common.cancel')}
+          Cancel
         </Button>
         <Button type="submit" variant="contained" disabled={submitting}>
-          {t('common.save')}
+          Save
         </Button>
       </Stack>
     </Stack>
@@ -86,13 +84,10 @@ export default function SyncRemoteEditModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const { t } = useTranslation();
   return (
     <Modal
       open={!!remote}
-      title={
-        remote ? t('syncRemote.editTitle', { name: remote.name }) : t('syncRemote.editTitleDefault')
-      }
+      title={remote ? `Edit sync remote — ${remote.name}` : 'Edit sync remote'}
       onClose={onClose}
     >
       {remote && <EditForm remote={remote} onClose={onClose} onSaved={onSaved} />}

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GeoJSON } from 'geojson';
 import type { GeoJSONSource, Map as MapLibreMap, Marker, RasterTileSource } from 'maplibre-gl';
 import { Box } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { MapLayerData } from '../../api/types';
 import { useApi } from '../../hooks/useApi';
 import { useAuth } from '../../hooks/useAuth';
@@ -295,7 +294,6 @@ export default function MapCanvas({
   initialView?: MapView;
   onViewChange?: (view: MapView) => void;
 }) {
-  const { t } = useTranslation();
   const api = useApi();
   const { refreshSession, expireSession } = useAuth();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -488,18 +486,20 @@ export default function MapCanvas({
                 expireSession();
               }
             })
-            .catch(() => setError(t('mapCanvas.notAuthorized')))
+            .catch(() =>
+              setError('Not authorized to load map tiles. Your session may have expired.'),
+            )
             .finally(() => {
               reloadingTilesRef.current = false;
             });
           return;
         }
         if (status === 403) {
-          setError(t('mapCanvas.notAuthorized'));
+          setError('Not authorized to load map tiles. Your session may have expired.');
         }
       });
     })().catch((err) => {
-      if (!cancelled) setError(err instanceof Error ? err.message : t('mapCanvas.couldNotLoad'));
+      if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load the map.');
     });
 
     return () => {
@@ -533,7 +533,6 @@ export default function MapCanvas({
     handlePointClick,
     handleMove,
     handleRemove,
-    t,
     refreshSession,
     expireSession,
   ]);

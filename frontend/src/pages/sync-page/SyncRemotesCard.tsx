@@ -9,7 +9,6 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { SyncRemote } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import { useSyncRemotes } from '../../hooks/useSyncRemotes';
@@ -20,7 +19,6 @@ import SyncRemoteEditModal from './SyncRemoteEditModal';
 import './SyncRemotesCard.scss';
 
 export default function SyncRemotesCard({ error }: { error: string | null }) {
-  const { t } = useTranslation();
   const { remotes, error: loadError, reloadRemotes } = useSyncRemotes();
   const [logRemote, setLogRemote] = useState<SyncRemote | null>(null);
   const [mapsPickerRemote, setMapsPickerRemote] = useState<SyncRemote | null>(null);
@@ -34,14 +32,14 @@ export default function SyncRemotesCard({ error }: { error: string | null }) {
           <Table size="small">
             <TableHead>
               <TableRow>
-                <TableCell>{t('common.name')}</TableCell>
-                <TableCell>{t('syncRemote.baseUrlLabel')}</TableCell>
-                <TableCell>{t('syncRemote.interval')}</TableCell>
-                <TableCell>{t('syncRemote.mapsSynced')}</TableCell>
-                <TableCell align="center">{t('syncRemote.enabled')}</TableCell>
-                <TableCell align="center">{t('permissions.groups.geoObjects')}</TableCell>
-                <TableCell>{t('syncRemote.lastSync')}</TableCell>
-                <TableCell>{t('common.actions')}</TableCell>
+                <TableCell>Name</TableCell>
+                <TableCell>Base URL</TableCell>
+                <TableCell>Interval</TableCell>
+                <TableCell>Maps synced</TableCell>
+                <TableCell align="center">Enabled</TableCell>
+                <TableCell align="center">Geo objects</TableCell>
+                <TableCell>Last sync</TableCell>
+                <TableCell>Actions</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -60,11 +58,12 @@ export default function SyncRemotesCard({ error }: { error: string | null }) {
         </TableContainer>
         {remotes.length === 0 && (
           <Typography variant="body2" color="text.secondary" className="sync-remotes-card__empty">
-            {t('syncRemote.emptyRemotes')}
+            No sync remotes configured yet.
           </Typography>
         )}
         <Typography variant="body2" color="text.secondary" className="sync-remotes-card__note">
-          {t('syncRemote.removeNote')}
+          Removing a remote stops future syncing; maps already mirrored from it keep their local
+          data. Deletions on the remote are never propagated here.
         </Typography>
       </Paper>
 

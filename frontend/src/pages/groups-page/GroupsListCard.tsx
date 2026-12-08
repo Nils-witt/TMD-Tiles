@@ -8,7 +8,6 @@ import {
   TableRow,
   TableSortLabel,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { Group } from '../../api/types';
 import type { SortDirection } from '../../lib/sort';
 import GroupRow from './GroupRow';
@@ -38,7 +37,6 @@ export default function GroupsListCard({
   onEdit: (g: Group) => void;
   onDelete: (g: Group) => void;
 }) {
-  const { t } = useTranslation();
   const allSelected = groups.length > 0 && groups.every((g) => selected.has(g.id));
   const someSelected = groups.some((g) => selected.has(g.id));
 
@@ -65,14 +63,14 @@ export default function GroupsListCard({
                 indeterminate={someSelected && !allSelected}
                 disabled={groups.length === 0}
                 onChange={(e) => onToggleAll(e.target.checked)}
-                slotProps={{ input: { 'aria-label': t('groupsListCard.selectAll') } }}
+                slotProps={{ input: { 'aria-label': 'Select all groups' } }}
               />
             </TableCell>
-            {sortCell('name', t('common.name'))}
-            <TableCell>{t('mapFormModal.tabs.permissions')}</TableCell>
-            <TableCell>{t('groupDialog.oidcGroupClaimLabel')}</TableCell>
-            {sortCell('createdAt', t('mapsList.columns.created'))}
-            <TableCell>{t('mapsList.actions')}</TableCell>
+            {sortCell('name', 'Name')}
+            <TableCell>Permissions</TableCell>
+            <TableCell>OIDC groups claim value (optional)</TableCell>
+            {sortCell('createdAt', 'Created')}
+            <TableCell>Actions</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>

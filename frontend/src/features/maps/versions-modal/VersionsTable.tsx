@@ -9,7 +9,6 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { MapVersion } from '../../../api/types';
 import { fmtDate } from '../../../lib/format';
 import './VersionsTable.scss';
@@ -30,16 +29,15 @@ export default function VersionsTable({
   onDownload: (version: string) => void;
   onDelete: (version: string) => void;
 }) {
-  const { t } = useTranslation();
   return (
     <>
       <TableContainer>
         <Table size="small">
           <TableHead>
             <TableRow>
-              <TableCell>{t('versionsTable.columns.version')}</TableCell>
-              <TableCell>{t('versionsTable.columns.created')}</TableCell>
-              {isAdmin && <TableCell>{t('versionsTable.columns.actions')}</TableCell>}
+              <TableCell>Version</TableCell>
+              <TableCell>Created</TableCell>
+              {isAdmin && <TableCell>Actions</TableCell>}
             </TableRow>
           </TableHead>
           <TableBody>
@@ -50,20 +48,20 @@ export default function VersionsTable({
                   {fmtDate(v.createdAt)}
                   <br />
                   <Typography variant="caption" color="text.secondary">
-                    {t('mapRow.by', { name: v.createdBy })}
+                    {`by ${v.createdBy}`}
                   </Typography>
                 </TableCell>
                 {isAdmin && (
                   <TableCell>
                     <Button size="small" onClick={() => onDownload(v.version)}>
-                      {t('common.download')}
+                      Download
                     </Button>
                     <Tooltip
                       title={
                         !canDelete
-                          ? t('versionsTable.deleteSyncedTooltip')
+                          ? 'Versions of a synced map cannot be deleted'
                           : v.version === currentVersion
-                            ? t('versionsTable.deleteCurrentTooltip')
+                            ? 'The current version cannot be deleted'
                             : ''
                       }
                     >
@@ -74,7 +72,7 @@ export default function VersionsTable({
                           disabled={!canDelete || v.version === currentVersion}
                           onClick={() => onDelete(v.version)}
                         >
-                          {t('common.delete')}
+                          Delete
                         </Button>
                       </span>
                     </Tooltip>
@@ -87,7 +85,7 @@ export default function VersionsTable({
       </TableContainer>
       {versions.length === 0 && (
         <Typography variant="body2" color="text.secondary" className="versions-table__empty">
-          {t('versionsTable.empty')}
+          No versions uploaded yet.
         </Typography>
       )}
     </>

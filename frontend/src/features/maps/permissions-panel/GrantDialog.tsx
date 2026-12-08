@@ -8,7 +8,6 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import ErrorBanner from '../../../components/ErrorBanner';
 import Modal from '../../../components/Modal';
 import GrantCheckboxFields from './GrantCheckboxFields';
@@ -35,7 +34,6 @@ function GrantForm({
   onClose: () => void;
   onSubmit: (subjectId: string, grant: GrantFormState) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   const labelId = useId();
   const [subjectId, setSubjectId] = useState(initial?.subject.id ?? '');
   const [grant, setGrant] = useState<GrantFormState>(initial?.grant ?? defaultGrant);
@@ -88,14 +86,15 @@ function GrantForm({
         onChange={(patch) => setGrant((g) => ({ ...g, ...patch }))}
       />
       <Typography variant="caption" color="text.secondary">
-        {t('permissionsPanel.versionNote')}
+        Viewing only covers the map's current version. Editing or deleting, and "Can view all
+        versions", also cover the older ones.
       </Typography>
       <Stack direction="row" spacing={1} className="grant-dialog__actions">
         <Button onClick={onClose} disabled={submitting}>
-          {t('common.cancel')}
+          Cancel
         </Button>
         <Button type="submit" variant="contained" disabled={submitting || !canSubmit}>
-          {initial ? t('common.save') : t('permissionsPanel.grant')}
+          {initial ? 'Save' : 'Grant'}
         </Button>
       </Stack>
     </Stack>

@@ -9,7 +9,6 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { ApiKey } from '../../../api/types';
 import { fmtDate } from '../../../lib/format';
 import './ApiKeysTable.scss';
@@ -23,18 +22,17 @@ export default function ApiKeysTable({
   onOpenScopes: (key: ApiKey) => void;
   onRevoke: (id: string) => void;
 }) {
-  const { t } = useTranslation();
   return (
     <>
       <TableContainer>
         <Table size="small">
           <TableHead>
             <TableRow>
-              <TableCell>{t('common.name')}</TableCell>
-              <TableCell>{t('mapsList.columns.created')}</TableCell>
-              <TableCell>{t('apiKeysTable.lastUsed')}</TableCell>
-              <TableCell>{t('apiKeysTable.scoped')}</TableCell>
-              <TableCell>{t('mapsList.actions')}</TableCell>
+              <TableCell>Name</TableCell>
+              <TableCell>Created</TableCell>
+              <TableCell>Last used</TableCell>
+              <TableCell>Scoped</TableCell>
+              <TableCell>Actions</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -45,28 +43,26 @@ export default function ApiKeysTable({
                   {fmtDate(k.createdAt)}
                   <br />
                   <Typography variant="caption" color="text.secondary">
-                    {t('mapRow.by', { name: k.createdBy })}
+                    {`by ${k.createdBy}`}
                   </Typography>
                 </TableCell>
-                <TableCell>
-                  {k.lastUsedAt ? fmtDate(k.lastUsedAt) : t('apiKeysTable.never')}
-                </TableCell>
+                <TableCell>{k.lastUsedAt ? fmtDate(k.lastUsedAt) : 'never'}</TableCell>
                 <TableCell>
                   {k.scoped ? (
-                    t('apiKeysTable.yes')
+                    'Yes'
                   ) : (
                     <Typography variant="body2" color="text.secondary" component="span">
-                      {t('apiKeysTable.no')}
+                      No
                     </Typography>
                   )}
                 </TableCell>
                 <TableCell>
                   <Stack direction="row" spacing={1}>
                     <Button size="small" onClick={() => onOpenScopes(k)}>
-                      {t('apiKeysTable.scopes')}
+                      Scopes
                     </Button>
                     <Button size="small" color="error" onClick={() => onRevoke(k.id)}>
-                      {t('permissionsPanel.revoke')}
+                      Revoke
                     </Button>
                   </Stack>
                 </TableCell>
@@ -77,7 +73,7 @@ export default function ApiKeysTable({
       </TableContainer>
       {keys.length === 0 && (
         <Typography variant="body2" color="text.secondary" className="api-keys-table__empty">
-          {t('apiKeysTable.empty')}
+          No API keys yet.
         </Typography>
       )}
     </>

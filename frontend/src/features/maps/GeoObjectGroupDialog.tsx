@@ -1,6 +1,5 @@
 import { type FormEvent, useState } from 'react';
 import { Button, Stack, TextField, Typography } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
 import { layerNameError } from './layerName';
@@ -18,7 +17,6 @@ function GeoObjectGroupForm({
   onClose: () => void;
   onSubmit: (name: string, color: string) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   const [name, setName] = useState('');
   // Until the user picks one, the color follows the name.
   const [pickedColor, setPickedColor] = useState<string | null>(null);
@@ -27,7 +25,7 @@ function GeoObjectGroupForm({
   const [submitting, setSubmitting] = useState(false);
 
   // Group names follow the same rules as layer names (see layerNameError).
-  const nameError = layerNameError(name, t);
+  const nameError = layerNameError(name);
   const existing = !nameError && existingNames.includes(name);
 
   const handleSubmit = async (e: FormEvent) => {
@@ -48,7 +46,7 @@ function GeoObjectGroupForm({
     <Stack component="form" spacing={2} className="geo-object-dialog__form" onSubmit={handleSubmit}>
       <ErrorBanner message={error} />
       <TextField
-        label={t('geoObjectGroupDialog.nameLabel')}
+        label="Group name"
         size="small"
         autoFocus
         value={name}
@@ -57,7 +55,7 @@ function GeoObjectGroupForm({
         helperText={name ? nameError : undefined}
       />
       <TextField
-        label={t('geoObjectGroupDialog.colorLabel')}
+        label="Color"
         type="color"
         size="small"
         value={color}
@@ -65,15 +63,15 @@ function GeoObjectGroupForm({
       />
       {existing && (
         <Typography variant="body2" color="warning.main">
-          {t('geoObjectGroupDialog.existsWarning')}
+          A group with this name already exists in this version. Saving updates its color.
         </Typography>
       )}
       <Stack direction="row" spacing={1} className="geo-object-dialog__actions">
         <Button onClick={onClose} disabled={submitting}>
-          {t('common.cancel')}
+          Cancel
         </Button>
         <Button type="submit" variant="contained" disabled={submitting || !!nameError}>
-          {existing ? t('common.save') : t('common.add')}
+          {existing ? 'Save' : 'Add'}
         </Button>
       </Stack>
     </Stack>
@@ -97,9 +95,8 @@ export default function GeoObjectGroupDialog({
   onClose: () => void;
   onSubmit: (name: string, color: string) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   return (
-    <Modal open={open} title={t('geoObjectGroupDialog.addTitle')} onClose={onClose}>
+    <Modal open={open} title="Add geo object group" onClose={onClose}>
       <GeoObjectGroupForm
         existingNames={existingNames}
         colorFor={colorFor}

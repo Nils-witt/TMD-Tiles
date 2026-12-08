@@ -1,4 +1,3 @@
-import type { TFunction } from 'i18next';
 import type { GeoObject } from '../../api/types';
 import { fmtDate } from '../../lib/format';
 
@@ -6,28 +5,25 @@ import { fmtDate } from '../../lib/format';
 export type GeoObjectDisplayField =
   'address' | 'coordinates' | 'externalId' | 'cityDistrict' | 'groups' | 'createdAt' | 'updatedAt';
 
-const FIELD_LABEL_KEYS: Record<GeoObjectDisplayField, string> = {
-  address: 'geoObjectsSidebar.displayFields.address',
-  coordinates: 'geoObjectsSidebar.displayFields.coordinates',
-  externalId: 'geoObjectDialog.externalIdLabel',
-  cityDistrict: 'geoObjectDialog.cityDistrictLabel',
-  groups: 'geoObjectDialog.groupsLabel',
-  createdAt: 'mapsList.columns.created',
-  updatedAt: 'mapsList.columns.updated',
+const FIELD_LABELS: Record<GeoObjectDisplayField, string> = {
+  address: 'Address',
+  coordinates: 'Coordinates',
+  externalId: 'External ID',
+  cityDistrict: 'City district',
+  groups: 'Groups',
+  createdAt: 'Created',
+  updatedAt: 'Updated',
 };
 
-const FIELD_KEYS = Object.keys(FIELD_LABEL_KEYS) as GeoObjectDisplayField[];
+const FIELD_KEYS = Object.keys(FIELD_LABELS) as GeoObjectDisplayField[];
 
 export const DEFAULT_GEO_OBJECT_DISPLAY_FIELDS: GeoObjectDisplayField[] = [
   'address',
   'coordinates',
 ];
 
-export function geoObjectDisplayFieldOptions(
-  t: TFunction,
-): { key: GeoObjectDisplayField; label: string }[] {
-  return FIELD_KEYS.map((key) => ({ key, label: t(FIELD_LABEL_KEYS[key]) }));
-}
+export const GEO_OBJECT_DISPLAY_FIELD_OPTIONS: { key: GeoObjectDisplayField; label: string }[] =
+  FIELD_KEYS.map((key) => ({ key, label: FIELD_LABELS[key] }));
 
 function addressLine(o: GeoObject): string {
   const street = [o.street, o.housenumber].filter(Boolean).join(' ');

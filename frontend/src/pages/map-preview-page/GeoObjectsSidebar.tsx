@@ -18,7 +18,6 @@ import {
 } from '@mui/material';
 import type { GeoObject } from '../../api/types';
 import './GeoObjectsSidebar.scss';
-import { useTranslation } from 'react-i18next';
 import { useMap } from '../../hooks/useMap.ts';
 import GeoObjectDialog from '../../features/maps/GeoObjectDialog.tsx';
 import GeoObjectGroupsDialog from '../../features/maps/GeoObjectGroupsDialog.tsx';
@@ -26,14 +25,14 @@ import GeoObjectsAddressDialog from '../../features/maps/GeoObjectsAddressDialog
 import GeoObjectsImportDialog from '../../features/maps/GeoObjectsImportDialog.tsx';
 import { geoObjectsToCsv } from '../../features/maps/geoObjectsCsv.ts';
 import {
-  geoObjectSortOptions,
+  GEO_OBJECT_SORT_OPTIONS,
   isGeoObjectGroupFilterActive,
   NO_GEO_OBJECT_GROUP_FILTER,
   sortGeoObjects,
   type GeoObjectSortKey,
 } from '../../features/maps/geoObjectSort.ts';
 import {
-  geoObjectDisplayFieldOptions,
+  GEO_OBJECT_DISPLAY_FIELD_OPTIONS,
   geoObjectDisplayLines,
   loadGeoObjectDisplayFields,
   saveGeoObjectDisplayFields,
@@ -48,7 +47,6 @@ import { isSyncedMap } from '../../features/maps/syncedMap.ts';
 import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function GeoObjectsSidebar() {
-  const { t } = useTranslation();
   const {
     geoObjects,
     geoObjectFilter,
@@ -196,15 +194,12 @@ export default function GeoObjectsSidebar() {
   const onDeleteObjects = async (objects: GeoObject[]) => {
     if (objects.length === 0) return;
     const ok = await confirm({
-      title:
-        objects.length === 1
-          ? t('geoObjectsSidebar.deleteOneTitle')
-          : t('geoObjectsSidebar.deleteManyTitle'),
+      title: objects.length === 1 ? 'Delete geo object' : 'Delete geo objects',
       message:
         objects.length === 1
-          ? t('geoObjectsSidebar.deleteOneMessage', { name: objects[0]!.name })
-          : t('geoObjectsSidebar.deleteManyMessage', { count: objects.length }),
-      confirmLabel: t('common.delete'),
+          ? `Delete "${objects[0]!.name}"? This cannot be undone.`
+          : `Delete ${objects.length} geo objects? This cannot be undone.`,
+      confirmLabel: 'Delete',
       destructive: true,
     });
     if (!ok) return;
@@ -254,9 +249,12 @@ export default function GeoObjectsSidebar() {
 
   const onLookUpAddresses = async (objects: GeoObject[]) => {
     const ok = await confirm({
-      title: t('geoObjectsSidebar.lookUpAddressesTitle'),
-      message: t('geoObjectsSidebar.lookUpAddressesMessage', { count: objects.length }),
-      confirmLabel: t('geoObjectsSidebar.lookUpAddressesConfirm'),
+      title: 'Look up addresses',
+      message:
+        objects.length === 1
+          ? `Replace the address of ${objects.length} geo object with the nearest address the address server knows for its position?`
+          : `Replace the address of ${objects.length} geo objects with the nearest address the address server knows for each one's position?`,
+      confirmLabel: 'Look up',
     });
     if (!ok) return;
     setActionError(null);
@@ -265,7 +263,11 @@ export default function GeoObjectsSidebar() {
     try {
       const notFound = await lookUpGeoObjectAddresses(objects.map((o) => o.uuid));
       if (notFound > 0) {
-        setActionNotice(t('geoObjectsSidebar.lookUpAddressesNotFound', { count: notFound }));
+        setActionNotice(
+          notFound === 1
+            ? `No address was found near ${notFound} geo object; it was left unchanged.`
+            : `No address was found near ${notFound} geo objects; they were left unchanged.`,
+        );
       }
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
@@ -279,16 +281,16 @@ export default function GeoObjectsSidebar() {
       <Paper variant="outlined" className="geo-objects-sidebar">
         <div className="geo-objects-sidebar__header">
           <TextField
-            label={t('common.search')}
+            label="Search"
             value={geoObjectFilter}
             onChange={(e) => setGeoObjectFilter(e.target.value)}
             size={'small'}
           />
           <div className="geo-objects-sidebar__header-actions">
-            <Tooltip title={t('geoObjectsSidebar.createNew')}>
+            <Tooltip title="Create new geo object">
               <IconButton
                 size="small"
-                aria-label={t('geoObjectsSidebar.createNew')}
+                aria-label="Create new geo object"
                 disabled={readOnly}
                 onClick={onCreateObject}
                 color={'primary'}
@@ -296,10 +298,10 @@ export default function GeoObjectsSidebar() {
                 <SymbolIcon name="add_location_alt" />
               </IconButton>
             </Tooltip>
-            <Tooltip title={t('geoObjectsSidebar.sort')}>
+            <Tooltip title="Sort">
               <IconButton
                 size="small"
-                aria-label={t('geoObjectsSidebar.sortAria')}
+                aria-label="Sort geo objects"
                 aria-haspopup="menu"
                 onClick={(e) => setSortAnchor(e.currentTarget)}
                 color={'primary'}
@@ -307,10 +309,10 @@ export default function GeoObjectsSidebar() {
                 <SymbolIcon name="sort" />
               </IconButton>
             </Tooltip>
-            <Tooltip title={t('geoObjectsSidebar.filter')}>
+            <Tooltip title="Filter">
               <IconButton
                 size="small"
-                aria-label={t('geoObjectsSidebar.filterAria')}
+                aria-label="Filter geo objects"
                 aria-haspopup="menu"
                 onClick={(e) => setFilterAnchor(e.currentTarget)}
                 color={'primary'}
@@ -324,10 +326,10 @@ export default function GeoObjectsSidebar() {
                 </Badge>
               </IconButton>
             </Tooltip>
-            <Tooltip title={t('geoObjectsSidebar.display')}>
+            <Tooltip title="Display">
               <IconButton
                 size="small"
-                aria-label={t('geoObjectsSidebar.displayAria')}
+                aria-label="Choose fields shown in the list"
                 aria-haspopup="menu"
                 onClick={(e) => setDisplayAnchor(e.currentTarget)}
                 color={'primary'}
@@ -335,10 +337,10 @@ export default function GeoObjectsSidebar() {
                 <SymbolIcon name="view_list" />
               </IconButton>
             </Tooltip>
-            <Tooltip title={t('geoObjectsSidebar.moreActions')}>
+            <Tooltip title="More actions">
               <IconButton
                 size="small"
-                aria-label={t('geoObjectsSidebar.moreActions')}
+                aria-label="More actions"
                 aria-haspopup="menu"
                 onClick={(e) => setMenuAnchor(e.currentTarget)}
                 color={'primary'}
@@ -348,7 +350,7 @@ export default function GeoObjectsSidebar() {
             </Tooltip>
           </div>
           <Menu anchorEl={sortAnchor} open={sortAnchor != null} onClose={() => setSortAnchor(null)}>
-            {geoObjectSortOptions(t).map(({ key, label }) => (
+            {GEO_OBJECT_SORT_OPTIONS.map(({ key, label }) => (
               <MenuItem
                 key={key}
                 selected={sortKey === key}
@@ -368,7 +370,7 @@ export default function GeoObjectsSidebar() {
                 setSortAnchor(null);
               }}
             >
-              {t('geoObjectsSidebar.ascending')}
+              Ascending
             </MenuItem>
             <MenuItem
               selected={sortDirection === 'desc'}
@@ -377,7 +379,7 @@ export default function GeoObjectsSidebar() {
                 setSortAnchor(null);
               }}
             >
-              {t('geoObjectsSidebar.descending')}
+              Descending
             </MenuItem>
           </Menu>
           <Menu
@@ -408,9 +410,7 @@ export default function GeoObjectsSidebar() {
                   <SymbolIcon name="check" fontSize="small" />
                 </ListItemIcon>
               )}
-              <ListItemText inset={!geoObjectGroupFilter.ungrouped}>
-                {t('geoObjectsSidebar.ungrouped')}
-              </ListItemText>
+              <ListItemText inset={!geoObjectGroupFilter.ungrouped}>Ungrouped</ListItemText>
             </MenuItem>
             <Divider />
             <MenuItem
@@ -420,7 +420,7 @@ export default function GeoObjectsSidebar() {
                 setFilterAnchor(null);
               }}
             >
-              {t('common.clear')}
+              Clear
             </MenuItem>
           </Menu>
           <Menu
@@ -428,7 +428,7 @@ export default function GeoObjectsSidebar() {
             open={displayAnchor != null}
             onClose={() => setDisplayAnchor(null)}
           >
-            {geoObjectDisplayFieldOptions(t).map(({ key, label }) => (
+            {GEO_OBJECT_DISPLAY_FIELD_OPTIONS.map(({ key, label }) => (
               <MenuItem
                 key={key}
                 selected={displayFields.includes(key)}
@@ -451,12 +451,12 @@ export default function GeoObjectsSidebar() {
                 setImportDialogOpen(true);
               }}
             >
-              {t('geoObjectsSidebar.importCsv')}
+              Import CSV…
             </MenuItem>
             <MenuItem onClick={onExportCsv} disabled={exportObjects.length === 0}>
               {checkedObjects.length > 0
-                ? t('geoObjectsSidebar.exportSelected', { count: checkedObjects.length })
-                : t('geoObjectsSidebar.exportAll', { count: geoObjects.length })}
+                ? `Export ${checkedObjects.length} selected as CSV`
+                : `Export all (${geoObjects.length}) as CSV`}
             </MenuItem>
             <Divider />
             <MenuItem
@@ -465,12 +465,10 @@ export default function GeoObjectsSidebar() {
                 setGroupsDialogOpen(true);
               }}
             >
-              {t('geoObjectsSidebar.manageGroups')}
+              Manage groups…
             </MenuItem>
             <MenuItem onClick={() => setShowGeoObjectsOnMap(!showGeoObjectsOnMap)}>
-              {showGeoObjectsOnMap
-                ? t('geoObjectsSidebar.hideOnMap')
-                : t('geoObjectsSidebar.showOnMap')}
+              {showGeoObjectsOnMap ? 'Hide geo objects on map' : 'Show all geo objects on map'}
             </MenuItem>
           </Menu>
         </div>
@@ -482,16 +480,14 @@ export default function GeoObjectsSidebar() {
             indeterminate={checkedVisible > 0 && !allVisibleChecked}
             disabled={filteredGeoObjects.length === 0}
             onChange={toggleAllVisible}
-            slotProps={{ input: { 'aria-label': t('geoObjectsSidebar.selectAllShown') } }}
+            slotProps={{ input: { 'aria-label': 'Select all shown geo objects' } }}
           />
           <span className="geo-objects-sidebar__selection-label">
-            {checkedObjects.length > 0
-              ? t('geoObjectsSidebar.selectedCount', { count: checkedObjects.length })
-              : t('geoObjectsSidebar.selectAll')}
+            {checkedObjects.length > 0 ? `${checkedObjects.length} selected` : 'Select all'}
           </span>
           {checkedObjects.length > 0 && (
             <>
-              <Tooltip title={t('geoObjectsSidebar.editAddress')}>
+              <Tooltip title="Edit selected objects' address">
                 <IconButton
                   size={'small'}
                   disabled={readOnly}
@@ -503,13 +499,13 @@ export default function GeoObjectsSidebar() {
                 </IconButton>
               </Tooltip>
               {addressServerAvailable && (
-                <Tooltip title={t('geoObjectsSidebar.lookUpAddresses')}>
+                <Tooltip title="Look up nearest address for selected objects">
                   <span>
                     <IconButton
                       size={'small'}
                       disabled={readOnly || lookingUpAddresses}
                       color="warning"
-                      aria-label={t('geoObjectsSidebar.lookUpAddresses')}
+                      aria-label="Look up nearest address for selected objects"
                       onClick={() => void onLookUpAddresses(checkedObjects)}
                     >
                       <SymbolIcon name="travel_explore" />
@@ -517,7 +513,7 @@ export default function GeoObjectsSidebar() {
                   </span>
                 </Tooltip>
               )}
-              <Tooltip title={t('geoObjectsSidebar.addToGroup')}>
+              <Tooltip title="Add to group">
                 <IconButton
                   size={'small'}
                   disabled={readOnly || geoObjectGroups.length === 0}
@@ -539,7 +535,7 @@ export default function GeoObjectsSidebar() {
                   </MenuItem>
                 ))}
               </Menu>
-              <Tooltip title={t('geoObjectsSidebar.deleteSelected')}>
+              <Tooltip title="Delete selected objects">
                 <IconButton
                   size={'small'}
                   disabled={readOnly}
@@ -572,7 +568,7 @@ export default function GeoObjectsSidebar() {
                   <>
                     <IconButton
                       onClick={() => setEditingObject(o)}
-                      aria-label={t('common.edit')}
+                      aria-label="Edit"
                       color={'warning'}
                       disabled={readOnly}
                     >
@@ -580,7 +576,7 @@ export default function GeoObjectsSidebar() {
                     </IconButton>
                     <IconButton
                       onClick={() => void onDeleteObjects([o])}
-                      aria-label={t('common.delete')}
+                      aria-label="Delete"
                       color={'error'}
                       disabled={readOnly}
                     >
@@ -606,7 +602,7 @@ export default function GeoObjectsSidebar() {
                       onChange={() => toggleSelectedGeoObject(o.uuid)}
                       slotProps={{
                         input: {
-                          'aria-label': t('geoObjectsSidebar.selectAria', { name: o.name }),
+                          'aria-label': `Select ${o.name}`,
                         },
                       }}
                     />
@@ -630,7 +626,7 @@ export default function GeoObjectsSidebar() {
           {filteredGeoObjects.length === 0 && (
             <ListItem>
               <ListItemText
-                secondary={t('geoObjectsSidebar.empty')}
+                secondary="No geo objects for this version or filter"
                 slotProps={{ secondary: { variant: 'body2' } }}
               />
             </ListItem>

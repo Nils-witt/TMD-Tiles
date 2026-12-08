@@ -1,6 +1,5 @@
 import { type FormEvent, useState } from 'react';
 import { Autocomplete, Button, Stack, TextField } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { Address, GeoObject } from '../../api/types';
 import { formatHouseNumber } from '../../lib/address';
 import AddressReverseButton from './AddressReverseButton';
@@ -29,7 +28,6 @@ function GeoObjectForm({
   onClose: () => void;
   onSubmit: (payload: Partial<GeoObject>) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   const { map, selectedVersion: mapVersion, geoObjectGroups } = useMap();
   const isEdit = !!geoObject.uuid;
 
@@ -80,11 +78,11 @@ function GeoObjectForm({
     const lat = parseCoordinate(latitude);
     const lng = parseCoordinate(longitude);
     if (lat === undefined || lat < -90 || lat > 90) {
-      setError(t('geoObjectDialog.latitudeError'));
+      setError('Latitude must be a number between -90 and 90.');
       return;
     }
     if (lng === undefined || lng < -180 || lng > 180) {
-      setError(t('geoObjectDialog.longitudeError'));
+      setError('Longitude must be a number between -180 and 180.');
       return;
     }
     setError(null);
@@ -120,21 +118,21 @@ function GeoObjectForm({
       >
         <ErrorBanner message={error} />
         <TextField
-          label={t('geoObjectDialog.nameLabel')}
+          label="Name"
           size="small"
           required
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
         <TextField
-          label={t('geoObjectDialog.externalIdLabel')}
+          label="External ID"
           size="small"
           value={externalId}
           onChange={(e) => setExternalId(e.target.value)}
         />
         <Stack direction="row" spacing={2}>
           <TextField
-            label={t('geoObjectDialog.latitudeLabel')}
+            label="Latitude"
             size="small"
             type="number"
             required
@@ -144,7 +142,7 @@ function GeoObjectForm({
             onChange={(e) => setLatitude(e.target.value)}
           />
           <TextField
-            label={t('geoObjectDialog.longitudeLabel')}
+            label="Longitude"
             size="small"
             type="number"
             required
@@ -160,7 +158,7 @@ function GeoObjectForm({
             onClick={() => setPickerOpen(true)}
             className="geo-object-form-fields__pick-on-map"
           >
-            {t('geoObjectDialog.pickOnMap')}
+            Pick on map
           </Button>
           {/* Fills the address only: the position it was looked up from stays. */}
           <AddressReverseButton
@@ -171,31 +169,31 @@ function GeoObjectForm({
           />
         </Stack>
         <AddressStreetField
-          label={t('geoObjectDialog.streetLabel')}
+          label="Street"
           value={street}
           onChange={setStreet}
           onSelect={handleAddressSelect}
         />
         <TextField
-          label={t('geoObjectDialog.housenumberLabel')}
+          label="House no."
           size="small"
           value={housenumber}
           onChange={(e) => setHousenumber(e.target.value)}
         />
         <TextField
-          label={t('geoObjectDialog.postcodeLabel')}
+          label="Postcode"
           size="small"
           value={postcode}
           onChange={(e) => setPostcode(e.target.value)}
         />
         <TextField
-          label={t('geoObjectDialog.cityLabel')}
+          label="City"
           size="small"
           value={city}
           onChange={(e) => setCity(e.target.value)}
         />
         <TextField
-          label={t('geoObjectDialog.cityDistrictLabel')}
+          label="City district"
           size="small"
           value={cityDistrict}
           onChange={(e) => setCityDistrict(e.target.value)}
@@ -209,21 +207,17 @@ function GeoObjectForm({
           renderInput={(params) => (
             <TextField
               {...params}
-              label={t('geoObjectDialog.groupsLabel')}
-              placeholder={
-                geoObjectGroups.length === 0
-                  ? t('geoObjectDialog.groupsPlaceholderEmpty')
-                  : t('geoObjectDialog.groupsPlaceholderAdd')
-              }
+              label="Groups"
+              placeholder={geoObjectGroups.length === 0 ? 'No groups yet' : 'Add group'}
             />
           )}
         />
         <Stack direction="row" spacing={1} className="geo-object-dialog__actions">
           <Button onClick={onClose} disabled={submitting}>
-            {t('common.cancel')}
+            Cancel
           </Button>
           <Button type="submit" variant="contained" disabled={submitting}>
-            {isEdit ? t('common.save') : t('common.add')}
+            {isEdit ? 'Save' : 'Add'}
           </Button>
         </Stack>
       </Stack>
@@ -250,11 +244,10 @@ export default function GeoObjectDialog({
   onClose: () => void;
   onSubmit: (payload: Partial<GeoObject>) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   return (
     <Modal
       open={open}
-      title={geoObject.uuid ? t('geoObjectDialog.editTitle') : t('geoObjectDialog.addTitle')}
+      title={geoObject.uuid ? 'Edit geo object' : 'Add geo object'}
       onClose={onClose}
     >
       <GeoObjectForm geoObject={geoObject} onClose={onClose} onSubmit={onSubmit} />

@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { Box, Button, TextField } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { AccountPermissions, User } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
 import ApiKeysModal from '../features/users/api-keys-modal/ApiKeysModal';
@@ -20,7 +19,6 @@ import './users-page/UsersToolbar.scss';
 import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function UsersPage() {
-  const { t } = useTranslation();
   const api = useApi();
   const confirm = useConfirm();
   const { users, reloadUsers } = useUsers();
@@ -68,9 +66,9 @@ export default function UsersPage() {
 
   const onDelete = async (u: User) => {
     const ok = await confirm({
-      title: t('users.deleteUserTitle'),
-      message: t('users.deleteUserMessage', { username: u.username }),
-      confirmLabel: t('common.delete'),
+      title: 'Delete user',
+      message: `Delete user "${u.username}"?`,
+      confirmLabel: 'Delete',
       destructive: true,
     });
     if (!ok) return;
@@ -104,9 +102,12 @@ export default function UsersPage() {
     const usernames = [...selected];
     if (usernames.length === 0) return;
     const ok = await confirm({
-      title: t('users.deleteUsersTitle'),
-      message: t('users.deleteUsersMessage', { count: usernames.length }),
-      confirmLabel: t('common.delete'),
+      title: 'Delete users',
+      message:
+        usernames.length === 1
+          ? `Delete ${usernames.length} selected user?`
+          : `Delete ${usernames.length} selected users?`,
+      confirmLabel: 'Delete',
       destructive: true,
     });
     if (!ok) return;
@@ -122,7 +123,7 @@ export default function UsersPage() {
     setSelected(new Set());
     await reloadUsers();
     if (failed.length > 0) {
-      setError(t('users.failedToDelete', { names: failed.join(', ') }));
+      setError(`Failed to delete: ${failed.join(', ')}`);
     }
   };
 
@@ -130,14 +131,14 @@ export default function UsersPage() {
     <Box>
       <div className="users-toolbar">
         <TextField
-          label={t('users.searchLabel')}
+          label="Search users"
           size="small"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
         <Box sx={{ display: 'flex', gap: 2 }}>
           <Button variant="outlined" onClick={() => setServiceAccountDialogOpen(true)}>
-            {t('apiTokens.serviceAccountButton')}
+            Service account tokens
           </Button>
           {selected.size > 0 && (
             <Button
@@ -146,7 +147,7 @@ export default function UsersPage() {
               startIcon={<SymbolIcon name="delete" />}
               onClick={() => void onBulkDelete()}
             >
-              {t('users.deleteSelected', { count: selected.size })}
+              {`Delete ${selected.size} selected`}
             </Button>
           )}
         </Box>

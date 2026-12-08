@@ -3,14 +3,17 @@ package requestlog
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
+	"github.com/gin-gonic/gin"
 )
 
 const (
@@ -134,31 +137,168 @@ func TestSetUserOutsideMiddleware(t *testing.T) {
 	SetUser(t.Context(), "alice")
 }
 
+// TestMiddlewareWebSocketUpgrade upgrades through the middleware directly and
+// through Gin, as the router serves /ws. Gin's writer type-asserts
+// http.Hijacker on the writer it wraps instead of unwrapping it.
 func TestMiddlewareWebSocketUpgrade(t *testing.T) {
 	t.Parallel()
 
-	var buf bytes.Buffer
+	gin.SetMode(gin.TestMode)
 
-	upgrade := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c, err := websocket.Accept(w, r, nil)
-		if err != nil {
-			return
+	upgrade := func(t *testing.T) http.HandlerFunc {
+		t.Helper()
+
+		return func(w http.ResponseWriter, r *http.Request) {
+			c, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				t.Errorf("accept: %v", err)
+
+				return
+			}
+
+			_ = c.CloseNow()
+		}
+	}
+
+	tests := []struct {
+		name    string
+		handler func(t *testing.T) http.Handler
+	}{
+		{
+			name: "plain handler",
+			handler: func(t *testing.T) http.Handler {
+				t.Helper()
+
+				return upgrade(t)
+			},
+		},
+		{
+			name: "behind gin",
+			handler: func(t *testing.T) http.Handler {
+				t.Helper()
+
+				engine := gin.New()
+				engine.GET("/ws", gin.WrapF(upgrade(t)))
+
+				return engine
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			lines := make(logLines, 1)
+			logger := slog.New(slog.NewJSONHandler(lines, nil))
+
+			srv := httptest.NewServer(Middleware(logger, nil, tt.handler(t)))
+			t.Cleanup(srv.Close)
+
+			c, resp, err := websocket.Dial(t.Context(), srv.URL+"/ws", nil)
+			if err != nil {
+				t.Fatalf("dial through the middleware: %v", err)
+			}
+
+			if resp.Body != nil {
+				_ = resp.Body.Close()
+			}
+
+			_ = c.CloseNow()
+
+			if got := lines.next(t)["status"]; got != float64(http.StatusSwitchingProtocols) {
+				t.Errorf("status = %v, want %d", got, http.StatusSwitchingProtocols)
+			}
+		})
+	}
+}
+
+// TestMiddlewareHijackUnsupported checks that a writer that can't be hijacked
+// yields an error, not a panic, and leaves the logged status alone.
+func TestMiddlewareHijackUnsupported(t *testing.T) {
+	t.Parallel()
+
+	var hijackErr error
+
+	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hj, ok := w.(http.Hijacker)
+		if !ok {
+			t.Fatal("the recorder does not offer Hijack")
 		}
 
-		_ = c.Close(websocket.StatusNormalClosure, "")
+		_, _, hijackErr = hj.Hijack()
+
+		w.WriteHeader(http.StatusNotImplemented)
 	})
 
-	srv := httptest.NewServer(Middleware(slog.New(slog.NewJSONHandler(&buf, nil)), nil, upgrade))
-	t.Cleanup(srv.Close)
+	lines := make(logLines, 1)
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/ws", nil)
 
-	c, resp, err := websocket.Dial(t.Context(), srv.URL, nil)
-	if err != nil {
-		t.Fatalf("dial through the middleware: %v", err)
+	Middleware(slog.New(slog.NewJSONHandler(lines, nil)), nil, handler).ServeHTTP(httptest.NewRecorder(), r)
+
+	if !errors.Is(hijackErr, http.ErrNotSupported) {
+		t.Errorf("hijack error = %v, want http.ErrNotSupported", hijackErr)
 	}
 
-	if resp.Body != nil {
-		_ = resp.Body.Close()
+	if got := lines.next(t)["status"]; got != float64(http.StatusNotImplemented) {
+		t.Errorf("status = %v, want %d", got, http.StatusNotImplemented)
+	}
+}
+
+// TestMiddlewareFlushBehindGin flushes the way the MCP server's event streams
+// do. Gin's writer drops the flush unless the writer it wraps is an
+// http.Flusher.
+func TestMiddlewareFlushBehindGin(t *testing.T) {
+	t.Parallel()
+
+	gin.SetMode(gin.TestMode)
+
+	engine := gin.New()
+	engine.GET("/mcp", gin.WrapF(func(w http.ResponseWriter, _ *http.Request) {
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			t.Errorf("flush: %v", err)
+		}
+	}))
+
+	lines := make(logLines, 1)
+	rec := httptest.NewRecorder()
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/mcp", nil)
+
+	Middleware(slog.New(slog.NewJSONHandler(lines, nil)), nil, engine).ServeHTTP(rec, r)
+
+	if !rec.Flushed {
+		t.Error("the flush did not reach the underlying writer")
 	}
 
-	_ = c.CloseNow()
+	if got := lines.next(t)["status"]; got != float64(http.StatusOK) {
+		t.Errorf("status = %v, want %d", got, http.StatusOK)
+	}
+}
+
+// logLines hands over the log lines a server goroutine writes, so a test can
+// wait for the line the middleware writes after the handler returned.
+type logLines chan []byte
+
+func (l logLines) Write(p []byte) (int, error) {
+	l <- bytes.Clone(p)
+
+	return len(p), nil
+}
+
+func (l logLines) next(t *testing.T) map[string]any {
+	t.Helper()
+
+	select {
+	case line := <-l:
+		var entry map[string]any
+		if err := json.Unmarshal(line, &entry); err != nil {
+			t.Fatalf("decode log line %q: %v", line, err)
+		}
+
+		return entry
+	case <-time.After(5 * time.Second):
+		t.Fatal("no log line")
+
+		return nil
+	}
 }

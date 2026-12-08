@@ -3,7 +3,9 @@
 package requestlog
 
 import (
+	"bufio"
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -51,9 +53,10 @@ func SetUser(ctx context.Context, username string) {
 	}
 }
 
-// statusRecorder keeps the first status written. Unwrap lets
-// http.ResponseController and the WebSocket upgrade reach the Flusher and
-// Hijacker underneath.
+// statusRecorder keeps the first status written. Hijack and Flush are for
+// wrappers that type-assert the writer they wrap instead of unwrapping it, as
+// Gin's does in front of every handler; Unwrap lets http.ResponseController
+// reach the rest of the writer underneath.
 type statusRecorder struct {
 	http.ResponseWriter
 
@@ -87,6 +90,46 @@ func (w *statusRecorder) ReadFrom(src io.Reader) (int64, error) {
 	}
 
 	return io.Copy(w.ResponseWriter, src)
+}
+
+// Hijack hands the connection to a WebSocket upgrade. It fails with
+// http.ErrNotSupported when the writer underneath can't be hijacked.
+func (w *statusRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	conn, rw, err := http.NewResponseController(w.ResponseWriter).Hijack()
+	if err != nil {
+		return nil, nil, fmt.Errorf("requestlog: hijack: %w", err)
+	}
+
+	// The handler now writes to the connection itself, for this server only
+	// to switch protocols. An upgrade that wrote its 101 through
+	// WriteHeader has set the status already.
+	if w.code == 0 {
+		w.code = http.StatusSwitchingProtocols
+	}
+
+	return conn, rw, nil
+}
+
+// FlushError is what http.ResponseController calls, so a writer underneath
+// that can't flush reports it.
+func (w *statusRecorder) FlushError() error {
+	// Flushing sends the headers, with 200 unless a status was written.
+	if w.code == 0 {
+		w.code = http.StatusOK
+	}
+
+	if err := http.NewResponseController(w.ResponseWriter).Flush(); err != nil {
+		return fmt.Errorf("requestlog: flush: %w", err)
+	}
+
+	return nil
+}
+
+// Flush serves Gin's writer, which flushes only through an http.Flusher and
+// otherwise drops the call. http.Flusher has no way to report an error; a
+// writer that can't flush sends the output when the handler returns.
+func (w *statusRecorder) Flush() {
+	_ = w.FlushError()
 }
 
 func (w *statusRecorder) Unwrap() http.ResponseWriter {

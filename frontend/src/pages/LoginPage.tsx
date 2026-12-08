@@ -1,57 +1,60 @@
-import { useEffect, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useState } from 'react';
+import { Navigate, useLocation } from 'react-router';
 import { Alert, Box, Button, Container, Paper, Typography } from '@mui/material';
-import LoginIcon from '@mui/icons-material/Login';
-import { useTranslation } from 'react-i18next';
 import { useAuth } from '../hooks/useAuth';
 import { useInstanceName } from '../hooks/useInstanceName';
 import Footer from '../components/Footer';
-import LanguageSwitcher from '../components/LanguageSwitcher';
+import { errorMessage } from '../lib/errors';
+import { ROUTES } from '../routes';
 import './LoginPage.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function LoginPage() {
-  const { t } = useTranslation();
   const auth = useAuth();
   const routerLocation = useLocation();
   const from = (routerLocation.state as { from?: string } | null)?.from ?? null;
 
   const instanceName = useInstanceName();
 
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (auth.sessionMessage) {
-      setError(auth.sessionMessage);
-      auth.clearSessionMessage();
-    }
-    // Only re-run when the session-expired message actually changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auth.sessionMessage]);
+  // Why the last session ended stays until the next sign-in attempt, which
+  // clears it.
+  const shownError = error ?? auth.sessionMessage;
 
-  const handleSSO = () => {
-    window.location.href = '/login/oidc?redirect=' + encodeURIComponent(from ?? '/login');
+  if (auth.isAuthenticated) return <Navigate to={from ?? ROUTES.root} replace />;
+
+  const handleSignIn = async () => {
+    setError(null);
+    setSubmitting(true);
+    try {
+      // Leaves the page on success.
+      await auth.login(from);
+    } catch (err) {
+      setError(`Sign-in failed: ${errorMessage(err)}`);
+      setSubmitting(false);
+    }
   };
 
   return (
     <Box className="login-page">
-      <Box className="login-page__language-switcher">
-        <LanguageSwitcher />
-      </Box>
       <Container maxWidth="xs" disableGutters>
         <Paper elevation={3}>
           <Typography variant="h5" component="h1" gutterBottom sx={{ textAlign: 'center' }}>
-            {instanceName || t('nav.brandFallback')}
+            {instanceName || 'TileServe'}
           </Typography>
           <Button
             type="button"
             variant="contained"
             fullWidth
-            startIcon={<LoginIcon />}
-            onClick={handleSSO}
+            disabled={submitting}
+            startIcon={<SymbolIcon name="login" />}
+            onClick={() => void handleSignIn()}
           >
-            {t('login.signInWithSso')}
+            {submitting ? 'Signing in…' : 'Sign in with SSO'}
           </Button>
-          {error && <Alert severity="error">{error}</Alert>}
+          {shownError && <Alert severity="error">{shownError}</Alert>}
         </Paper>
       </Container>
       <Footer />

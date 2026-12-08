@@ -1,6 +1,5 @@
 import { type FormEvent, useState } from 'react';
 import { Button, MenuItem, Stack, TextField } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { ApiTokenInput } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
@@ -20,7 +19,6 @@ function CreateApiTokenForm({
   onClose: () => void;
   onSubmit: (values: ApiTokenInput) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   const [name, setName] = useState('');
   const [lifetime, setLifetime] = useState<TokenLifetime>(DEFAULT_TOKEN_LIFETIME);
   const [error, setError] = useState<string | null>(null);
@@ -48,36 +46,34 @@ function CreateApiTokenForm({
     >
       <ErrorBanner message={error} />
       <TextField
-        label={t('common.name')}
+        label="Name"
         size="small"
         required
         autoFocus
-        placeholder={t('apiTokens.namePlaceholder')}
+        placeholder="e.g. QGIS on my laptop"
         value={name}
         onChange={(e) => setName(e.target.value)}
         slotProps={{ htmlInput: { maxLength: 100 } }}
       />
       <TextField
         select
-        label={t('mcpTokens.expiresLabel')}
+        label="Expires"
         size="small"
         value={lifetime}
         onChange={(e) => setLifetime(Number(e.target.value) as TokenLifetime)}
       >
         {TOKEN_LIFETIMES.map((days) => (
           <MenuItem key={days} value={days}>
-            {days === 0
-              ? t('mcpTokens.lifetimeNever')
-              : t('mcpTokens.lifetimeDays', { count: days })}
+            {days === 0 ? 'Never' : `In ${days} days`}
           </MenuItem>
         ))}
       </TextField>
       <Stack direction="row" spacing={1} className="create-api-token-dialog__actions">
         <Button onClick={onClose} disabled={submitting}>
-          {t('common.cancel')}
+          Cancel
         </Button>
         <Button type="submit" variant="contained" disabled={submitting || !name.trim()}>
-          {t('common.create')}
+          Create
         </Button>
       </Stack>
     </Stack>
@@ -93,9 +89,8 @@ export default function CreateApiTokenDialog({
   onClose: () => void;
   onSubmit: (values: ApiTokenInput) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   return (
-    <Modal open={open} title={t('apiTokens.newTitle')} onClose={onClose}>
+    <Modal open={open} title="New API token" onClose={onClose}>
       <CreateApiTokenForm onClose={onClose} onSubmit={onSubmit} />
     </Modal>
   );

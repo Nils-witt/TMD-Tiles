@@ -1,27 +1,28 @@
 import { useMemo, useState } from 'react';
 import { Box, Button, TextField } from '@mui/material';
-import DeleteIcon from '@mui/icons-material/Delete';
-import { useTranslation } from 'react-i18next';
 import type { AccountPermissions, User } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
 import ApiKeysModal from '../features/users/api-keys-modal/ApiKeysModal';
-import ApiTokensModal from '../features/users/api-tokens-modal/ApiTokensModal';
+import ServiceAccountTokensModal, {
+  SERVICE_ACCOUNT_PREFIX,
+} from '../features/users/service-account-tokens-modal/ServiceAccountTokensModal';
 import { useApi } from '../hooks/useApi';
-import { useAuth } from '../hooks/useAuth';
+import { useCurrentPermissions } from '../hooks/useCurrentPermissions';
 import { useConfirm } from '../hooks/useConfirm';
 import { useUsers } from '../hooks/useUsers';
 import type { SortDirection } from '../lib/sort';
+import ServiceAccountDialog from './users-page/ServiceAccountDialog';
 import UserDialog from './users-page/UserDialog';
 import UsersListCard from './users-page/UsersListCard';
 import { filterUsers, sortUsers, type UserSortKey } from './users-page/userSort';
 import './users-page/UsersToolbar.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function UsersPage() {
-  const { t } = useTranslation();
   const api = useApi();
   const confirm = useConfirm();
   const { users, reloadUsers } = useUsers();
-  const { username: currentUsername } = useAuth();
+  const { username: currentUsername } = useCurrentPermissions();
 
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<UserSortKey>('username');
@@ -31,7 +32,9 @@ export default function UsersPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [apiKeysUser, setApiKeysUser] = useState<string | null>(null);
-  const [apiTokensUser, setApiTokensUser] = useState<string | null>(null);
+  // The service account whose tokens are shown, without "service:".
+  const [serviceAccount, setServiceAccount] = useState<string | null>(null);
+  const [serviceAccountDialogOpen, setServiceAccountDialogOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
@@ -63,9 +66,9 @@ export default function UsersPage() {
 
   const onDelete = async (u: User) => {
     const ok = await confirm({
-      title: t('users.deleteUserTitle'),
-      message: t('users.deleteUserMessage', { username: u.username }),
-      confirmLabel: t('common.delete'),
+      title: 'Delete user',
+      message: `Delete user "${u.username}"?`,
+      confirmLabel: 'Delete',
       destructive: true,
     });
     if (!ok) return;
@@ -99,9 +102,12 @@ export default function UsersPage() {
     const usernames = [...selected];
     if (usernames.length === 0) return;
     const ok = await confirm({
-      title: t('users.deleteUsersTitle'),
-      message: t('users.deleteUsersMessage', { count: usernames.length }),
-      confirmLabel: t('common.delete'),
+      title: 'Delete users',
+      message:
+        usernames.length === 1
+          ? `Delete ${usernames.length} selected user?`
+          : `Delete ${usernames.length} selected users?`,
+      confirmLabel: 'Delete',
       destructive: true,
     });
     if (!ok) return;
@@ -117,7 +123,7 @@ export default function UsersPage() {
     setSelected(new Set());
     await reloadUsers();
     if (failed.length > 0) {
-      setError(t('users.failedToDelete', { names: failed.join(', ') }));
+      setError(`Failed to delete: ${failed.join(', ')}`);
     }
   };
 
@@ -125,20 +131,23 @@ export default function UsersPage() {
     <Box>
       <div className="users-toolbar">
         <TextField
-          label={t('users.searchLabel')}
+          label="Search users"
           size="small"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
         <Box sx={{ display: 'flex', gap: 2 }}>
+          <Button variant="outlined" onClick={() => setServiceAccountDialogOpen(true)}>
+            Service account tokens
+          </Button>
           {selected.size > 0 && (
             <Button
               variant="outlined"
               color="error"
-              startIcon={<DeleteIcon />}
+              startIcon={<SymbolIcon name="delete" />}
               onClick={() => void onBulkDelete()}
             >
-              {t('users.deleteSelected', { count: selected.size })}
+              {`Delete ${selected.size} selected`}
             </Button>
           )}
         </Box>
@@ -155,7 +164,9 @@ export default function UsersPage() {
         onSort={onSort}
         onEdit={openDialog}
         onOpenApiKeys={(u) => setApiKeysUser(u.username)}
-        onOpenApiTokens={(u) => setApiTokensUser(u.username)}
+        onOpenServiceAccountTokens={(u) =>
+          setServiceAccount(u.username.slice(SERVICE_ACCOUNT_PREFIX.length))
+        }
         onDelete={(u) => void onDelete(u)}
       />
       <UserDialog
@@ -165,7 +176,19 @@ export default function UsersPage() {
         onSubmit={onSubmit}
       />
       <ApiKeysModal username={apiKeysUser} onClose={() => setApiKeysUser(null)} />
-      <ApiTokensModal username={apiTokensUser} onClose={() => setApiTokensUser(null)} />
+      <ServiceAccountDialog
+        open={serviceAccountDialogOpen}
+        onClose={() => setServiceAccountDialogOpen(false)}
+        onOpen={setServiceAccount}
+      />
+      <ServiceAccountTokensModal
+        name={serviceAccount}
+        onClose={() => {
+          setServiceAccount(null);
+          // Opening a new service account's tokens created its account.
+          void reloadUsers();
+        }}
+      />
     </Box>
   );
 }

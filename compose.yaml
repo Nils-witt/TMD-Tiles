@@ -17,10 +17,14 @@ services:
   overlay-serv:
     image: ghcr.io/nils-witt/tmd-tiles
     ports:
-      - "8085:80"
+      - "8085:8080"
+    # The OIDC_* login variables and the rest come from .env (see
+    # .env.example); DATABASE_URL points at the database above.
+    env_file:
+      - path: .env
+        required: false
     environment:
       DATABASE_URL: postgres://user:pass@overlaydb:5432/db?sslmode=disable
-      # INSTANCE_NAME: My TileServe
     volumes:
       - ${MOUNT_OSM_OVERLAYS:-./data/overlays}:/data
     depends_on:

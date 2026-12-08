@@ -5,12 +5,14 @@ import { useApiQuery } from './useApiQuery';
 import type { CurrentPermissions } from '../api/types';
 
 export interface CurrentPermissionsData {
+  /** The caller's account name on this server; null until it is known. */
+  username: string | null;
   isAdmin: boolean;
   /** True until the first /permissions/me response for the current session. */
   loading: boolean;
 }
 
-const NO_PERMISSIONS: CurrentPermissions = { isAdmin: false };
+const NO_PERMISSIONS: CurrentPermissions = { username: '', isAdmin: false };
 
 // GET /permissions/me returns the caller's own effective (group-merged)
 // permissions — the same isAdmin value every admin-only route on the
@@ -23,5 +25,8 @@ export function useCurrentPermissions(): CurrentPermissionsData {
     { queryKey: queryKeys.currentPermissions, queryFn: () => api.getCurrentPermissions() },
     NO_PERMISSIONS,
   );
-  return useMemo(() => ({ isAdmin: !!data.isAdmin, loading }), [data, loading]);
+  return useMemo(
+    () => ({ username: data.username || null, isAdmin: !!data.isAdmin, loading }),
+    [data, loading],
+  );
 }

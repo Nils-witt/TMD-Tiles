@@ -1,5 +1,5 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
-import { Navigate, Outlet, Route, Routes, useParams } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes, useParams } from 'react-router';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { CssBaseline, StyledEngineProvider, ThemeProvider, useMediaQuery } from '@mui/material';
 import { AuthProvider } from './contexts/AuthProvider';
@@ -8,6 +8,7 @@ import IndexRedirect from './auth/IndexRedirect';
 import AdminOnlyRoute from './auth/AdminOnlyRoute';
 import RouteFallback from './components/RouteFallback';
 import LoginPage from './pages/LoginPage';
+import CallbackPage from './pages/CallbackPage';
 import NotFoundPage from './pages/NotFoundPage';
 import { createAppTheme } from './theme';
 import BaseLayout from './components/BaseLayout.tsx';
@@ -63,6 +64,7 @@ export default function App() {
                       <Route index element={<IndexRedirect />} />
                       <Route path={ROUTE_SEGMENTS.base}>
                         <Route path={ROUTE_SEGMENTS.login} element={<LoginPage />} />
+                        <Route path={ROUTE_SEGMENTS.callback} element={<CallbackPage />} />
                         <Route element={<ProtectedRoute />}>
                           <Route element={<BaseLayout />}>
                             <Route index element={<Navigate to={ROUTES.maps} replace />} />

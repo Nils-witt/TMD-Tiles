@@ -1,5 +1,4 @@
 import { useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { useApi } from '../../../hooks/useApi';
 import type { MapSummary } from '../../../api/types';
 import Modal from '../../../components/Modal';
@@ -23,7 +22,6 @@ export default function VersionsModalContent({
   onClose: () => void;
   onUploaded: () => void;
 }) {
-  const { t } = useTranslation();
   const api = useApi();
   const confirm = useConfirm();
   const { versions, reloadVersions } = useMap();
@@ -49,7 +47,7 @@ export default function VersionsModalContent({
     if (result.cancelled) return;
     if (!result.ok) {
       if (!result.unauthorized)
-        setError(result.errorText || t('versionsModal.uploadFailed', { status: result.status }));
+        setError(result.errorText || `request failed with status ${result.status}`);
     } else {
       reloadVersions();
       onUploaded();
@@ -76,9 +74,9 @@ export default function VersionsModalContent({
   const remove = async (version: string) => {
     if (!map) return;
     const ok = await confirm({
-      title: t('versionsModal.deleteTitle'),
-      message: t('versionsModal.deleteMessage', { version }),
-      confirmLabel: t('common.delete'),
+      title: 'Delete version',
+      message: `Delete version ${version}? Its tiles, geo objects and aliases are removed.`,
+      confirmLabel: 'Delete',
       destructive: true,
     });
     if (!ok) return;
@@ -94,7 +92,7 @@ export default function VersionsModalContent({
   return (
     <Modal
       open={!!map}
-      title={map ? t('versionsModal.title', { name: map.name }) : t('versionsModal.titleDefault')}
+      title={map ? `Versions — ${map.name}` : 'Versions'}
       onClose={onClose}
       headerExtra={
         <UploadVersionButton uploading={uploading} disabled={synced} onFile={handleUpload} />

@@ -1,6 +1,5 @@
 import { useRef } from 'react';
 import { Button } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import './UploadVersionButton.scss';
 
 export default function UploadVersionButton({
@@ -13,7 +12,6 @@ export default function UploadVersionButton({
   disabled?: boolean;
   onFile: (file: File | undefined) => void;
 }) {
-  const { t } = useTranslation();
   const inputRef = useRef<HTMLInputElement>(null);
 
   return (
@@ -23,7 +21,7 @@ export default function UploadVersionButton({
         disabled={uploading || disabled}
         onClick={() => inputRef.current?.click()}
       >
-        {t('uploadVersionButton.upload')}
+        Upload version
       </Button>
       <input
         ref={inputRef}

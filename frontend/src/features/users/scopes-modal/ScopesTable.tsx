@@ -8,7 +8,6 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { ApiKeyScope } from '../../../api/types';
 import './ScopesTable.scss';
 
@@ -21,16 +20,15 @@ export default function ScopesTable({
   mapName: (mapUuid: string) => string;
   onRemove: (mapId: string) => void;
 }) {
-  const { t } = useTranslation();
   return (
     <>
       <TableContainer>
         <Table size="small">
           <TableHead>
             <TableRow>
-              <TableCell>{t('addScopeForm.mapLabel')}</TableCell>
-              <TableCell>{t('scopesTable.versions')}</TableCell>
-              <TableCell>{t('mapsList.actions')}</TableCell>
+              <TableCell>Map</TableCell>
+              <TableCell>Versions</TableCell>
+              <TableCell>Actions</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -38,11 +36,11 @@ export default function ScopesTable({
               <TableRow key={s.mapUuid}>
                 <TableCell>{mapName(s.mapUuid)}</TableCell>
                 <TableCell>
-                  {s.versions && s.versions.length ? s.versions.join(', ') : t('common.all')}
+                  {s.versions && s.versions.length ? s.versions.join(', ') : 'All'}
                 </TableCell>
                 <TableCell>
                   <Button size="small" color="error" onClick={() => onRemove(s.mapUuid)}>
-                    {t('syncRemote.remove')}
+                    Remove
                   </Button>
                 </TableCell>
               </TableRow>
@@ -52,7 +50,7 @@ export default function ScopesTable({
       </TableContainer>
       {scopes.length === 0 && (
         <Typography variant="body2" color="text.secondary" className="scopes-table__empty">
-          {t('scopesTable.empty')}
+          No scope restrictions — this key can access every map its user can.
         </Typography>
       )}
     </>

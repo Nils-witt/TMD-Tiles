@@ -371,11 +371,11 @@ export function MapProvider({ children, uuid }: MapsProviderProps) {
       onSettled?: (succeeded: T[]) => void,
     ) => {
       const results = await Promise.allSettled(items.map(op));
-      onSettled?.(items.filter((_, i) => results[i].status === 'fulfilled'));
+      onSettled?.(items.filter((_, i) => results[i]!.status === 'fulfilled'));
       await reloadGeoObjects();
       const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
       if (failed.length > 0) {
-        const reason = failed[0].reason;
+        const reason = failed[0]!.reason;
         const detail = reason instanceof Error ? reason.message : String(reason);
         throw new Error(
           items.length === 1

@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Typography } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import { useApi } from '../../../hooks/useApi';
 import type { ApiKey } from '../../../api/types';
 import Modal from '../../../components/Modal';
@@ -23,7 +22,6 @@ export default function ScopesModal({
   onClose: () => void;
   onScopesChanged: () => void;
 }) {
-  const { t } = useTranslation();
   const api = useApi();
   const confirm = useConfirm();
   const { maps, mapName } = useMaps();
@@ -64,9 +62,10 @@ export default function ScopesModal({
   const removeScope = async (mapId: string) => {
     if (!username || !apiKey) return;
     const ok = await confirm({
-      title: t('scopesModal.removeTitle'),
-      message: t('scopesModal.removeMessage'),
-      confirmLabel: t('syncRemote.remove'),
+      title: 'Remove scope entry',
+      message:
+        "Remove this map from the key's scope? If it's the last entry, the key will be locked out of every map until you add another entry or clear its scope entirely.",
+      confirmLabel: 'Remove',
       destructive: true,
     });
     if (!ok) return;
@@ -83,9 +82,10 @@ export default function ScopesModal({
   const clearScope = async () => {
     if (!username || !apiKey) return;
     const ok = await confirm({
-      title: t('scopesModal.clearAllTitle'),
-      message: t('scopesModal.clearAllMessage'),
-      confirmLabel: t('scopesModal.clearAll'),
+      title: 'Clear all scope restrictions',
+      message:
+        'Clear all scope restrictions? This key will regain unrestricted access (same as its user).',
+      confirmLabel: 'Clear all',
       destructive: true,
     });
     if (!ok) return;
@@ -102,11 +102,7 @@ export default function ScopesModal({
   return (
     <Modal
       open={!!apiKey}
-      title={
-        apiKey
-          ? t('scopesModal.title', { name: apiKey.name || apiKey.id })
-          : t('scopesModal.titleDefault')
-      }
+      title={apiKey ? `Scopes — ${apiKey.name || apiKey.id}` : 'Scopes'}
       onClose={onClose}
     >
       <ErrorBanner message={error ?? loadError} />
@@ -121,7 +117,11 @@ export default function ScopesModal({
         onClear={clearScope}
       />
       <Typography variant="body2" color="text.secondary" className="scopes-modal-content__note">
-        {t('scopesModal.note')}
+        Once this key has any scope entry, it can only access the maps listed here — and, where a
+        version list is given, only those versions of that map — regardless of what its user could
+        otherwise do. Removing entries one at a time only ever narrows access further; a key with an
+        entry removed down to zero remains locked out. Use "Clear all" to explicitly restore
+        unrestricted access.
       </Typography>
     </Modal>
   );

@@ -1,5 +1,4 @@
 import { Alert } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { MapSummary } from '../../api/types.ts';
 import { isSyncedMap, syncSourceLabel } from './syncedMap.ts';
 
@@ -11,11 +10,10 @@ export default function SyncedMapNotice({
   map: MapSummary;
   className?: string;
 }) {
-  const { t } = useTranslation();
   if (!isSyncedMap(map)) return null;
   return (
     <Alert severity="info" className={className}>
-      {t('syncedMapNotice.message', { source: syncSourceLabel(map) })}
+      {`Synced from ${syncSourceLabel(map)}, so it is read-only here. Only its permissions and owner can be changed.`}
     </Alert>
   );
 }

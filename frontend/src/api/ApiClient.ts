@@ -1,12 +1,13 @@
 // The one place that talks to the tile server HTTP API. It owns:
 //   - request plumbing (auth header, JSON bodies, error mapping). On a 401 it
-//     first asks for the session to be renewed (single-use refresh token, see
-//     ApiClientOptions.refreshSession) and retries the request once; only if
-//     that fails is the session reported as expired,
+//     first asks for the access token to be renewed (with the provider's
+//     refresh token, see ApiClientOptions.refreshSession) and retries the
+//     request once; only if that fails is the session reported as expired,
 //   - one typed method per endpoint, so callers never build URLs or
 //     serialize bodies themselves.
-// The session itself (where the tokens are kept, when it ends) belongs to the
-// AuthProvider; the client only reads it through the options below.
+// The session itself (signing in at the provider, where the tokens are kept,
+// when it ends) belongs to the AuthProvider; the client only reads it through
+// the options below.
 
 import type { GeoJSON } from 'geojson';
 import type {
@@ -28,7 +29,7 @@ import type {
   GeoObjectGroup,
   Group,
   GroupInput,
-  LoginResponse,
+  KitToken,
   MapAlias,
   MapBounds,
   MapGrant,
@@ -39,6 +40,7 @@ import type {
   MapPermission,
   MapSummary,
   MapVersion,
+  McpScope,
   McpToken,
   McpTokenGrants,
   NearbyAddress,
@@ -46,9 +48,11 @@ import type {
   SyncLogEntry,
   SyncRemote,
   SyncRemoteInput,
+  UIConfig,
   User,
   VersionInfo,
 } from './types';
+import { grantsToScopes, scopesToGrants } from '../lib/mcpTokenGrants';
 
 export class ApiError extends Error {
   /** HTTP status of the failed response; 0 if there was none. */
@@ -79,15 +83,80 @@ export interface ApiClientOptions {
   /** The current bearer token. Read on every request, so a renewed token is
    * picked up without recreating the client. */
   getToken: () => string | null;
-  /** Renews the session after a 401. Resolves true if a new token is in
-   * place, false if the session can't be renewed (no or rejected refresh
-   * token); rejects on a transient failure, which leaves the session alone. */
+  /** Renews the access token after a 401. Resolves true if a new token is
+   * in place, false if the session can't be renewed (no refresh token, or
+   * the provider refused it); rejects on a transient failure (offline, the
+   * provider unreachable), which leaves the session alone. */
   refreshSession?: () => Promise<boolean>;
   /** Called when the server rejects the session and it can't be renewed. */
   onSessionExpired?: () => void;
 }
 
 const enc = encodeURIComponent;
+
+const API_TOKENS_PATH = '/api/tokens';
+const MCP_TOKENS_PATH = '/api/mcp-tokens';
+const serviceAccountTokensPath = (name: string) => `/api/service-accounts/${enc(name)}/tokens`;
+
+/** A token as tmd-kit's token routes send it. */
+interface KitTokenWire {
+  id: string;
+  name: string;
+  owner: string;
+  owner_kind: string;
+  hint: string;
+  created_at: string;
+  expires_at: string | null;
+  last_used_at: string | null;
+}
+
+interface KitMcpTokenWire extends KitTokenWire {
+  scopes: string[];
+}
+
+function fromTokenWire(w: KitTokenWire): KitToken {
+  return {
+    id: w.id,
+    name: w.name,
+    owner: w.owner,
+    ownerKind: w.owner_kind,
+    hint: w.hint,
+    createdAt: w.created_at,
+    expiresAt: w.expires_at ?? undefined,
+    lastUsedAt: w.last_used_at ?? undefined,
+  };
+}
+
+function fromMcpTokenWire(w: KitMcpTokenWire): McpToken {
+  return { ...fromTokenWire(w), scopes: w.scopes, grants: scopesToGrants(w.scopes) };
+}
+
+/** The message of a failed response: an RFC 9457 problem's detail (as
+ * tmd-kit's routes answer), else the body as it is. */
+async function errorText(res: Response): Promise<string> {
+  const text = await res.text();
+  if (res.headers.get('Content-Type')?.startsWith('application/problem+json')) {
+    try {
+      const problem = JSON.parse(text) as { detail?: string; title?: string };
+      return problem.detail || problem.title || text;
+    } catch {
+      return text;
+    }
+  }
+  return text;
+}
+
+/** GET /ui-config, which the UI needs before anyone can sign in. */
+export async function fetchUIConfig(): Promise<UIConfig> {
+  const res = await fetch('/ui-config');
+  if (!res.ok) {
+    throw new ApiError(
+      (await res.text()) || `loading the sign-in settings failed with status ${res.status}`,
+      res.status,
+    );
+  }
+  return (await res.json()) as UIConfig;
+}
 
 export class ApiClient {
   private options: ApiClientOptions;
@@ -130,7 +199,7 @@ export class ApiClient {
     }
 
     if (!res.ok) {
-      const text = await res.text();
+      const text = await errorText(res);
       throw new ApiError(text || `request failed with status ${res.status}`, res.status);
     }
 
@@ -160,42 +229,6 @@ export class ApiClient {
   }
 
   // ---- unauthenticated ---------------------------------------------------
-
-  /** POST /refresh: trades a refresh token for a new token pair. Refresh
-   * tokens are single-use, so the returned one replaces the one passed in.
-   * Rejects with status 400/401 if it is invalid, expired or already used. */
-  async refresh(refreshToken: string): Promise<LoginResponse> {
-    const res = await fetch('/refresh', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: refreshToken }),
-    });
-    if (!res.ok) {
-      throw new ApiError(
-        (await res.text()) || `refresh failed with status ${res.status}`,
-        res.status,
-      );
-    }
-    return (await res.json()) as LoginResponse;
-  }
-
-  /** POST /logout: ends the login session the refresh token belongs to, so
-   * its tokens stop working on the server too. `keepalive` lets the request
-   * finish even if the page navigates away right after. */
-  async logout(refreshToken: string): Promise<void> {
-    const res = await fetch('/logout', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: refreshToken }),
-      keepalive: true,
-    });
-    if (!res.ok) {
-      throw new ApiError(
-        (await res.text()) || `logout failed with status ${res.status}`,
-        res.status,
-      );
-    }
-  }
 
   private async getPublicJson<T>(path: string): Promise<T> {
     const res = await fetch(path);
@@ -296,7 +329,7 @@ export class ApiClient {
     return window.location.origin + `/maps/${mapUuid}/version/${enc(version)}/{z}/{x}/{y}.png`;
   }
 
-  /** For MapLibre's `transformRequest`: attaches the session token as an
+  /** For MapLibre's `transformRequest`: attaches the access token as an
    * Authorization header (keeping it out of URLs, access logs and Referer),
    * and only to requests to this server. */
   authorizeTileRequest(url: string): { url: string; headers?: Record<string, string> } {
@@ -623,52 +656,76 @@ export class ApiClient {
     return this.del(`/users/${enc(username)}/api-keys/${keyId}/scopes`);
   }
 
-  // ---- MCP tokens (the caller's own) -------------------------------------
+  // ---- tokens (tmd-kit's token routes) ------------------------------------
 
-  listMcpTokens(): Promise<McpToken[]> {
-    return this.getJson('/mcp-tokens');
+  /** The caller's own active MCP tokens. */
+  async listMcpTokens(): Promise<McpToken[]> {
+    const res = await this.getJson<{ tokens: KitMcpTokenWire[] }>(MCP_TOKENS_PATH);
+    return res.tokens.map(fromMcpTokenWire);
   }
 
   /** `expiresAt` null: valid until revoked. */
-  createMcpToken(input: {
+  async createMcpToken(input: {
     name: string;
     expiresAt: string | null;
     grants: McpTokenGrants;
   }): Promise<CreatedMcpToken> {
-    return this.sendJsonForJson('/mcp-tokens', 'POST', input);
+    const created = await this.sendJsonForJson<KitMcpTokenWire & { token: string }>(
+      MCP_TOKENS_PATH,
+      'POST',
+      { name: input.name, expires_at: input.expiresAt, scopes: grantsToScopes(input.grants) },
+    );
+    return { ...fromMcpTokenWire(created), token: created.token };
   }
 
   deleteMcpToken(id: string): Promise<void> {
-    return this.del(`/mcp-tokens/${enc(id)}`);
+    return this.del(`${MCP_TOKENS_PATH}/${enc(id)}`);
   }
 
-  // ---- API tokens --------------------------------------------------------
+  /** The scopes an MCP token may be granted. */
+  async listMcpScopes(): Promise<McpScope[]> {
+    const res = await this.getJson<{ scopes: McpScope[] }>(`${MCP_TOKENS_PATH}/scopes`);
+    return res.scopes;
+  }
 
   /** The caller's own active API tokens. */
   listApiTokens(): Promise<ApiToken[]> {
-    return this.getJson('/api-tokens');
+    return this.listKitTokens(API_TOKENS_PATH);
   }
 
   createApiToken(input: ApiTokenInput): Promise<CreatedApiToken> {
-    return this.sendJsonForJson('/api-tokens', 'POST', input);
+    return this.createKitToken(API_TOKENS_PATH, input);
   }
 
   deleteApiToken(id: string): Promise<void> {
-    return this.del(`/api-tokens/${enc(id)}`);
+    return this.del(`${API_TOKENS_PATH}/${enc(id)}`);
   }
 
-  /** GET /users/{username}/api-tokens (admin-only). */
-  listUserApiTokens(username: string): Promise<ApiToken[]> {
-    return this.getJson(`/users/${enc(username)}/api-tokens`);
+  /** The API tokens of the service account `name` (admin group only). Its
+   * account is created on first use. */
+  listServiceAccountTokens(name: string): Promise<ApiToken[]> {
+    return this.listKitTokens(serviceAccountTokensPath(name));
   }
 
-  /** POST /users/{username}/api-tokens (admin-only): a token acting as `username`. */
-  createUserApiToken(username: string, input: ApiTokenInput): Promise<CreatedApiToken> {
-    return this.sendJsonForJson(`/users/${enc(username)}/api-tokens`, 'POST', input);
+  createServiceAccountToken(name: string, input: ApiTokenInput): Promise<CreatedApiToken> {
+    return this.createKitToken(serviceAccountTokensPath(name), input);
   }
 
-  deleteUserApiToken(username: string, id: string): Promise<void> {
-    return this.del(`/users/${enc(username)}/api-tokens/${enc(id)}`);
+  deleteServiceAccountToken(name: string, id: string): Promise<void> {
+    return this.del(`${serviceAccountTokensPath(name)}/${enc(id)}`);
+  }
+
+  private async listKitTokens(path: string): Promise<ApiToken[]> {
+    const res = await this.getJson<{ tokens: KitTokenWire[] }>(path);
+    return res.tokens.map(fromTokenWire);
+  }
+
+  private async createKitToken(path: string, input: ApiTokenInput): Promise<CreatedApiToken> {
+    const created = await this.sendJsonForJson<KitTokenWire & { token: string }>(path, 'POST', {
+      name: input.name,
+      expires_at: input.expiresAt,
+    });
+    return { ...fromTokenWire(created), token: created.token };
   }
 
   // ---- groups ------------------------------------------------------------

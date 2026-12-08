@@ -12,7 +12,6 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import CopyButton from '../../components/CopyButton';
 import './ApiTokenSecretDialog.scss';
 
@@ -29,7 +28,6 @@ export default function ApiTokenSecretDialog({
   token: string | null;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
   const [saved, setSaved] = useState(false);
 
   const example = `curl -H "Authorization: Bearer ${token ?? ''}" ${window.location.origin}/maps`;
@@ -41,12 +39,15 @@ export default function ApiTokenSecretDialog({
 
   return (
     <Dialog open={token !== null} maxWidth="md" fullWidth aria-labelledby="api-token-secret-title">
-      <DialogTitle id="api-token-secret-title">{t('apiTokens.secretTitle')}</DialogTitle>
+      <DialogTitle id="api-token-secret-title">Save your API token</DialogTitle>
       <DialogContent>
         <Stack spacing={2}>
-          <Alert severity="warning">{t('apiTokens.secretWarning')}</Alert>
+          <Alert severity="warning">
+            This token is shown exactly once. The server only keeps a hash of it, so a lost token
+            can't be recovered — revoke it and create a new one.
+          </Alert>
           <TextField
-            label={t('mcpTokens.tokenLabel')}
+            label="Token"
             fullWidth
             value={token ?? ''}
             slotProps={{ input: { readOnly: true }, htmlInput: monospace }}
@@ -56,10 +57,12 @@ export default function ApiTokenSecretDialog({
             <CopyButton text={token ?? ''} />
           </Stack>
           <Typography variant="body2" color="text.secondary">
-            {t('apiTokens.usage')}
+            {
+              "Send it as “Authorization: Bearer <token>”, or as “?token=<token>” where a header can't be set, such as in tile URLs. For example:"
+            }
           </Typography>
           <TextField
-            label={t('apiTokens.exampleLabel')}
+            label="Example"
             multiline
             fullWidth
             value={example}
@@ -74,10 +77,10 @@ export default function ApiTokenSecretDialog({
       <DialogActions className="api-token-secret-dialog__actions">
         <FormControlLabel
           control={<Checkbox checked={saved} onChange={(e) => setSaved(e.target.checked)} />}
-          label={t('mcpTokens.savedConfirm')}
+          label="I have saved this token"
         />
         <Button variant="contained" disabled={!saved} onClick={close}>
-          {t('privateKeyDialog.done')}
+          Done
         </Button>
       </DialogActions>
     </Dialog>

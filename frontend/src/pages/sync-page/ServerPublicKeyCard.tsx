@@ -1,21 +1,22 @@
 import { Paper, Stack, TextField, Typography } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import CopyButton from '../../components/CopyButton';
 import ErrorBanner from '../../components/ErrorBanner';
 import { useServerPublicKey } from '../../hooks/useServerPublicKey';
 import './ServerPublicKeyCard.scss';
 
 export default function ServerPublicKeyCard() {
-  const { t } = useTranslation();
   const { publicKeyPem, serverUuid, error } = useServerPublicKey();
 
   return (
     <Paper className="server-public-key-card">
       <Typography variant="h6" component="h2" gutterBottom>
-        {t('serverPublicKeyCard.title')}
+        This server's public key
       </Typography>
       <Typography variant="body2" color="text.secondary" className="server-public-key-card__note">
-        {t('serverPublicKeyCard.note')}
+        Generated once on first startup and persisted across restarts. Every sync remote below
+        authenticates with this same key and server UUID — register both as an API key for a user on
+        each remote tile server instance you want to pull from (via that instance's "API keys"
+        button on its Users tab, using this server's UUID as the key's ID).
       </Typography>
       <TextField
         fullWidth
@@ -35,7 +36,7 @@ export default function ServerPublicKeyCard() {
         <TextField
           fullWidth
           size="small"
-          label={t('serverPublicKeyCard.serverUuidLabel')}
+          label="Server UUID"
           value={serverUuid}
           slotProps={{ input: { readOnly: true } }}
         />

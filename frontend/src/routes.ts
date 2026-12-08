@@ -4,6 +4,7 @@
 export const ROUTE_SEGMENTS = {
   base: 'ui',
   login: 'login',
+  callback: 'callback',
   maps: 'maps',
   users: 'users',
   groups: 'groups',
@@ -18,6 +19,7 @@ const BASE = `/${ROUTE_SEGMENTS.base}`;
 export const ROUTES = {
   root: BASE,
   login: `${BASE}/${ROUTE_SEGMENTS.login}`,
+  callback: `${BASE}/${ROUTE_SEGMENTS.callback}`,
   maps: `${BASE}/${ROUTE_SEGMENTS.maps}`,
   map: (mapUuid: string) => `${BASE}/${ROUTE_SEGMENTS.maps}/${mapUuid}`,
   users: `${BASE}/${ROUTE_SEGMENTS.users}`,

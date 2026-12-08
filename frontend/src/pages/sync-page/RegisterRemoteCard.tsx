@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from 'react';
 import { Button, Checkbox, FormControlLabel, Paper, Stack, Typography } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import { useApi } from '../../hooks/useApi';
 import { useSyncRemotes } from '../../hooks/useSyncRemotes';
 import RemoteFormFields from './RemoteFormFields';
@@ -19,7 +18,6 @@ export default function RegisterRemoteCard({
   /** Receives the failure message (or null when a new attempt starts). */
   onError: (message: string | null) => void;
 }) {
-  const { t } = useTranslation();
   const api = useApi();
   const { reloadRemotes } = useSyncRemotes();
 
@@ -30,7 +28,7 @@ export default function RegisterRemoteCard({
     e.preventDefault();
     const pollIntervalSec = parsePollInterval(values.pollIntervalSec);
     if (pollIntervalSec === null) {
-      onError(t('syncRemote.pollIntervalError'));
+      onError('Poll interval must be a whole number of seconds, at least 1.');
       return;
     }
     onError(null);
@@ -58,10 +56,13 @@ export default function RegisterRemoteCard({
   return (
     <Paper className="register-remote-card">
       <Typography variant="h6" component="h2" gutterBottom>
-        {t('registerRemoteCard.title')}
+        Register sync remote
       </Typography>
       <Typography variant="body2" color="text.secondary" className="register-remote-card__note">
-        {t('registerRemoteCard.note')}
+        Pulls a full mirror of every map visible to a registered API key on another tile server
+        instance — versions and aliases included, under the same map UUIDs. This server signs its
+        own short-lived JWTs using its persistent key pair and server UUID shown above; register
+        that public key as an API key under that same server UUID for a user on the remote instance.
       </Typography>
       <Stack
         component="form"
@@ -77,10 +78,10 @@ export default function RegisterRemoteCard({
         />
         <FormControlLabel
           control={<Checkbox checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />}
-          label={t('syncRemote.enabled')}
+          label="Enabled"
         />
         <Button type="submit" variant="contained">
-          {t('registerRemoteCard.register')}
+          Register
         </Button>
       </Stack>
     </Paper>

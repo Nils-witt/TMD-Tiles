@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { useApi } from '../../../hooks/useApi';
 import type { MapSummary } from '../../../api/types';
 import { useGroupDirectory } from '../../../hooks/useGroupDirectory';
@@ -9,7 +8,6 @@ import { pickGrant, type GrantFormState } from './grantForm';
 
 /** The per-group grants on a map. */
 export default function GroupPermissionsSection({ map }: { map: MapSummary }) {
-  const { t } = useTranslation();
   const api = useApi();
   const { groups, groupName } = useGroupDirectory();
   const {
@@ -46,12 +44,12 @@ export default function GroupPermissionsSection({ map }: { map: MapSummary }) {
 
   return (
     <GrantList
-      title={t('permissionsPanel.groupTitle')}
-      subjectLabel={t('permissionsPanel.subjectGroup')}
+      title="Group permissions"
+      subjectLabel="Group"
       entries={entries}
       candidates={candidates}
       error={error ?? loadError}
-      emptyText={t('permissionsPanel.emptyGroups')}
+      emptyText="No per-group grants yet."
       onSave={save}
       onRevoke={revoke}
     />

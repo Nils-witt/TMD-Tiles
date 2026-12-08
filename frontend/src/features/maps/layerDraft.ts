@@ -63,19 +63,24 @@ export function canFinishShape(draft: LayerDraft): boolean {
   return isShapeTool(draft.tool) && draft.vertices.length >= MIN_VERTICES[draft.tool];
 }
 
+/** A position's longitude and latitude: RFC 7946 positions have at least two elements. */
+function xy(position: Position | undefined): [number, number] {
+  return position as [number, number];
+}
+
 /** Twice the signed area of the ring: positive when it runs counter-clockwise. */
 function ringArea(ring: readonly Position[]): number {
   let sum = 0;
   for (let i = 0; i < ring.length; i++) {
-    const [x1, y1] = ring[i];
-    const [x2, y2] = ring[(i + 1) % ring.length];
+    const [x1, y1] = xy(ring[i]);
+    const [x2, y2] = xy(ring[(i + 1) % ring.length]);
     sum += x1 * y2 - x2 * y1;
   }
   return sum;
 }
 
 function closeRing(ring: readonly Position[]): Position[] {
-  return [...ring, ring[0]];
+  return [...ring, ring[0]!];
 }
 
 function polygonFeature(vertices: readonly Position[]): Feature {
@@ -210,20 +215,23 @@ function replaceAt<T>(items: readonly T[], index: number, item: T): T[] {
 function withPositions(geometry: Geometry, part: Part, positions: Position[]): Geometry {
   switch (geometry.type) {
     case 'Point':
-      return { ...geometry, coordinates: positions[0] };
+      return { ...geometry, coordinates: positions[0]! };
     case 'MultiPoint':
     case 'LineString':
       return { ...geometry, coordinates: positions };
     case 'MultiLineString':
-      return { ...geometry, coordinates: replaceAt(geometry.coordinates, part.path[0], positions) };
+      return {
+        ...geometry,
+        coordinates: replaceAt(geometry.coordinates, part.path[0]!, positions),
+      };
     case 'Polygon':
       return {
         ...geometry,
-        coordinates: replaceAt(geometry.coordinates, part.path[0], closeRing(positions)),
+        coordinates: replaceAt(geometry.coordinates, part.path[0]!, closeRing(positions)),
       };
     case 'MultiPolygon': {
-      const [p, i] = part.path;
-      const polygon = replaceAt(geometry.coordinates[p], i, closeRing(positions));
+      const [p, i] = part.path as [number, number];
+      const polygon = replaceAt(geometry.coordinates[p]!, i, closeRing(positions));
       return { ...geometry, coordinates: replaceAt(geometry.coordinates, p, polygon) };
     }
     default:
@@ -251,8 +259,8 @@ export function draftHandles(draft: LayerDraft): Handle[] {
     if (!linear) return;
     const segments = closed ? positions.length : positions.length - 1;
     for (let i = 0; i < segments; i++) {
-      const [x1, y1] = positions[i];
-      const [x2, y2] = positions[(i + 1) % positions.length];
+      const [x1, y1] = xy(positions[i]);
+      const [x2, y2] = xy(positions[(i + 1) % positions.length]);
       handles.push({
         id: `m:${p}:${i}`,
         kind: 'midpoint',
@@ -271,7 +279,7 @@ function editPart(
   handleId: string,
   edit: (positions: Position[], part: Part, kind: string, index: number) => Position[] | null,
 ): LayerDraft {
-  const [kind, partIndex, index] = handleId.split(':');
+  const [kind = '', partIndex, index] = handleId.split(':');
   const selected = draft.selected;
   const target = selected == null ? undefined : draft.features[selected];
   if (selected == null || !target?.geometry) return draft;

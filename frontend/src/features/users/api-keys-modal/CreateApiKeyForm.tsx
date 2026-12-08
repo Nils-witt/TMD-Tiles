@@ -1,5 +1,4 @@
 import { Button, Stack, TextField } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import { isUuidV7 } from '../../../lib/uuid';
 import './CreateApiKeyForm.scss';
 
@@ -22,28 +21,27 @@ export default function CreateApiKeyForm({
   onGenerate: () => void;
   onCreate: () => void;
 }) {
-  const { t } = useTranslation();
   const idInvalid = id.trim() !== '' && !isUuidV7(id);
   return (
     <Stack direction="row" spacing={2} useFlexGap className="create-api-key-form">
       <TextField
-        label={t('createApiKeyForm.idLabel')}
+        label="Key ID"
         size="small"
-        placeholder={t('createApiKeyForm.idPlaceholder')}
+        placeholder="UUIDv7 — defaults to a fresh one"
         value={id}
         error={idInvalid}
-        helperText={idInvalid ? t('createApiKeyForm.idNotV7') : undefined}
+        helperText={idInvalid ? 'Must be a UUIDv7' : undefined}
         onChange={(e) => onIdChange(e.target.value)}
       />
       <TextField
-        label={t('common.name')}
+        label="Name"
         size="small"
-        placeholder={t('createApiKeyForm.namePlaceholder')}
+        placeholder="e.g. edge-server-01 sync"
         value={name}
         onChange={(e) => onNameChange(e.target.value)}
       />
       <TextField
-        label={t('createApiKeyForm.publicKeyLabel')}
+        label="Public key (PEM)"
         multiline
         minRows={3}
         placeholder="-----BEGIN PUBLIC KEY-----..."
@@ -52,13 +50,13 @@ export default function CreateApiKeyForm({
         value={pubkey}
         onChange={(e) => onPubkeyChange(e.target.value)}
       />
-      <Button onClick={onGenerate}>{t('createApiKeyForm.generateKeyPair')}</Button>
+      <Button onClick={onGenerate}>Generate key pair</Button>
       <Button
         variant="contained"
         disabled={!id.trim() || idInvalid || !name.trim() || !pubkey.trim()}
         onClick={onCreate}
       >
-        {t('common.create')}
+        Create
       </Button>
     </Stack>
   );

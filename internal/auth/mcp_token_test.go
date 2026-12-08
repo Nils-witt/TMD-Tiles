@@ -8,7 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"nilswitt.dev/tileserve-go/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 // fakeMCPTokens resolves goodMCPToken to a token of testUsername and fails

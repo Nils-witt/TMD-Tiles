@@ -4,8 +4,8 @@ import (
 	"context"
 
 	"github.com/google/uuid"
-	"nilswitt.dev/tileserve-go/internal/requestlog"
-	"nilswitt.dev/tileserve-go/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/requestlog"
+	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 type contextKey string

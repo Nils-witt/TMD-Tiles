@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"nilswitt.dev/tileserve-go/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 // As the store hands grants out (see store.MCPTokenAccess), write and delete

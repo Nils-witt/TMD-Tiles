@@ -6,10 +6,10 @@ import (
 	"log/slog"
 	"net/http"
 
-	"nilswitt.dev/tileserve-go/internal/auth"
-	"nilswitt.dev/tileserve-go/internal/events"
-	"nilswitt.dev/tileserve-go/internal/httputil"
-	"nilswitt.dev/tileserve-go/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/auth"
+	"nilswitt.dev/tmd-tiles/internal/events"
+	"nilswitt.dev/tmd-tiles/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 // Record logs c as an audit entry for r's user and publishes it to WebSocket

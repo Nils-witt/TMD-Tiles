@@ -511,13 +511,13 @@
   },
   "registerRemoteCard": {
     "title": "Sync-Gegenstelle registrieren",
-    "note": "Zieht eine vollständige Spiegelung aller für einen registrierten API-Schlüssel sichtbaren Karten von einer anderen tileserve-go-Instanz — inklusive Versionen und Aliasse, unter denselben Karten-UUIDs. Dieser Server signiert eigene kurzlebige JWTs mit dem oben gezeigten dauerhaften Schlüsselpaar und seiner Server-UUID; registrieren Sie diesen öffentlichen Schlüssel unter derselben Server-UUID als API-Schlüssel für einen Benutzer auf der entfernten Instanz.",
+    "note": "Zieht eine vollständige Spiegelung aller für einen registrierten API-Schlüssel sichtbaren Karten von einer anderen tile server-Instanz — inklusive Versionen und Aliasse, unter denselben Karten-UUIDs. Dieser Server signiert eigene kurzlebige JWTs mit dem oben gezeigten dauerhaften Schlüsselpaar und seiner Server-UUID; registrieren Sie diesen öffentlichen Schlüssel unter derselben Server-UUID als API-Schlüssel für einen Benutzer auf der entfernten Instanz.",
     "register": "Registrieren"
   },
   "serverPublicKeyCard": {
     "title": "Der öffentliche Schlüssel dieses Servers",
     "serverUuidLabel": "Server-UUID",
-    "note": "Einmalig beim ersten Start erzeugt und über Neustarts hinweg erhalten. Jede Sync-Gegenstelle unten authentifiziert sich mit demselben Schlüssel und derselben Server-UUID — registrieren Sie beide als API-Schlüssel für einen Benutzer auf jeder entfernten tileserve-go-Instanz, von der Sie synchronisieren möchten (über den Button „API-Schlüssel“ auf deren Benutzer-Tab, mit der UUID dieses Servers als Schlüssel-ID)."
+    "note": "Einmalig beim ersten Start erzeugt und über Neustarts hinweg erhalten. Jede Sync-Gegenstelle unten authentifiziert sich mit demselben Schlüssel und derselben Server-UUID — registrieren Sie beide als API-Schlüssel für einen Benutzer auf jeder entfernten tile server-Instanz, von der Sie synchronisieren möchten (über den Button „API-Schlüssel“ auf deren Benutzer-Tab, mit der UUID dieses Servers als Schlüssel-ID)."
   },
   "syncRemote": {
     "pollIntervalError": "Das Abrufintervall muss eine ganze Zahl von Sekunden sein, mindestens 1.",
@@ -616,7 +616,7 @@
     "revokeTitle": "API-Schlüssel widerrufen",
     "revokeMessage": "Diesen API-Schlüssel widerrufen? Alles, was ihn noch verwendet, verliert sofort den Zugriff.",
     "registeredPrefix": "API-Schlüssel registriert. Schlüssel-ID (als JWT-„kid“ beim Signieren von Tokens verwenden; „aud“ auf die UUID dieses Servers setzen, die /version anzeigt):",
-    "note": "Der Schlüssel authentifiziert sich als dieser Benutzer (dessen volle Berechtigungen gelten, eingeschränkt durch „Scopes“ unten, falls gesetzt), erreicht aber nie Admin-Funktionen, auch nicht für einen Admin. Der Aufrufer erzeugt sein eigenes RSA-Schlüsselpaar und signiert kurzlebige JWTs mit der privaten Hälfte, jeweils mit der UUID dieses Servers (von /version angezeigt) als „aud“ — dieser Server speichert nur je die öffentliche Hälfte. Klicken Sie auf „Schlüsselpaar generieren“, damit dieser Server eines für Sie erzeugt (der private Schlüssel wird genau einmal angezeigt, kopieren Sie ihn sofort), oder fügen Sie einen anderswo erzeugten öffentlichen Schlüssel ein. Die Schlüssel-ID ist standardmäßig eine neue zufällige UUID; wenn Sie einen anderen tileserve-go-Server als Sync-Client registrieren, ersetzen Sie sie durch die eigene UUID dieses Servers (auf dessen Sync-Seite angezeigt), da er damit seine Sync-Anfragen signiert."
+    "note": "Der Schlüssel authentifiziert sich als dieser Benutzer (dessen volle Berechtigungen gelten, eingeschränkt durch „Scopes“ unten, falls gesetzt), erreicht aber nie Admin-Funktionen, auch nicht für einen Admin. Der Aufrufer erzeugt sein eigenes RSA-Schlüsselpaar und signiert kurzlebige JWTs mit der privaten Hälfte, jeweils mit der UUID dieses Servers (von /version angezeigt) als „aud“ — dieser Server speichert nur je die öffentliche Hälfte. Klicken Sie auf „Schlüsselpaar generieren“, damit dieser Server eines für Sie erzeugt (der private Schlüssel wird genau einmal angezeigt, kopieren Sie ihn sofort), oder fügen Sie einen anderswo erzeugten öffentlichen Schlüssel ein. Die Schlüssel-ID ist standardmäßig eine neue zufällige UUID; wenn Sie einen anderen tile server-Server als Sync-Client registrieren, ersetzen Sie sie durch die eigene UUID dieses Servers (auf dessen Sync-Seite angezeigt), da er damit seine Sync-Anfragen signiert."
   },
   "apiKeysTable": {
     "lastUsed": "Zuletzt verwendet",

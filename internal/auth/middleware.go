@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"nilswitt.dev/tileserve-go/internal/auth/jwt"
-	"nilswitt.dev/tileserve-go/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/auth/jwt"
+	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 // APITokenResolver resolves an API token (see store.CreateAPIToken) to who it

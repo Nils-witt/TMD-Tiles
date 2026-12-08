@@ -15,8 +15,8 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 
-	authjwt "nilswitt.dev/tileserve-go/internal/auth/jwt"
-	"nilswitt.dev/tileserve-go/internal/store"
+	authjwt "nilswitt.dev/tmd-tiles/internal/auth/jwt"
+	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 const testUsername = "alice"

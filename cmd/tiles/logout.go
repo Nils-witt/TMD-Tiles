@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"nilswitt.dev/tileserve-go/internal/events"
-	"nilswitt.dev/tileserve-go/internal/logout"
-	"nilswitt.dev/tileserve-go/internal/logoutbus"
-	"nilswitt.dev/tileserve-go/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/events"
+	"nilswitt.dev/tmd-tiles/internal/logout"
+	"nilswitt.dev/tmd-tiles/internal/logoutbus"
+	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 // LogoutConfig shares OpenID Connect back-channel logouts with the other
@@ -74,7 +74,7 @@ func startLogouts(ctx context.Context, config LogoutConfig, st *store.Store, hub
 
 	if config.AMQPURL != "" {
 		bus = logoutbus.New(logoutbus.Options{
-			URL: config.AMQPURL, Exchange: config.Exchange, Queue: config.Queue, Name: "tileserve-go " + instanceName,
+			URL: config.AMQPURL, Exchange: config.Exchange, Queue: config.Queue, Name: "tmd-tiles " + instanceName,
 		})
 		deps.Broadcast = bus
 	} else {

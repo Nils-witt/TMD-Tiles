@@ -11,9 +11,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tileserve-go/internal/httputil"
-	"nilswitt.dev/tileserve-go/internal/store"
-	"nilswitt.dev/tileserve-go/internal/tilearchive"
+	"nilswitt.dev/tmd-tiles/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/tilearchive"
 )
 
 // reconcileInterval: there's no config-change push, so Manager polls

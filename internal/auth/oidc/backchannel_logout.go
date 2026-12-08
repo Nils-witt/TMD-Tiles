@@ -10,8 +10,8 @@ import (
 	"net/http"
 	"time"
 
-	"nilswitt.dev/tileserve-go/internal/httputil"
-	"nilswitt.dev/tileserve-go/internal/logout"
+	"nilswitt.dev/tmd-tiles/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/logout"
 )
 
 // backchannelLogoutEvent in the "events" claim tells a logout token apart from

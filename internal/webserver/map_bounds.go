@@ -7,10 +7,10 @@ import (
 	"net/http"
 
 	"github.com/google/uuid"
-	"nilswitt.dev/tileserve-go/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/httputil"
 
-	"nilswitt.dev/tileserve-go/internal/store"
-	"nilswitt.dev/tileserve-go/internal/tilearchive"
+	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/tilearchive"
 )
 
 // tileBounds' center and MinZoom make a map preview's initial view: MinZoom is

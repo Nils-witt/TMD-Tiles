@@ -3,8 +3,8 @@ package webserver
 import (
 	"net/http"
 
-	"nilswitt.dev/tileserve-go/internal/httputil"
-	"nilswitt.dev/tileserve-go/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 // PermissionsCollectionHandler serves GET /permissions (admin-only): every

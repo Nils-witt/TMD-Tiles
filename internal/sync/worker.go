@@ -9,8 +9,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tileserve-go/internal/store"
-	"nilswitt.dev/tileserve-go/internal/tilearchive"
+	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/tilearchive"
 )
 
 // defaultPollInterval keeps a worker from busy-looping if the interval is

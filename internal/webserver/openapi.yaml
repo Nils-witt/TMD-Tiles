@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: tileserve-go
+  title: TMD tile server (tmd-tiles)
   description: >
     A small Go HTTP server for managing maps and their versioned tile uploads,
     backed by Postgres and secured with JWT authentication. Maps have
@@ -33,7 +33,7 @@ tags:
   - name: api-keys
     description: Admin-only API key management, for server-to-server authentication
   - name: sync
-    description: Admin-only configuration and control of pulling a full mirror from remote tileserve-go instances
+    description: Admin-only configuration and control of pulling a full mirror from remote tile server instances
   - name: audit-logs
     description: Admin-only read access to the recorded history of mutating admin/API actions
   - name: files
@@ -1687,7 +1687,7 @@ paths:
         Requires the acting user's `is_admin` permission. The registered key
         authenticates as the target user (their full global and per-map
         permissions apply) — intended for a service account used by a
-        remote tileserve-go instance's sync puller (see `POST
+        remote tile server instance's sync puller (see `POST
         /sync/remotes`), not for human login. The caller generates its own
         RSA key pair and submits only `publicKeyPem`; this server never
         sees the private half. See `POST /keys/generate` for a convenience
@@ -2139,7 +2139,7 @@ paths:
         half of the RSA-4096 key pair this server generated for itself on
         first startup and persists across restarts (see the `-keys-dir`
         startup flag). Register it wherever this server needs to authenticate
-        itself, e.g. as an API key for a user on a remote tileserve-go
+        itself, e.g. as an API key for a user on a remote tile server
         instance this server syncs from.
       responses:
         "200":
@@ -2330,7 +2330,7 @@ paths:
         when the version is uploaded, synced or copied and served as a file
         (supporting `Range` requests); for a version stored before that
         whose zip hasn't been backfilled yet, it is streamed on the fly. This is the endpoint a
-        remote tileserve-go instance calls when another instance configures
+        remote tile server instance calls when another instance configures
         it as a sync source (see `POST /sync/remotes`). Requires view access
         to this map (see `GET /maps`); unlike the raw tile-file route, this
         is never reachable anonymously even if `anonymousAllowed` is set.
@@ -3848,7 +3848,7 @@ components:
             (any other version is rejected with `400`; keys registered
             before this rule keep working). Also the JWT `kid` header the
             caller sets when signing an API key token. When registering
-            another tileserve-go instance as a sync client, use its
+            another tile server instance as a sync client, use its
             `serverUuid` (see `GET /version`).
         name:
           type: string
@@ -4034,7 +4034,7 @@ components:
         baseUrl:
           type: string
           description: >-
-            Base URL of the remote tileserve-go instance, e.g.
+            Base URL of the remote tile server instance, e.g.
             "https://source.example.com". It must be an absolute https:// URL
             without credentials, query or fragment; plain http:// is
             accepted only if the server runs with -sync-allow-http. Creating

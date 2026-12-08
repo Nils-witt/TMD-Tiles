@@ -24,8 +24,8 @@ import (
 
 	amqp "github.com/rabbitmq/amqp091-go"
 
-	"nilswitt.dev/tileserve-go/internal/amqpconn"
-	"nilswitt.dev/tileserve-go/internal/logout"
+	"nilswitt.dev/tmd-tiles/internal/amqpconn"
+	"nilswitt.dev/tmd-tiles/internal/logout"
 )
 
 // SchemaVersion is the version of Message this package writes and reads.

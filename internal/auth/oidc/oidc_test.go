@@ -11,7 +11,7 @@ import (
 
 	"golang.org/x/oauth2"
 
-	"nilswitt.dev/tileserve-go/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 const uiDefaultPath = "/ui/"

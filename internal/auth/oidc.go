@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"nilswitt.dev/tileserve-go/internal/auth/oidc"
+	"nilswitt.dev/tmd-tiles/internal/auth/oidc"
 )
 
 // ApplicationOIDCConfig configures the OpenID Connect login, the only way to

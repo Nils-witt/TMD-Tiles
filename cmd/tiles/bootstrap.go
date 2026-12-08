@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"path/filepath"
 
-	"nilswitt.dev/tileserve-go/internal/secrets"
+	"nilswitt.dev/tmd-tiles/internal/secrets"
 )
 
 // loadJWTSecret returns the configured login JWT secret, refusing a short

@@ -7,63 +7,36 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-
-	"nilswitt.dev/tileserve-go/internal/version"
+	"nilswitt.dev/tmd-kit/buildinfo"
 )
 
 const testCommit = "abc1234"
 
 var testServerUUID = uuid.New()
 
-//nolint:paralleltest // subtests mutate the shared package-level version.Version/version.Commit and must run sequentially
 func TestVersionHandler(t *testing.T) {
-	origVersion, origCommit := version.Version, version.Commit
+	t.Parallel()
 
-	t.Cleanup(func() { version.Version, version.Commit = origVersion, origCommit })
+	build := buildinfo.Info{Version: "v1.2.3", Commit: testCommit}
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/version", nil)
+	w := httptest.NewRecorder()
+	VersionHandler(build, "", testServerUUID, nil).ServeHTTP(w, r)
 
-	t.Run("untagged build omits version", func(t *testing.T) {
-		version.Version = ""
-		version.Commit = testCommit
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
+	}
 
-		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/version", nil)
-		w := httptest.NewRecorder()
-		VersionHandler("", testServerUUID, nil).ServeHTTP(w, r)
+	var body versionResponse
+	if err := json.NewDecoder(w.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
 
-		if w.Code != http.StatusOK {
-			t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
-		}
-
-		var body versionResponse
-		if err := json.NewDecoder(w.Body).Decode(&body); err != nil {
-			t.Fatalf("decode response: %v", err)
-		}
-
-		if body.Commit != testCommit || body.Version != "" {
-			t.Fatalf("body = %+v, want commit=abc1234 version=\"\"", body)
-		}
-	})
-
-	t.Run("tagged build includes version", func(t *testing.T) {
-		version.Version = "v1.2.3"
-		version.Commit = testCommit
-
-		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/version", nil)
-		w := httptest.NewRecorder()
-		VersionHandler("", testServerUUID, nil).ServeHTTP(w, r)
-
-		var body versionResponse
-		if err := json.NewDecoder(w.Body).Decode(&body); err != nil {
-			t.Fatalf("decode response: %v", err)
-		}
-
-		if body.Commit != testCommit || body.Version != "v1.2.3" {
-			t.Fatalf("body = %+v, want commit=abc1234 version=v1.2.3", body)
-		}
-	})
+	if body.Commit != testCommit || body.Version != "v1.2.3" {
+		t.Fatalf("body = %+v, want commit=abc1234 version=v1.2.3", body)
+	}
 }
 
-// TestVersionHandlerFields covers the fields that don't depend on the mutable
-// version package variables.
+// TestVersionHandlerFields covers the instance fields.
 func TestVersionHandlerFields(t *testing.T) {
 	t.Parallel()
 
@@ -72,7 +45,7 @@ func TestVersionHandlerFields(t *testing.T) {
 
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/version", nil)
 		w := httptest.NewRecorder()
-		VersionHandler("Staging", testServerUUID, nil).ServeHTTP(w, r)
+		VersionHandler(buildinfo.Info{}, "Staging", testServerUUID, nil).ServeHTTP(w, r)
 
 		var body versionResponse
 		if err := json.NewDecoder(w.Body).Decode(&body); err != nil {
@@ -89,7 +62,7 @@ func TestVersionHandlerFields(t *testing.T) {
 
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/version", nil)
 		w := httptest.NewRecorder()
-		VersionHandler("", testServerUUID, nil).ServeHTTP(w, r)
+		VersionHandler(buildinfo.Info{}, "", testServerUUID, nil).ServeHTTP(w, r)
 
 		var raw map[string]any
 		if err := json.NewDecoder(w.Body).Decode(&raw); err != nil {
@@ -106,7 +79,7 @@ func TestVersionHandlerFields(t *testing.T) {
 
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/version", nil)
 		w := httptest.NewRecorder()
-		VersionHandler("", testServerUUID, nil).ServeHTTP(w, r)
+		VersionHandler(buildinfo.Info{}, "", testServerUUID, nil).ServeHTTP(w, r)
 
 		var body versionResponse
 		if err := json.NewDecoder(w.Body).Decode(&body); err != nil {
@@ -123,7 +96,7 @@ func TestVersionHandlerFields(t *testing.T) {
 
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/version", nil)
 		w := httptest.NewRecorder()
-		VersionHandler("", testServerUUID, func() bool { return true }).ServeHTTP(w, r)
+		VersionHandler(buildinfo.Info{}, "", testServerUUID, func() bool { return true }).ServeHTTP(w, r)
 
 		var body versionResponse
 		if err := json.NewDecoder(w.Body).Decode(&body); err != nil {
@@ -140,7 +113,7 @@ func TestVersionHandlerFields(t *testing.T) {
 
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/version", nil)
 		w := httptest.NewRecorder()
-		VersionHandler("", testServerUUID, nil).ServeHTTP(w, r)
+		VersionHandler(buildinfo.Info{}, "", testServerUUID, nil).ServeHTTP(w, r)
 
 		if w.Code != http.StatusMethodNotAllowed {
 			t.Fatalf("status = %d, want %d", w.Code, http.StatusMethodNotAllowed)

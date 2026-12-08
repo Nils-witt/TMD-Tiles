@@ -12,10 +12,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tileserve-go/internal/addresssync"
-	"nilswitt.dev/tileserve-go/internal/httputil"
-	"nilswitt.dev/tileserve-go/internal/servicebus"
-	"nilswitt.dev/tileserve-go/internal/version"
+	"nilswitt.dev/tmd-kit/buildinfo"
+	"nilswitt.dev/tmd-tiles/internal/addresssync"
+	"nilswitt.dev/tmd-tiles/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/servicebus"
 )
 
 const (
@@ -94,10 +94,10 @@ func startDiscovery(ctx context.Context, config *ApplicationConfig, serverUUID u
 	bus, err := servicebus.New(servicebus.Options{
 		URL:    config.Logout.AMQPURL,
 		Secret: []byte(cfg.Secret),
-		Name:   "tileserve-go discovery " + config.InstanceName,
+		Name:   "tmd-tiles discovery " + config.InstanceName,
 		Self: servicebus.Announcement{
 			Service: discoveryServiceName, InstanceID: serverUUID.String(), Name: config.InstanceName,
-			URL: cfg.URL, Version: version.Version,
+			URL: cfg.URL, Version: buildinfo.Get().Version,
 		},
 		AnnounceInterval: cfg.AnnounceInterval,
 	})

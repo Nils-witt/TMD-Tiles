@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"nilswitt.dev/tileserve-go/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 func TestValidateTokenNameAndExpiry(t *testing.T) {

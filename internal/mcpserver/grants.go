@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"nilswitt.dev/tileserve-go/internal/auth"
-	"nilswitt.dev/tileserve-go/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/auth"
+	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 // errNotAuthenticated can't happen on /mcp itself, since

@@ -4,14 +4,15 @@ import (
 	"net/http"
 
 	"github.com/google/uuid"
+	"nilswitt.dev/tmd-kit/buildinfo"
 
-	"nilswitt.dev/tileserve-go/internal/httputil"
-	"nilswitt.dev/tileserve-go/internal/version"
+	"nilswitt.dev/tmd-tiles/internal/httputil"
 )
 
 type versionResponse struct {
-	Commit       string `json:"commit"`
-	Version      string `json:"version,omitempty"`
+	Commit string `json:"commit"`
+	// Version is the release tag, or "dev" for an untagged build.
+	Version      string `json:"version"`
 	InstanceName string `json:"instanceName,omitempty"`
 	// ServerUUID is stable across restarts (see internal/serverid).
 	ServerUUID uuid.UUID `json:"serverUuid"`
@@ -24,7 +25,12 @@ type versionResponse struct {
 // unauthenticated, since the UI fetches it without a token.
 // addressServerAvailable is asked on every request, as service discovery may
 // find the address server after startup; nil means never.
-func VersionHandler(instanceName string, serverUUID uuid.UUID, addressServerAvailable func() bool) http.HandlerFunc {
+func VersionHandler(
+	build buildinfo.Info,
+	instanceName string,
+	serverUUID uuid.UUID,
+	addressServerAvailable func() bool,
+) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -32,8 +38,8 @@ func VersionHandler(instanceName string, serverUUID uuid.UUID, addressServerAvai
 		}
 
 		httputil.WriteJSON(w, http.StatusOK, versionResponse{
-			Commit:       version.Commit,
-			Version:      version.Version,
+			Commit:       build.Commit,
+			Version:      build.Version,
 			InstanceName: instanceName,
 			ServerUUID:   serverUUID,
 

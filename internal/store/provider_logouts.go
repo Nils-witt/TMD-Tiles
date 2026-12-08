@@ -8,7 +8,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"nilswitt.dev/tileserve-go/internal/logout"
+	"nilswitt.dev/tmd-tiles/internal/logout"
 )
 
 // providerLogoutModel is a sign-out at the OpenID provider, received by this

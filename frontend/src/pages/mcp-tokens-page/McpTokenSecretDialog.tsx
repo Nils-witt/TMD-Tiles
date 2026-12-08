@@ -34,7 +34,7 @@ export default function McpTokenSecretDialog({
   const [saved, setSaved] = useState(false);
 
   const endpoint = `${window.location.origin}/mcp`;
-  const command = `claude mcp add --transport http tileserve ${endpoint} --header "Authorization: Bearer ${token ?? ''}"`;
+  const command = `claude mcp add --transport http tmd-tiles ${endpoint} --header "Authorization: Bearer ${token ?? ''}"`;
 
   const close = () => {
     setSaved(false);

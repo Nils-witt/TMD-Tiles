@@ -17,7 +17,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/golang-jwt/jwt/v5"
 
-	"nilswitt.dev/tileserve-go/internal/logout"
+	"nilswitt.dev/tmd-tiles/internal/logout"
 )
 
 const (

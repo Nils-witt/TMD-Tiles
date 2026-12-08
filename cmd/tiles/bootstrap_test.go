@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"nilswitt.dev/tileserve-go/internal/secrets"
+	"nilswitt.dev/tmd-tiles/internal/secrets"
 )
 
 func TestLoadJWTSecret(t *testing.T) {

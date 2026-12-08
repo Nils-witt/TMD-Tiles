@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"nilswitt.dev/tileserve-go/internal/addresssync"
+	"nilswitt.dev/tmd-tiles/internal/addresssync"
 )
 
 type fakeAddressReverseGeocoder struct {

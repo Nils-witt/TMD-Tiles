@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"nilswitt.dev/tileserve-go/internal/logout"
+	"nilswitt.dev/tmd-tiles/internal/logout"
 )
 
 func TestProviderLogouts(t *testing.T) {

@@ -13,14 +13,14 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"nilswitt.dev/tileserve-go/internal/access"
-	"nilswitt.dev/tileserve-go/internal/auth"
-	"nilswitt.dev/tileserve-go/internal/httputil"
-	"nilswitt.dev/tileserve-go/internal/webserver/auditlog"
+	"nilswitt.dev/tmd-tiles/internal/access"
+	"nilswitt.dev/tmd-tiles/internal/auth"
+	"nilswitt.dev/tmd-tiles/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/webserver/auditlog"
 
-	"nilswitt.dev/tileserve-go/internal/mapdata"
-	"nilswitt.dev/tileserve-go/internal/store"
-	"nilswitt.dev/tileserve-go/internal/tilearchive"
+	"nilswitt.dev/tmd-tiles/internal/mapdata"
+	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/tilearchive"
 )
 
 const currentVersionKeyword = "current"

@@ -2,7 +2,6 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { RealtimeConnection } from '../api/RealtimeConnection';
 import { createRealtimeInvalidator } from '../api/realtimeInvalidation';
-import { SessionManager } from '../api/SessionManager';
 import { useAuth } from '../hooks/useAuth.ts';
 
 /** Keeps the query cache in step with changes other users (or the sync worker)
@@ -10,7 +9,7 @@ import { useAuth } from '../hooks/useAuth.ts';
  * no UI and provides no context; it only has to be mounted inside the auth
  * and query providers. */
 export function RealtimeProvider({ children }: { children: ReactNode }) {
-  const { isAuthenticated, token } = useAuth();
+  const { isAuthenticated, token, getToken } = useAuth();
   const queryClient = useQueryClient();
   // Survives reconnects (and the re-runs below), so the first connection of a
   // session doesn't refetch data that was just loaded.
@@ -24,7 +23,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
 
     const invalidator = createRealtimeInvalidator(queryClient);
     const connection = new RealtimeConnection({
-      getToken: () => SessionManager.getToken(),
+      getToken,
       onMessage: invalidator.handle,
       onOpen: () => {
         // Notices sent while the socket was down are gone for good.
@@ -40,7 +39,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     };
     // `token` isn't read here, but a renewed one must reconnect: the server
     // authenticates only when the socket opens, so this re-checks the session.
-  }, [isAuthenticated, token, queryClient]);
+  }, [isAuthenticated, token, getToken, queryClient]);
 
   return children;
 }

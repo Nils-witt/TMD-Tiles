@@ -15,9 +15,10 @@ version. A web UI is built into the binary, and the data lives in Postgres.
   on a single map. Maps are private by default. Older versions can be hidden from viewers. A map can serve its
   tiles anonymously, and you can disable that server-wide or limit it to certain subnets.
 - **Several ways to authenticate:**
-  - OpenID Connect SSO, the only way to sign in, with auto-provisioned accounts, group sync from the `groups` claim
-    and back-channel logout, shared with the other services over RabbitMQ
-  - OIDC access tokens sent directly as bearer tokens
+  - OpenID Connect, the only way to sign in: the web UI signs in at the provider itself (authorization code flow
+    with PKCE) and sends its access tokens. Accounts are created on first use, group membership follows the
+    `groups` claim, and back-channel logouts are shared with the other services over RabbitMQ
+  - access tokens of other applications' issuers, with full access or read-only (GET and HEAD)
   - RS256-signed API keys, which can be limited to certain maps and versions
   - long-lived API tokens (`tsapi_…`) for scripts and map clients. Each belongs to a user and acts with that user's
     permissions, except on admin-only routes and token management. Users create their own on the API tokens page,
@@ -33,7 +34,8 @@ version. A web UI is built into the binary, and the data lives in Postgres.
   without polling.
 - **MCP server.** `/mcp` lets AI agents read and edit maps, layers and geo objects. They use per-user MCP tokens,
   each limited to the grants it was created with.
-- **Audit log.** The server records every mutation, plus account changes made at sign-in and reused refresh tokens.
+- **Audit log.** The server records every mutation, plus the account changes that follow the provider (new accounts,
+  group membership).
   Admins can view the log in the UI, and entries are kept for a configurable time.
 - **Web UI.** A React app at `/ui/` covers maps (with a preview), users, groups, API keys, API and MCP tokens, sync
   remotes and the audit log.
@@ -47,7 +49,7 @@ server serves it at `/openapi.yaml`. For how the server is put together internal
 | Dependency | Required | Used for |
 | --- | --- | --- |
 | PostgreSQL | yes | Maps, versions, layers, geo objects, users, permissions, audit log |
-| Disk (`DATA_ROOT`, `KEYS_DIR`) | yes | Tile files and archives; the server's key pair, UUID and login token secret |
+| Disk (`DATA_ROOT`, `KEYS_DIR`) | yes | Tile files and archives; the server's key pair and UUID |
 | OpenID Connect provider (e.g. Authentik) | yes | The only way to sign in; optionally access tokens of other apps |
 | RabbitMQ | no | Back-channel logouts shared with the other TMD services, service discovery |
 | [TMD-Address](https://github.com/Nils-witt/TMD-Address) (address-serv) | no | Address suggestions in the geo object forms and the per-map address sync |
@@ -65,22 +67,33 @@ The UI is embedded with `go:embed`, so build it before building the Go binary:
 npm --prefix frontend ci && npm --prefix frontend run build
 DATABASE_URL="postgres://user:pass@localhost:5432/tiles?sslmode=disable" \
 DATA_ROOT=./data PORT=8085 \
-OIDC_ISSUER_URL=https://idp.example.com/realms/main \
-OIDC_CLIENT_ID=tiles OIDC_CLIENT_SECRET="$OIDC_CLIENT_SECRET" \
-OIDC_REDIRECT_URL=http://localhost:8085/login/oidc/callback \
-OIDC_ADMIN_GROUP=tmd-admins \
+OIDC_ISSUER=https://idp.example.com/application/o/tiles/ \
+OIDC_CLIENT_ID=tiles \
+ADMIN_GROUP=tmd-admins \
   go run ./cmd/tiles
 ```
 
 `compose.yaml` provides a matching Postgres. The example connection strings use `sslmode=disable`, which only suits a
 local database; see [Production deployment](#production-deployment). OpenID Connect is the only way to sign in, so
-the server refuses to start without the four `OIDC_*` login variables (`OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URL`). Each account is created on its first login,
-with no permissions. To get a first admin, set `OIDC_ADMIN_GROUP` to a `groups` claim value: its members become
-admins at their next login. Then open http://localhost:8085/ui/ and sign in.
+the server refuses to start without `OIDC_ISSUER` and `OIDC_CLIENT_ID`, and it reaches the provider at startup.
+Each account is created the first time its access token is used, with no permissions. To get a first admin, set
+`ADMIN_GROUP` to a `groups` claim value: its members become admins with their next token. Then open
+http://localhost:8085/ui/ and sign in.
 
-The server also generates its secret for signing login tokens and keeps it in `<keys-dir>/jwt.secret`. To set it
-yourself, set `JWT_SECRET` to at least 32 bytes, e.g. from `openssl rand -base64 32`. Several instances sharing one
-database need the same secret.
+### Setting up the provider
+
+The web UI signs in at the provider itself, so register `OIDC_CLIENT_ID` there as a **public** client (no secret)
+for the authorization code flow with PKCE:
+
+- redirect URI `<origin>/ui/callback` and post-logout redirect URI `<origin>/ui/login`, e.g.
+  `http://localhost:8085/ui/callback` and `http://localhost:8085/ui/login`;
+- the scopes in `OIDC_SCOPES` (default `openid profile email offline_access`); `offline_access` gets the refresh
+  token the UI renews its access token with, without it the UI signs out when the access token expires;
+- access tokens that are JWTs with the client ID in `aud` (or set `OIDC_AUDIENCE` to what they carry), ideally with
+  the `groups` claim (`OIDC_GROUPS_CLAIM`);
+- the UI's origin allowed to call the token endpoint (CORS; Authentik allows the redirect URIs' origins, Keycloak
+  needs it under "Web origins");
+- optionally `<origin>/login/oidc/backchannel-logout` as the back-channel logout URI.
 
 To run it in Docker:
 
@@ -99,17 +112,16 @@ For development, see [Development](#development).
 
 ## Configuration
 
-The server reads its configuration from environment variables only; it takes no command-line flags. `DATABASE_URL`
-and the four OpenID Connect login variables are required, and the server refuses to start when a value is missing or
+The server reads its configuration from environment variables only; it takes no command-line flags. `DATABASE_URL`,
+`OIDC_ISSUER` and `OIDC_CLIENT_ID` are required, and the server refuses to start when a value is missing or
 invalid, naming the variable or field. For local development, copy `.env.example` to `.env`: the server (run from the
 repository root) and `compose.yaml` read it, and real environment variables take precedence.
 
 | Variable | Purpose |
 | --- | --- |
-| `JWT_SECRET` | Secret for signing login tokens, at least 32 bytes. If unset, one is generated in the keys directory |
 | `DATABASE_URL` | Postgres connection string |
 | `DATA_ROOT` | Directory for tile files and archives |
-| `KEYS_DIR` | This server's key pair and UUID (used for sync) and its generated login token secret |
+| `KEYS_DIR` | This server's key pair and UUID (used for sync) |
 | `PORT` | Listen port (default `80`) |
 | `INSTANCE_NAME` | Display name shown in the UI |
 | `ANONYMOUS_DISABLED` | Turn off anonymous tile access server-wide |
@@ -119,11 +131,15 @@ repository root) and `compose.yaml` read it, and real environment variables take
 | `LOG_FORMAT` | Log output format: `json` (default) or `text` |
 | `LOG_LEVEL` | Minimum log level: `debug`, `info` (default), `warn` or `error` |
 | `ARCHIVE_FILE_MODE`, `ARCHIVE_DIR_MODE` | Permissions of the pre-built version archives |
-| `OIDC_*` | OpenID Connect login, required (set all four) |
-| `OIDC_ACCESS_TOKEN_*` | Accept OIDC access tokens as bearer tokens: those of the login provider and of the listed issuers, for the one audience given |
-| `OIDC_ADMIN_GROUP` | `groups` claim value whose members are admins |
-| `SESSION_MAX_LIFETIME` | How long a login session lasts at most from sign-in, however often it is refreshed (default `168h`) |
-| `SESSION_IDLE_TIMEOUT` | How long a login session survives without being refreshed (default `24h`, at most the max lifetime) |
+| `OIDC_ISSUER` | The OpenID Connect provider (issuer URL) the web UI signs in at, required |
+| `OIDC_CLIENT_ID` | The public client the web UI signs in with, required. Also the audience of back-channel logout tokens |
+| `OIDC_AUDIENCE` | The one audience the access tokens of `OIDC_ISSUER` and `OIDC_TRUSTED_ISSUERS` must carry (default `OIDC_CLIENT_ID`) |
+| `OIDC_SCOPES` | Space-separated scopes the web UI asks for (default `openid profile email offline_access`) |
+| `OIDC_GROUPS_CLAIM` | Claim the group membership and `ADMIN_GROUP` are read from (default `groups`) |
+| `OIDC_TRUSTED_ISSUERS` | Comma-separated issuers of other applications whose access tokens (for `OIDC_AUDIENCE`) get full access |
+| `OIDC_READONLY_ISSUERS` | Comma-separated issuers whose access tokens, for any audience, may only make GET and HEAD requests, never on admin routes or token management. In the TMD stack, Universam's (the SPA's) |
+| `OIDC_DISCOVERY_TIMEOUT` | How long the discovery of every issuer at startup may take (default `15s`) |
+| `ADMIN_GROUP` | Group claim value whose members are admins |
 | `SYNC_ALLOW_HTTP` | Allow sync remotes with a plain `http://` base URL (by default only `https://`) |
 | `ADDRESS_SERVER_URL` | Base URL of an [TMD-Address](https://github.com/Nils-witt/TMD-Address) instance. Enables address autocompletion in the geo object forms and the per-map address sync switch; empty (the default) disables both, unless service discovery finds the address server |
 | `ADDRESS_SERVER_TOKEN` | API token (`asv_…`) used on the address server; required with `ADDRESS_SERVER_URL` |
@@ -138,7 +154,7 @@ repository root) and `compose.yaml` read it, and real environment variables take
 | `OIDC_LOGOUT_RETENTION` | How long a back-channel logout is remembered (default `24h`); longer than the provider's access tokens live |
 | `AUDIT_LOG_RETENTION` | How long audit log entries are kept (default `8760h`, 365 days; `0` keeps them forever) |
 
-Run `tiles -h` to see the details of each option.
+[`.env.example`](.env.example) lists every variable with its default.
 
 ## Production deployment
 
@@ -159,15 +175,15 @@ example are in [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md).
   `sslmode=disable` is only for a database on the same host or a private container network.
 - Give the tile server its own database and user. It creates and migrates its tables at every start, so the user needs
   to own that database. It needs no superuser rights.
-- Instances sharing one database must share `JWT_SECRET` (or the keys directory).
 
 ### Secrets and keys
 
-- Pass secrets (`DATABASE_URL`, `OIDC_CLIENT_SECRET`, `JWT_SECRET`) through the environment or your orchestrator's
-  secret store, not on the command line, where other local users can see them in the process list.
+- Pass secrets (`DATABASE_URL`, `ADDRESS_SERVER_TOKEN`, `SERVICE_DISCOVERY_SECRET`, `AMQP_URL`) through the
+  environment or your orchestrator's secret store, not on the command line, where other local users can see them in
+  the process list.
 - `<keys-dir>` holds this server's identity: `server.key` (its private key, which sync remotes trust),
-  `server.pub`, `server.uuid` and the generated `jwt.secret`. Only the server's user should be able to read it,
-  so keep it outside `<data-root>`.
+  `server.pub` and `server.uuid`. Only the server's user should be able to read it, so keep it outside
+  `<data-root>`.
 
 ### Backup and restore
 
@@ -177,7 +193,7 @@ A complete backup has three parts:
 | --- | --- | --- |
 | Postgres | Maps, versions, layers, geo objects, users, groups, permissions, API keys, sync remotes, audit log | Everything but the tile files |
 | `<data-root>` | Each version's tiles and `index.json` under `<map uuid>/<version>/`, and the archives under `archives/` | The tiles. The archives and indexes are rebuilt at startup, so they can be left out of a backup |
-| `<keys-dir>` | `server.key`, `server.pub`, `server.uuid`, `jwt.secret` | A new `jwt.secret` signs everyone out. A new key or UUID has to be registered again on every sync remote |
+| `<keys-dir>` | `server.key`, `server.pub`, `server.uuid` | A new key or UUID has to be registered again on every sync remote |
 
 Back up the database (e.g. `pg_dump -Fc`) and `<data-root>` at the same time. The easiest way to do that is to stop
 the server, or to take a snapshot of the volumes. If an upload or deletion runs between the two copies, a restore
@@ -193,8 +209,35 @@ its variable, e.g. `-db-dsn` to `DATABASE_URL`. A few values are checked more st
 - `DATABASE_URL` no longer defaults to a local placeholder; it is required.
 - Booleans (`ANONYMOUS_DISABLED`, `SYNC_ALLOW_HTTP`, `ADDRESS_SERVER_ALLOW_HTTP`) accept `true`/`false`, `1`/`0` and
   the like; any other value stops the server, where it used to count as false.
-- `OIDC_ACCESS_TOKEN_AUDIENCE` takes a single audience.
+- `OIDC_ACCESS_TOKEN_AUDIENCE` (now `OIDC_AUDIENCE`) takes a single audience.
 - `LOG_FORMAT` defaults to `json`.
+
+## Upgrading to sign-in at the provider
+
+The server no longer signs users in or keeps login sessions: the web UI signs in at the OpenID Connect provider
+itself and sends the provider's access tokens. `/login/oidc`, `/login/oidc/callback`, `/refresh` and `/logout` are
+gone, and the login session and refresh token tables are dropped at startup, so everyone signs in again once. The
+server deletes the `jwt.secret` in `<keys-dir>`. `/login/oidc/backchannel-logout` stays.
+
+At the provider, make the tile server's client public as in [Setting up the provider](#setting-up-the-provider):
+no secret, redirect URI `<origin>/ui/callback` instead of `<origin>/login/oidc/callback`, post-logout redirect URI
+`<origin>/ui/login`, and access tokens with the client ID in `aud`.
+
+Then rename and remove these variables:
+
+| Before | Now |
+| --- | --- |
+| `OIDC_ISSUER_URL` | `OIDC_ISSUER` |
+| `OIDC_CLIENT_ID` | `OIDC_CLIENT_ID` (now a public client) |
+| `OIDC_ACCESS_TOKEN_AUDIENCE` | `OIDC_AUDIENCE`, defaulting to `OIDC_CLIENT_ID` |
+| `OIDC_ACCESS_TOKEN_ISSUERS` | `OIDC_TRUSTED_ISSUERS`, or `OIDC_READONLY_ISSUERS` for issuers that only read |
+| `OIDC_ADMIN_GROUP` | `ADMIN_GROUP` |
+| `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URL` | removed |
+| `JWT_SECRET`, `SESSION_MAX_LIFETIME`, `SESSION_IDLE_TIMEOUT` | removed |
+
+New are `OIDC_SCOPES`, `OIDC_GROUPS_CLAIM` and `OIDC_DISCOVERY_TIMEOUT`. In the TMD stack, Universam's SPA only reads
+from the tile server, so its issuer moves to `OIDC_READONLY_ISSUERS`, and the tile server no longer needs the SPA's
+audience.
 
 ## Upgrading from password login
 
@@ -211,7 +254,7 @@ startup; sign in as an admin and restart to finish. A leftover `<keys-dir>/initi
 make help              # list the targets
 make ui                # build the embedded UI into frontend/dist
 make build             # bin/tiles, with whatever is in frontend/dist
-make run ARGS="..."    # go run ./cmd/tiles with flags
+make run               # go run ./cmd/tiles, configured by the environment and .env
 make test              # tests with -race -shuffle=on (store DB tests need TEST_DATABASE_URL, skipped otherwise)
 make cover             # coverage profile, report only
 make lint              # golangci-lint v2 (.golangci.yaml, the shared TMD config) and oxlint for the UI

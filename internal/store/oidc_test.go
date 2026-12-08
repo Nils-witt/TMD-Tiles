@@ -25,3 +25,16 @@ func TestCreateOIDCUserAudited(t *testing.T) {
 		t.Errorf("audit actions after a repeated provisioning = %q, want one", got)
 	}
 }
+
+func mustCreateOIDCUser(t *testing.T, s *Store) (username, subject string) {
+	t.Helper()
+
+	subject = uniqueName("subject")
+
+	u, err := s.CreateOIDCUser(t.Context(), uniqueName("oidc-user"), "https://idp.example.com", subject)
+	if err != nil {
+		t.Fatalf("CreateOIDCUser: %v", err)
+	}
+
+	return u.Username, subject
+}

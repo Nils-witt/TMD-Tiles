@@ -24,7 +24,6 @@ func TestNew(t *testing.T) {
 	handler := New(Deps{
 		Ready:      health.NewReadiness("test"),
 		Status:     health.NewStatus(buildinfo.Info{Version: "v1.0.0"}, "test"),
-		JWTSecret:  []byte("secret"),
 		Hub:        events.NewHub(),
 		SPA:        spaHandler,
 		ServerUUID: uuid.New(),

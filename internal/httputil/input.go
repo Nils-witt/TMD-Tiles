@@ -9,8 +9,8 @@ import (
 )
 
 // MaxJSONBodySize caps a JSON request body read by DecodeJSON. Bodies are
-// decoded in memory, so without a cap one request, even an unauthenticated one
-// such as POST /refresh, could exhaust the server's memory. Handlers taking
+// decoded in memory, so without a cap one request, even an unauthenticated one,
+// could exhaust the server's memory. Handlers taking
 // larger bodies, such as GeoJSON layers, set their own limit.
 const MaxJSONBodySize = 1 << 20 // 1 MiB
 

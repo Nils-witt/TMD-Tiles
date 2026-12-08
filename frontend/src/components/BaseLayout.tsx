@@ -59,7 +59,8 @@ export default function BaseLayout() {
 
   const handleLogout = () => {
     handleCloseUserMenu();
-    logout();
+    // Leaves the page for the provider's sign-out when it has one.
+    void logout();
   };
 
   return (

@@ -111,6 +111,16 @@ func AdminOnly(st *store.Store, h http.Handler) http.Handler {
 	})
 }
 
+// CurrentPermissions is the caller's account and its effective permissions.
+type CurrentPermissions struct {
+	// Username is the account the server resolved the caller to. The web UI
+	// compares it with map owners and user rows: the provider's
+	// preferred_username can differ, as an account keeps its name when the
+	// provider's changes, and a taken name gets a suffix.
+	Username string `json:"username"`
+	store.Permissions
+}
+
 // CurrentPermissionsHandler serves GET /permissions/me: the caller's effective,
 // group-merged global permissions. GET /users only shows each user's own flags.
 func CurrentPermissionsHandler(st *store.Store) http.HandlerFunc {
@@ -120,6 +130,9 @@ func CurrentPermissionsHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		httputil.WriteJSON(w, http.StatusOK, perms)
+		httputil.WriteJSON(w, http.StatusOK, CurrentPermissions{
+			Username:    auth.UsernameFromContext(r.Context()),
+			Permissions: perms,
+		})
 	}
 }

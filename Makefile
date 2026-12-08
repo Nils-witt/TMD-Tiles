@@ -37,8 +37,8 @@ frontend/node_modules: frontend/package-lock.json
 build: frontend/dist ## Build bin/tiles (with whatever is in frontend/dist)
 	CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o bin/ ./cmd/tiles
 
-run: frontend/dist ## Run the server; pass flags with ARGS="-db-dsn ..."
-	go run ./cmd/tiles $(ARGS)
+run: frontend/dist ## Run the server, configured by the environment and .env
+	go run ./cmd/tiles
 
 ui: frontend/node_modules ## Build the embedded UI into frontend/dist
 	npm --prefix frontend run build

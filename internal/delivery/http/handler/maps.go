@@ -252,9 +252,10 @@ func (f filesOnly) Open(name string) (http.File, error) {
 }
 
 const (
-	// pinnedTileMaxAge applies to a numbered version privately. It matches a
-	// login token's lifetime, so a browser cache keeps a user's tiles no
-	// longer than their token would have let them fetch them.
+	// pinnedTileMaxAge applies to a numbered version privately. An hour is
+	// about as long as access tokens usually live, so a browser cache keeps a
+	// user's tiles not much longer than their token would have let them
+	// fetch them.
 	pinnedTileMaxAge = "3600"
 
 	// movingTileMaxAge applies to "current" and aliases, which move to

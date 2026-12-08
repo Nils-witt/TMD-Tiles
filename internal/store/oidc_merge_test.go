@@ -64,7 +64,6 @@ func TestMergeDuplicateOIDCSubjects(t *testing.T) {
 
 	keyID := uuid.New()
 	mustExec(t, st, `INSERT INTO api_keys (id, username, created_by) VALUES (?, ?, 'x')`, keyID, dup)
-	mustExec(t, st, `INSERT INTO refresh_tokens (token_hash, username, expires_at) VALUES (?, ?, ?)`, "hash-"+sfx, dup, now.Add(time.Hour))
 
 	if err := st.Migrate(t.Context()); err != nil {
 		t.Fatalf("Migrate: %v", err)
@@ -102,7 +101,6 @@ func TestMergeDuplicateOIDCSubjects(t *testing.T) {
 		{"dup-only grant moved", count(`SELECT count(*) FROM map_permissions WHERE map_uuid = ? AND username = ? AND can_delete`, dupOnly, keep), 1},
 		{"groups merged", count(`SELECT count(*) FROM group_members WHERE username = ? AND group_id IN (?, ?)`, keep, g1, g2), 2},
 		{"api key moved", count(`SELECT count(*) FROM api_keys WHERE id = ? AND username = ?`, keyID, keep), 1},
-		{"refresh token moved", count(`SELECT count(*) FROM refresh_tokens WHERE token_hash = ? AND username = ?`, "hash-"+sfx, keep), 1},
 		{"unique index built", count(`SELECT count(*) FROM pg_indexes WHERE indexname = ?`, oidcSubjectIndex), 1},
 	}
 

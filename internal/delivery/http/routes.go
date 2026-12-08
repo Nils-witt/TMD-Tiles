@@ -14,8 +14,6 @@ import (
 )
 
 func (r *routes) register() {
-	st := r.Store
-
 	// /healthz answers like tmd-kit's /health until the runtime interface
 	// phase removes it.
 	r.public.any("/healthz", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -23,10 +21,7 @@ func (r *routes) register() {
 		_, _ = w.Write([]byte("ok"))
 	}))
 	r.public.any("/version", handler.VersionHandler(buildinfo.Get(), r.InstanceName, r.ServerUUID, r.addressServerAvailable))
-	r.public.any("/refresh", auth.RefreshHandler(r.JWTSecret, st, r.SessionLifetimes))
-	r.public.any("/logout", auth.LogoutHandler(st))
-	r.public.any("/login/oidc", oidc.LoginHandler(r.OIDC))
-	r.public.any("/login/oidc/callback", oidc.CallbackHandler(r.OIDC, r.JWTSecret, st, r.SessionLifetimes))
+	r.public.any("/ui-config", handler.UIConfigHandler(r.UIConfig))
 	r.public.any("/login/oidc/backchannel-logout", oidc.BackchannelLogoutHandler(r.Logouts))
 
 	r.registerServiceRoutes()

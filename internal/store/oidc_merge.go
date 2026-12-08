@@ -12,8 +12,7 @@ import (
 // same subject via two issuers got two accounts. The survivor gets everything
 // of the duplicates:
 //
-//   - owned maps, API keys, MCP and API tokens and refresh tokens are
-//     reassigned;
+//   - owned maps, API keys, and MCP and API tokens are reassigned;
 //   - per-map grants and group memberships are merged, OR-ing flags;
 //   - global permission flags are OR-ed.
 //
@@ -62,7 +61,6 @@ func mergeUserInto(tx *gorm.DB, dup, keep UserRecord) error {
 		{`UPDATE api_keys SET username = ? WHERE username = ?`, []any{keep.Username, dup.Username}},
 		{`UPDATE mcp_tokens SET username = ? WHERE username = ?`, []any{keep.Username, dup.Username}},
 		{`UPDATE api_tokens SET username = ? WHERE username = ?`, []any{keep.Username, dup.Username}},
-		{`UPDATE refresh_tokens SET username = ? WHERE username = ?`, []any{keep.Username, dup.Username}},
 		{
 			`INSERT INTO map_permissions (map_uuid, username, can_view, can_edit, can_delete, can_edit_geo_objects, can_delete_geo_objects, can_view_all_versions, granted_at, granted_by)
 			SELECT map_uuid, ?, can_view, can_edit, can_delete, can_edit_geo_objects, can_delete_geo_objects, can_view_all_versions, granted_at, granted_by

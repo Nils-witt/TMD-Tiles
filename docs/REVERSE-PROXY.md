@@ -2,24 +2,41 @@
 
 The tile server speaks plain HTTP only and has no rate limiting of its own. Put
 it behind a reverse proxy that terminates TLS and limits requests, and don't
-expose its port anywhere else: every request carries bearer tokens, and the
-OIDC callback hands a fresh token pair to the browser.
+expose its port anywhere else: every request carries bearer tokens.
+
+The web UI signs in at the OpenID Connect provider itself (authorization code
+flow with PKCE) and sends the provider's access tokens; the server has no
+sign-in, callback or refresh routes of its own. The UI's own routes are
+`/ui/callback`, where the provider sends the browser back after sign-in, and
+`/ui/login`, where it lands after sign-out. Both are served like any other
+`/ui/` page.
 
 ## Must
 
-- **Terminate TLS** and redirect HTTP to HTTPS. Register an `https://`
-  `OIDC_REDIRECT_URL` with your provider.
+- **Terminate TLS** and redirect HTTP to HTTPS. Register the UI's
+  `https://<origin>/ui/callback` as the redirect URI and
+  `https://<origin>/ui/login` as the post-logout redirect URI of the
+  `OIDC_CLIENT_ID` client with your provider.
 - **Set `X-Forwarded-Proto: https`.** The server sends
-  `Strict-Transport-Security` and marks the OIDC sign-in cookies `Secure` only
-  when it sees HTTPS, directly or through that header.
+  `Strict-Transport-Security` only when it sees HTTPS, directly or through
+  that header.
 - **Set `X-Forwarded-For`** (or `X-Real-IP`) to the client address, and pass
-  the proxy's address to `TRUSTED_PROXIES` (`TRUSTED_PROXIES`). Without it the
+  the proxy's address to `TRUSTED_PROXIES`. Without it the
   headers are ignored, and the request log and `ANONYMOUS_ALLOWED_SUBNETS`
   see only the proxy.
 - **Allow uploads up to 1 GiB** (`client_max_body_size 1g` in nginx). Tile
   zips are uploaded in one request; raise the read timeout of the proxy so a
   slow upload is not cut off.
 - **Pass WebSocket upgrades on `/ws`** with a long idle timeout (e.g. 1 h).
+- **Keep the query string out of your access log** for `/ws` and the tile
+  paths (`/maps/{id}/version/{version}/…`). A browser can't send an
+  `Authorization` header on a WebSocket, so the web UI puts its access token
+  in `?token=`, and map clients do the same with API tokens in tile URLs.
+  The server leaves the query out of its own request log.
+- **Keep the `Content-Security-Policy` the server sends on `/ui/`**. It allows
+  the UI to connect only to this origin and to the provider's (`OIDC_ISSUER`
+  and the token endpoint it publishes), which the UI needs to sign in and
+  renew its token.
 - **Preserve `Host`, pass `OPTIONS` through, and add no `Access-Control-*`
   headers**: the server answers CORS itself (`CORS_ALLOWED_ORIGINS`).
 - **Rate limit** (below).
@@ -39,15 +56,14 @@ OIDC callback hands a fresh token pair to the browser.
 Every request with a token costs database lookups. Limit by client IP, and be
 strictest on the endpoints that need no token:
 
-- `/refresh`, `/login/oidc`, `/login/oidc/callback`,
-  `/login/oidc/backchannel-logout` and the `/ws` handshake: a few requests per
-  minute per IP is plenty
+- `/login/oidc/backchannel-logout`, `/ui-config` and the `/ws` handshake: a
+  few requests per minute per IP is plenty
 - `/mcp`: AI agents make bursts of calls, so give it a moderate limit
 - everything else, tiles included: opening a map loads hundreds of tiles at
   once, so allow a large burst
 
-Failed sign-in attempts are handled by your OpenID Connect provider. Configure
-lockout or throttling there.
+Signing in and renewing tokens happen at your OpenID Connect provider, so
+failed attempts are handled there. Configure lockout or throttling there.
 
 ## Example (nginx)
 
@@ -78,7 +94,7 @@ server {
     proxy_read_timeout 300s;
     proxy_request_buffering off; # stream uploads instead of spooling 1 GiB
 
-    location ~ ^/(refresh|login/oidc|login/oidc/callback|login/oidc/backchannel-logout)$ {
+    location ~ ^/(ui-config|login/oidc/backchannel-logout)$ {
         limit_req zone=tiles_auth burst=10 nodelay;
         proxy_pass http://tiles:80;
     }
@@ -111,7 +127,7 @@ real client IP.
 
 With Traefik (as in the TMD compose stack), Traefik sets the forwarded headers
 and passes WebSockets itself. Add a `rateLimit` middleware (with a separate,
-stricter router for the sign-in paths) and raise the entrypoint's
+stricter router for `/ui-config`, the back-channel logout and `/ws`) and raise the entrypoint's
 `respondingTimeouts.readTimeout` (Traefik's default of 60 s cuts off large
 uploads).
 

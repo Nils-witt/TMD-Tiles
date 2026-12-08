@@ -1,12 +1,14 @@
-POST http://localhost:8085/login
-Content-Type: application/json
+### The server has no sign-in of its own. Send an access token of the OIDC
+### provider (OIDC_ISSUER, with OIDC_AUDIENCE in aud), an API token (tsapi_…)
+### or an API-key JWT. authToken is configured in http-client.env.json.
 
-{"username": "demouser","password": "demouser"}
+### Sign-in settings of the web UI (no token)
+GET http://localhost:8085/ui-config
 
-###
+### The caller's account and effective permissions
+GET http://localhost:8085/permissions/me
+Authorization: Bearer {{$auth.token("authToken")}}
+
 ### List maps
 GET http://localhost:8085/maps
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJkZW1vdXNlciIsImV4cCI6MTc4MzQyNzE0MiwiaWF0IjoxNzgzMzQwNzQyfQ.YJKomOAgYSPwuFpeqAMWxzitOzd3afFU4zr8HPypU-o
-###
-
-
+Authorization: Bearer {{$auth.token("authToken")}}

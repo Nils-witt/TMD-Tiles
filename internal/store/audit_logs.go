@@ -90,7 +90,8 @@ func (s *Store) RecordAuditLog(ctx context.Context, actor, action, entityType, e
 const oidcSyncActor = "oidc-sync"
 
 // recordAccountChange records a change to username's account that no
-// handler's request made (sign-in following the IdP, a refresh token reused)
+// handler's request made (an access token's claims followed: provisioning,
+// group sync)
 // and notifies admins' clients, like auditlog.Record does for handlers. A
 // failure to persist is logged, not returned: the change already took effect.
 func (s *Store) recordAccountChange(ctx context.Context, actor, action, username, detail string) {

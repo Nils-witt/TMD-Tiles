@@ -18,7 +18,6 @@ import { useApi } from '../../hooks/useApi.ts';
 import ErrorBanner from '../../components/ErrorBanner.tsx';
 import PermissionsPanel from '../../features/maps/PermissionsPanel.tsx';
 import TransferOwnerPanel from '../../features/maps/TransferOwnerPanel.tsx';
-import { useAuth } from '../../hooks/useAuth.ts';
 import { useCurrentPermissions } from '../../hooks/useCurrentPermissions.ts';
 import { useMap } from '../../hooks/useMap.ts';
 import { useMaps } from '../../hooks/useMaps.ts';
@@ -32,8 +31,7 @@ import LayersIcon from '@mui/icons-material/Layers';
 export default function MapDetailsPanel() {
   const { t } = useTranslation();
   const { map } = useMap();
-  const { username } = useAuth();
-  const { isAdmin } = useCurrentPermissions();
+  const { username, isAdmin } = useCurrentPermissions();
   const { reloadMaps } = useMaps();
   if (!map) return null;
   // The server lets only admins and the map's owner manage its permissions

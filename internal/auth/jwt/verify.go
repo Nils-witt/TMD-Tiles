@@ -31,49 +31,30 @@ type APIKeySigningKeyResolver interface {
 	ResolveAPIKeySigningKey(ctx context.Context, id uuid.UUID) (username, publicKeyPEM string, err error)
 }
 
-// LoginSessionChecker reports whether a login session exists and hasn't been
-// revoked, e.g. by an OIDC back-channel logout.
-type LoginSessionChecker interface {
-	LoginSessionActive(ctx context.Context, id uuid.UUID) (bool, error)
-}
-
-// CredentialStore is what ParseBearerToken consults beyond the shared secret.
-type CredentialStore interface {
-	APIKeySigningKeyResolver
-	LoginSessionChecker
-}
-
-// Verifier is what ParseBearerToken checks a token against.
+// Verifier is what ParseBearerToken checks an API-key JWT against.
 type Verifier struct {
-	// LoginSecret signs and verifies login JWTs.
-	LoginSecret []byte
 	// Audience identifies this server: its UUID. Every API-key JWT must name
 	// it in `aud`, so a token sent to one server, such as by sync, can't be
 	// replayed against another that trusts the same key.
-	Audience    string
-	Credentials CredentialStore
+	Audience string
+	Keys     APIKeySigningKeyResolver
 }
 
-// resolveTokenKey verifies a token without `kid` against secret and one with
-// `kid` against that API key's registered public key. A Keyfunc can only return
-// the key, so the database-resolved identity is written through the pointer
-// arguments.
-func resolveTokenKey(ctx context.Context, secret []byte, resolver APIKeySigningKeyResolver, resolvedUsername *string, isAPIKeyToken *bool, resolvedAPIKeyID *uuid.UUID) jwt.Keyfunc {
+// maxAPIKeyTokenLifetime caps an API-key JWT's lifetime, since the caller
+// holding the private key controls exp and iat. jwt/v5 has no parser option
+// for this, so it's checked by hand.
+const maxAPIKeyTokenLifetime = 15 * time.Minute
+
+// apiKeyKeyfunc verifies a token against the registered public key of the
+// API key its `kid` names. A Keyfunc can only return the key, so the
+// database-resolved identity is written to resolved.
+func apiKeyKeyfunc(ctx context.Context, keys APIKeySigningKeyResolver, resolved *apiKeyIdentity) jwt.Keyfunc {
 	return func(t *jwt.Token) (any, error) {
-		kidRaw, hasKid := t.Header["kid"]
-		if !hasKid {
-			if t.Method != jwt.SigningMethodHS256 {
-				return nil, jwt.ErrTokenSignatureInvalid
-			}
-
-			return secret, nil
-		}
-
 		if t.Method != jwt.SigningMethodRS256 {
 			return nil, jwt.ErrTokenSignatureInvalid
 		}
 
-		kidStr, ok := kidRaw.(string)
+		kidStr, ok := t.Header["kid"].(string)
 		if !ok {
 			return nil, jwt.ErrTokenMalformed
 		}
@@ -83,7 +64,7 @@ func resolveTokenKey(ctx context.Context, secret []byte, resolver APIKeySigningK
 			return nil, jwt.ErrTokenMalformed
 		}
 
-		uname, publicKeyPEM, err := resolver.ResolveAPIKeySigningKey(ctx, keyID)
+		username, publicKeyPEM, err := keys.ResolveAPIKeySigningKey(ctx, keyID)
 		if err != nil {
 			return nil, err
 		}
@@ -93,12 +74,15 @@ func resolveTokenKey(ctx context.Context, secret []byte, resolver APIKeySigningK
 			return nil, err
 		}
 
-		*isAPIKeyToken = true
-		*resolvedUsername = uname
-		*resolvedAPIKeyID = keyID
+		*resolved = apiKeyIdentity{username: username, keyID: keyID}
 
 		return publicKey, nil
 	}
+}
+
+type apiKeyIdentity struct {
+	username string
+	keyID    uuid.UUID
 }
 
 // BearerTokenFromRequest returns the raw bearer credential from the
@@ -127,61 +111,30 @@ func UnverifiedKeyID(raw string) string {
 }
 
 // ParseBearerToken validates the request's bearer token (see
-// BearerTokenFromRequest). A token without `kid` is a login JWT: it must name
-// a login session that hasn't been revoked, and its lifetime is capped at
-// maxLoginTokenLifetime. A token with `kid` is an API-key JWT whose identity
-// comes from the database, never from `sub`, whose `aud` must name
-// v.Audience and whose lifetime is capped at maxAPIKeyTokenLifetime. hadToken
-// tells an anonymous request apart from bad credentials; apiKeyID is only
-// non-zero for a valid API-key token.
+// BearerTokenFromRequest) as an API-key JWT: RS256, its `kid` an API key
+// whose identity comes from the database, never from `sub`, its `aud` naming
+// v.Audience and its lifetime at most maxAPIKeyTokenLifetime. hadToken tells
+// an anonymous request apart from bad credentials.
 func ParseBearerToken(v Verifier, r *http.Request) (username string, apiKeyID uuid.UUID, hadToken, valid bool) {
 	tokenString := BearerTokenFromRequest(r)
 	if tokenString == "" {
 		return "", uuid.Nil, false, false
 	}
 
-	var (
-		resolvedUsername string
-		isAPIKeyToken    bool
-		resolvedAPIKeyID uuid.UUID
-	)
+	var resolved apiKeyIdentity
 
-	claims := &loginClaims{}
-	keyfunc := resolveTokenKey(r.Context(), v.LoginSecret, v.Credentials, &resolvedUsername, &isAPIKeyToken, &resolvedAPIKeyID)
+	claims := &jwt.RegisteredClaims{}
 
-	token, err := jwt.ParseWithClaims(tokenString, claims, keyfunc, jwt.WithExpirationRequired())
+	token, err := jwt.ParseWithClaims(tokenString, claims, apiKeyKeyfunc(r.Context(), v.Keys, &resolved), jwt.WithExpirationRequired())
 	if err != nil || !token.Valid {
 		return "", uuid.Nil, true, false
 	}
 
-	if !isAPIKeyToken {
-		if !withinLifetime(&claims.RegisteredClaims, time.Now(), maxLoginTokenLifetime) ||
-			!loginSessionActive(r.Context(), v.Credentials, claims.SessionID) {
-			return "", uuid.Nil, true, false
-		}
-
-		return claims.Subject, uuid.Nil, true, true
-	}
-
 	// An empty Audience would accept tokens without aud, so it accepts none.
 	audienceOK := v.Audience != "" && slices.Contains(claims.Audience, v.Audience)
-	if !audienceOK || !withinLifetime(&claims.RegisteredClaims, time.Now(), maxAPIKeyTokenLifetime) {
+	if !audienceOK || !withinLifetime(claims, time.Now(), maxAPIKeyTokenLifetime) {
 		return "", uuid.Nil, true, false
 	}
 
-	return resolvedUsername, resolvedAPIKeyID, true, true
-}
-
-// loginSessionActive fails closed on a missing or malformed sid or a lookup
-// error. Every login token the server issues names its session, so one
-// without a sid can't be revoked and is refused.
-func loginSessionActive(ctx context.Context, sessions LoginSessionChecker, sessionID string) bool {
-	id, err := uuid.Parse(sessionID)
-	if err != nil {
-		return false
-	}
-
-	active, err := sessions.LoginSessionActive(ctx, id)
-
-	return err == nil && active
+	return resolved.username, resolved.keyID, true, true
 }

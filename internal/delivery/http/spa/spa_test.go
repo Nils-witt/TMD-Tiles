@@ -4,6 +4,8 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 )
@@ -20,7 +22,7 @@ func testDist() fstest.MapFS {
 func newTestHandler(t *testing.T) http.Handler {
 	t.Helper()
 
-	h, err := handlerFS(testDist())
+	h, err := handlerFS(testDist(), nil)
 	if err != nil {
 		t.Fatalf("handlerFS: %v", err)
 	}
@@ -107,12 +109,73 @@ func TestHandlerFSHeaders(t *testing.T) {
 				t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
 			}
 
-			if got := w.Header().Get("Content-Security-Policy"); got != contentSecurityPolicy {
+			if got := w.Header().Get("Content-Security-Policy"); got != contentSecurityPolicy(nil) {
 				t.Errorf("Content-Security-Policy = %q, want the SPA policy", got)
 			}
 
 			if got := w.Header().Get("Cache-Control"); got != tt.wantCache {
 				t.Errorf("Cache-Control = %q, want %q", got, tt.wantCache)
+			}
+		})
+	}
+}
+
+func TestOrigins(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		urls []string
+		want []string
+	}{
+		{name: "none", urls: nil, want: nil},
+		{
+			name: "issuer and endpoints on one host",
+			urls: []string{"https://id.example/application/o/tiles/", "https://id.example/application/o/token/"},
+			want: []string{"https://id.example"},
+		},
+		{
+			name: "token endpoint on another host and port",
+			urls: []string{"https://id.example/realms/tmd", "https://token.example:8443/token"},
+			want: []string{"https://id.example", "https://token.example:8443"},
+		},
+		{name: "empty and relative URLs", urls: []string{"", "/token", "id.example"}, want: nil},
+		{name: "host that would split the policy", urls: []string{"https://a.example;script-src"}, want: nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := Origins(tt.urls...); !slices.Equal(got, tt.want) {
+				t.Errorf("Origins(%q) = %q, want %q", tt.urls, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestContentSecurityPolicyConnectSrc(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		origins []string
+		want    string
+	}{
+		{name: "own origin only", origins: nil, want: "connect-src 'self';"},
+		{
+			name:    "with the provider",
+			origins: []string{"https://id.example", "https://token.example"},
+			want:    "connect-src 'self' https://id.example https://token.example;",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := contentSecurityPolicy(tt.origins); !strings.Contains(got, tt.want) {
+				t.Errorf("policy %q lacks %q", got, tt.want)
 			}
 		})
 	}

@@ -7,7 +7,7 @@ import ErrorBanner from '../components/ErrorBanner';
 import ApiKeysModal from '../features/users/api-keys-modal/ApiKeysModal';
 import ApiTokensModal from '../features/users/api-tokens-modal/ApiTokensModal';
 import { useApi } from '../hooks/useApi';
-import { useAuth } from '../hooks/useAuth';
+import { useCurrentPermissions } from '../hooks/useCurrentPermissions';
 import { useConfirm } from '../hooks/useConfirm';
 import { useUsers } from '../hooks/useUsers';
 import type { SortDirection } from '../lib/sort';
@@ -21,7 +21,7 @@ export default function UsersPage() {
   const api = useApi();
   const confirm = useConfirm();
   const { users, reloadUsers } = useUsers();
-  const { username: currentUsername } = useAuth();
+  const { username: currentUsername } = useCurrentPermissions();
 
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<UserSortKey>('username');

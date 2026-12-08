@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 // testSecret is just long enough for service discovery.
@@ -21,18 +19,19 @@ const (
 	keyAddressToken    = "ADDRESS_SERVER_TOKEN"
 	keyAMQPURL         = "AMQP_URL"
 	tilesURL           = "http://tiles:80"
-	keyIssuers         = "OIDC_ACCESS_TOKEN_ISSUERS"
+	keyIssuers         = "OIDC_TRUSTED_ISSUERS"
+	keyReadOnly        = "OIDC_READONLY_ISSUERS"
+	tilesIssuer        = "https://idp.example.com/application/o/tiles/"
+	spaIssuer          = "https://idp.example.com/application/o/spa/"
 	clientID           = "tiles"
 )
 
 // minimal is the smallest environment the server starts with.
 func minimal() map[string]string {
 	return map[string]string{
-		"DATABASE_URL":       "postgres://db:5432/tiles",
-		"OIDC_ISSUER_URL":    "https://idp.example.com/application/o/tiles/",
-		"OIDC_CLIENT_ID":     clientID,
-		"OIDC_CLIENT_SECRET": "secret",
-		"OIDC_REDIRECT_URL":  "https://tiles.example.com/login/oidc/callback",
+		"DATABASE_URL":   "postgres://db:5432/tiles",
+		"OIDC_ISSUER":    tilesIssuer,
+		"OIDC_CLIENT_ID": clientID,
 	}
 }
 
@@ -62,8 +61,12 @@ func TestLoadDefaults(t *testing.T) {
 		t.Errorf("port, data root, keys dir = %q, %q, %q", c.Port, c.DataRoot, c.KeysDir)
 	}
 
-	if c.Sessions.Lifetimes() != store.DefaultSessionLifetimes {
-		t.Errorf("session lifetimes = %+v, want %+v", c.Sessions.Lifetimes(), store.DefaultSessionLifetimes)
+	if opts := c.OIDC.Options(); opts.Audience != clientID || opts.GroupsClaim != "groups" {
+		t.Errorf("verifier options = %+v, want the client id as audience and the groups claim", opts)
+	}
+
+	if strings.Join(c.OIDC.Scopes, " ") != "openid profile email offline_access" {
+		t.Errorf("scopes = %q", c.OIDC.Scopes)
 	}
 
 	if c.Archives.FileMode != 0o600 || c.Archives.DirMode != 0o750 {
@@ -78,8 +81,8 @@ func TestLoadDefaults(t *testing.T) {
 		t.Errorf("logout exchange, queue, announce interval = %q, %q, %s", c.Logout.Exchange, c.Logout.Queue, c.Discovery.AnnounceInterval)
 	}
 
-	if c.OIDC.AcceptsAccessTokens() || c.AddressServer.Discover {
-		t.Error("access tokens and address discovery must be off by default")
+	if c.AddressServer.Discover {
+		t.Error("address discovery must be off by default")
 	}
 }
 
@@ -94,13 +97,13 @@ func TestLoadRejects(t *testing.T) {
 		wantIn  string
 	}{
 		{name: "no database", environ: without("DATABASE_URL"), wantIn: "DATABASE_URL"},
-		{name: "no oidc issuer", environ: without("OIDC_ISSUER_URL"), wantIn: "OIDC_ISSUER_URL"},
-		{name: "no oidc client secret", environ: without("OIDC_CLIENT_SECRET"), wantIn: "OIDC_CLIENT_SECRET"},
-		{name: "no oidc redirect url", environ: without("OIDC_REDIRECT_URL"), wantIn: "OIDC_REDIRECT_URL"},
-		{name: "several audiences", environ: with(map[string]string{"OIDC_ACCESS_TOKEN_AUDIENCE": "a,b"}), wantIn: "single audience"},
-		{name: "issuers without an audience", environ: with(map[string]string{keyIssuers: "https://other.example.com/"}), wantIn: "OIDC_ACCESS_TOKEN_AUDIENCE"},
-		{name: "idle longer than max", environ: with(map[string]string{"SESSION_MAX_LIFETIME": "1h", "SESSION_IDLE_TIMEOUT": "2h"}), wantIn: "SESSION_"},
-		{name: "days are not a go duration", environ: with(map[string]string{"SESSION_MAX_LIFETIME": "7d"}), wantIn: `"7d"`},
+		{name: "no oidc issuer", environ: without("OIDC_ISSUER"), wantIn: "OIDC_ISSUER"},
+		{name: "no oidc client id", environ: without("OIDC_CLIENT_ID"), wantIn: "OIDC_CLIENT_ID"},
+		{name: "several audiences", environ: with(map[string]string{"OIDC_AUDIENCE": "a,b"}), wantIn: "single audience"},
+		{name: "issuer both trusted and read-only", environ: with(map[string]string{keyIssuers: spaIssuer, keyReadOnly: spaIssuer}), wantIn: "OIDC_READONLY_ISSUERS"},
+		{name: "login issuer read-only", environ: with(map[string]string{keyReadOnly: tilesIssuer}), wantIn: "OIDC_READONLY_ISSUERS"},
+		{name: "no scopes", environ: with(map[string]string{"OIDC_SCOPES": " "}), wantIn: "OIDC_SCOPES"},
+		{name: "days are not a go duration", environ: with(map[string]string{"OIDC_LOGOUT_RETENTION": "7d"}), wantIn: `"7d"`},
 		{name: "negative audit log retention", environ: with(map[string]string{"AUDIT_LOG_RETENTION": "-1h"}), wantIn: "AUDIT_LOG_RETENTION"},
 		{name: "zero logout retention", environ: with(map[string]string{"OIDC_LOGOUT_RETENTION": "0s"}), wantIn: "OIDC_LOGOUT_RETENTION"},
 		{name: "bad archive mode", environ: with(map[string]string{"ARCHIVE_FILE_MODE": "4755"}), wantIn: `"4755"`},
@@ -130,8 +133,6 @@ func TestLoadRejects(t *testing.T) {
 func TestLoadAccepts(t *testing.T) {
 	t.Parallel()
 
-	const issuer = "https://idp.example.com/application/o/tiles/"
-
 	tests := []struct {
 		name    string
 		environ map[string]string
@@ -149,33 +150,24 @@ func TestLoadAccepts(t *testing.T) {
 			},
 		},
 		{
-			name: "access tokens of the login provider and another issuer",
-			environ: with(map[string]string{
-				"OIDC_ACCESS_TOKEN_AUDIENCE": "spa", keyIssuers: issuer + ",https://idp.example.com/application/o/spa/",
-			}),
+			name:    "trusted and read-only issuers",
+			environ: with(map[string]string{"OIDC_AUDIENCE": "tiles-api", keyIssuers: tilesIssuer + "," + spaIssuer + "x", keyReadOnly: " " + spaIssuer + " "}),
 			check: func(t *testing.T, c Config) {
 				t.Helper()
 
-				opts := c.OIDC.VerifierOptions()
-				if opts.Audience != "spa" || opts.ClientID != clientID || opts.Issuer != issuer {
+				opts := c.OIDC.Options()
+				if opts.Audience != "tiles-api" || opts.ClientID != clientID || opts.Issuer != tilesIssuer {
 					t.Errorf("verifier options = %+v", opts)
 				}
 
-				// tmd-kit refuses the login provider given again as a
-				// trusted issuer.
-				if len(opts.TrustedIssuers) != 1 || opts.TrustedIssuers[0] != "https://idp.example.com/application/o/spa/" {
+				// tmd-kit refuses the provider given again as a trusted
+				// issuer.
+				if len(opts.TrustedIssuers) != 1 || opts.TrustedIssuers[0] != spaIssuer+"x" {
 					t.Errorf("trusted issuers = %q", opts.TrustedIssuers)
 				}
-			},
-		},
-		{
-			name:    "logout tokens only",
-			environ: minimal(),
-			check: func(t *testing.T, c Config) {
-				t.Helper()
 
-				if opts := c.OIDC.VerifierOptions(); opts.Audience != clientID {
-					t.Errorf("audience = %q, want the client id", opts.Audience)
+				if got := c.OIDC.Issuers(); len(got) != 3 || got[2] != spaIssuer {
+					t.Errorf("issuers = %q", got)
 				}
 			},
 		},

@@ -3,13 +3,13 @@ info:
   title: TMD tile server (tmd-tiles)
   description: >
     A small Go HTTP server for managing maps and their versioned tile uploads,
-    backed by Postgres and secured with JWT authentication. Maps have
+    backed by Postgres and secured with bearer tokens. Maps have
     versioned zip uploads extracted to `<data-root>/<uuid>/<version>/` on
     disk, served back at `/maps/{id}/version/{version}/...`.
 
     Cross-origin (CORS) access is off by default and enabled per origin with
-    `CORS_ALLOWED_ORIGINS`; `/login`, `/refresh` and
-    `/ui` are always same-origin only. The `/ws`
+    `CORS_ALLOWED_ORIGINS`; `/ui` is always same-origin
+    only. The `/ws`
     WebSocket accepts the same origins in addition to its own.
   version: "1.0.0"
 servers:
@@ -125,9 +125,9 @@ paths:
       tags: [auth]
       summary: Login page
       description: >-
-        Returns the web UI's sign-in page, which starts OpenID Connect login
-        (GET /login/oidc). OpenID Connect is the only way to sign in; password
-        login is no longer supported.
+        Returns the web UI, whose sign-in page sends the browser to the
+        OpenID Connect provider (see GET /ui-config). OpenID Connect is the
+        only way to sign in.
       security: []
       responses:
         "200":
@@ -136,149 +136,25 @@ paths:
             text/html:
               schema:
                 type: string
-  /refresh:
-    post:
+  /ui-config:
+    get:
       tags: [auth]
-      summary: Exchange a refresh token for a new JWT
+      summary: Sign-in settings of the web UI
       description: >-
-        Redeems a refresh token (issued by the OpenID Connect login callback
-        or a previous call to this endpoint) for a new login JWT, without re-sending credentials.
-        The refresh token is single-use: this call also revokes it and
-        returns a new one to use next time. Both continue the same login
-        session, so a refresh token whose session was ended (by POST /logout
-        or an OIDC back-channel logout) is rejected. A refresh token lives
-        SESSION_IDLE_TIMEOUT (24h by default), and a session ends
-        SESSION_MAX_LIFETIME (7 days by default) after sign-in however often
-        it is refreshed; the login JWT never outlives its session.
+        The OpenID Connect provider and public client the web UI signs in
+        with (authorization code flow with PKCE, `OIDC_ISSUER`,
+        `OIDC_CLIENT_ID`, `OIDC_SCOPES`). The access tokens it gets are this
+        server's bearer tokens.
       security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/RefreshRequest"
       responses:
         "200":
-          description: Refresh succeeded
+          description: The sign-in settings
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/LoginResponse"
-        "400":
-          description: Invalid request body
-          content:
-            text/plain:
-              schema:
-                $ref: "#/components/schemas/ErrorMessage"
-        "401":
-          description: Invalid, expired, or already-used refresh token
-          content:
-            text/plain:
-              schema:
-                $ref: "#/components/schemas/ErrorMessage"
-        "413":
-          description: Request body larger than 1 MiB
-          content:
-            text/plain:
-              schema:
-                $ref: "#/components/schemas/ErrorMessage"
-
-  /logout:
-    post:
-      tags: [auth]
-      summary: Sign out, ending the login session
-      description: >-
-        Ends the login session the refresh token belongs to: its refresh
-        tokens and login JWTs stop working at once. A refresh token that was
-        already rotated still names its session and ends it too. An unknown
-        token also gets 204, so the endpoint reveals nothing about which
-        tokens exist, and signing out twice isn't an error.
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/RefreshRequest"
-      responses:
-        "204":
-          description: Signed out, or the token was unknown
-        "400":
-          description: Invalid request body
-          content:
-            text/plain:
-              schema:
-                $ref: "#/components/schemas/ErrorMessage"
-        "413":
-          description: Request body larger than 1 MiB
-          content:
-            text/plain:
-              schema:
-                $ref: "#/components/schemas/ErrorMessage"
-
-  /login/oidc:
-    get:
-      tags: [auth]
-      summary: Start OpenID Connect login
-      description: >-
-        Redirects the browser to the configured provider's authorization
-        endpoint to begin the login flow, with a PKCE S256 code challenge
-        whose verifier, like the state and nonce, is kept in a short-lived
-        HttpOnly cookie. The optional `redirect` parameter must be a
-        same-origin absolute path without control characters; anything else
-        falls back to `/ui/`. The provider redirects back to GET
-        /login/oidc/callback on completion.
-      responses:
-        "302":
-          description: Redirect to the provider's authorization endpoint
-
-  /login/oidc/callback:
-    get:
-      tags: [auth]
-      summary: OpenID Connect login callback
-      description: >-
-        The provider redirects here after login; on success this resolves the
-        ID token to a local account — auto-provisioning one on first login
-        — issues a normal login JWT and refresh token, and redirects to the
-        target requested via GET /login/oidc's redirect parameter with
-        `#token=...&refresh_token=...&username=...` appended to its URL
-        fragment (never a query parameter, so it can't end up in a server
-        log or Referer header).
-      security: []
-      parameters:
-        - name: code
-          in: query
-          required: false
-          schema:
-            type: string
-        - name: state
-          in: query
-          required: false
-          schema:
-            type: string
-        - name: error
-          in: query
-          required: false
-          schema:
-            type: string
-      responses:
-        "302":
-          description: Login succeeded; redirecting with a token in the URL fragment
-        "400":
-          description: Missing or invalid state, PKCE verifier or authorization code
-          content:
-            text/plain:
-              schema:
-                $ref: "#/components/schemas/ErrorMessage"
-        "401":
-          description: >-
-            Sign-in failed (provider error, or the code exchange or ID token
-            verification failed). The body is a fixed message; the reason is
-            only logged.
-          content:
-            text/plain:
-              schema:
-                $ref: "#/components/schemas/ErrorMessage"
+                $ref: "#/components/schemas/UIConfig"
+        "405":
+          description: Method other than GET or HEAD
 
   /login/oidc/backchannel-logout:
     post:
@@ -291,14 +167,11 @@ paths:
         signed logout token naming the user (`sub`), the provider session
         (`sid`), or both. The token is verified like an ID token (signature,
         `iss`, `aud`, `exp`) and must carry `iat`, `jti` and the
-        back-channel logout event, and no `nonce`. Every matching login
-        session that started before the token was issued is then revoked:
-        its refresh tokens stop working at once, and its login JWTs within
-        about 15 seconds. A logout by `sid` ends the sessions signed in
-        under that provider session; a logout by `sub` alone ends all of
-        that account's sessions. The provider's access tokens of the user
-        issued before the logout are refused as bearer tokens, and the
-        user's `/ws` connections close with code 1008. With `AMQP_URL`
+        back-channel logout event, and no `nonce`. The provider's access
+        tokens issued before the logout are then refused as bearer tokens:
+        for a logout by `sid` those of that provider session, for a logout
+        by `sub` all of the user's. For a logout naming `sub`, the user's
+        `/ws` connections close with code 1008. With `AMQP_URL`
         the logout is also published to the other services (the API,
         address-serv) over RabbitMQ, and the logouts they receive are
         applied here the same way.
@@ -317,7 +190,7 @@ paths:
       responses:
         "200":
           description: >-
-            The matching sessions are revoked (including when none matched).
+            The logout is applied (including when it matched nothing).
         "400":
           description: >-
             Missing or invalid logout token (`invalid_request`), or the
@@ -341,8 +214,8 @@ paths:
       description: >-
         Self-contained HTML/JS page for managing maps (create/edit/delete,
         upload versions, view history). The page itself is public; it signs
-        in via OpenID Connect (GET /login/oidc) and drives the rest of this API with the
-        resulting token.
+        in at the OpenID Connect provider (GET /ui-config) and drives the rest of
+        this API with the access token it gets.
       security: []
       responses:
         "200":
@@ -1609,6 +1482,26 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /permissions/me:
+    get:
+      tags: [users]
+      summary: The caller's account and effective permissions
+      description: >-
+        The account this server resolved the caller to and its global
+        permissions, merged from the user's own flags and those of their
+        groups. `GET /users` shows only each user's own flags. The web UI
+        compares `username` with map owners and user rows: it can differ
+        from the provider's `preferred_username`, since an account keeps its
+        name when the provider's changes and a taken name gets a suffix.
+      responses:
+        "200":
+          description: The caller's account and permissions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrentPermissions"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
   /users/directory:
     get:
       tags: [users]
@@ -2211,8 +2104,7 @@ paths:
         map permissions, aliases, version uploads, geo objects, api keys, and
         sync remotes appends one entry here. So do account changes made at
         sign-in (entity type `user`, actions `provision`, `sync_groups`,
-        `grant_admin` and `revoke_admin`, actor `oidc-sync`) and a reused
-        refresh token (`reuse_refresh_token`, no actor). Entries older than
+        `grant_admin` and `revoke_admin`, actor `oidc-sync`). Entries older than
         `AUDIT_LOG_RETENTION` (365 days by default) are deleted.
       parameters:
         - name: actor
@@ -3119,35 +3011,32 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: >-
-        Every bearer token is a JWT, of one of two kinds: a human login/
-        refresh token (from the OpenID Connect login callback or `POST
-        /refresh`), signed HS256 with a
-        server-wide shared secret and carrying no `kid` header, which stops
-        working once its login session (its `sid` claim) is revoked by an
-        OIDC back-channel logout; or an API
-        key token, signed RS256 by the caller with the private half of a
-        key pair whose public half was registered via `POST
-        /users/{username}/api-keys`, carrying a `kid` header naming that
-        key's id, and an `aud` claim naming this server's UUID (`serverUuid`
-        from `GET /version`), so a token made for one server can't be
-        replayed against another; a token without it is rejected. API key
-        tokens must be short-lived (no more than 15
-        minutes between `iat` and `exp`) — the caller mints and signs a
-        fresh one for each use rather than reusing a single long-lived
-        token. API key tokens never reach admin-only routes, even when the
-        key's user is an admin: those answer 403. Besides JWTs, an API token
-        (`tsapi_...`, see the `apiToken` scheme) is accepted here too. If the server is configured with
-        `OIDC_ACCESS_TOKEN_AUDIENCE`, a third kind is also accepted: an
-        access token issued by the OpenID Connect login provider or one of
-        `OIDC_ACCESS_TOKEN_ISSUERS` (recognized by its `iss` claim),
-        verified against that issuer's published signing keys and required
-        to carry the configured audience.
+        A bearer token of one of three kinds. An OpenID Connect access
+        token: issued by `OIDC_ISSUER` or one of `OIDC_TRUSTED_ISSUERS` for
+        the audience `OIDC_AUDIENCE` (by default `OIDC_CLIENT_ID`), or by one
+        of `OIDC_READONLY_ISSUERS` for any audience; it is recognized by its
+        `iss` claim and verified against that issuer's published signing
+        keys. The web UI signs in at the provider and sends these. A
+        read-only issuer's token may only make GET and HEAD requests (403
+        otherwise), and like API keys and API tokens never reaches admin
+        routes or token management. An API key token, signed RS256 by the
+        caller with the private half of a key pair whose public half was
+        registered via `POST /users/{username}/api-keys`, carrying a `kid`
+        header naming that key's id, and an `aud` claim naming this server's
+        UUID (`serverUuid` from `GET /version`), so a token made for one
+        server can't be replayed against another; a token without it is
+        rejected. API key tokens must be short-lived (no more than 15
+        minutes between `iat` and `exp`): the caller mints and signs a fresh
+        one for each use rather than reusing a single long-lived token. API
+        key tokens never reach admin-only routes, even when the key's user
+        is an admin: those answer 403. Or an API token (`tsapi_...`, see the
+        `apiToken` scheme).
     tokenQuery:
       type: apiKey
       in: query
       name: token
       description: >-
-        A bearer token (login or API-key JWT, or an API token) passed as a
+        A bearer token (access token, API-key JWT or API token) passed as a
         query parameter instead of the Authorization header, e.g. in tile
         URLs.
     mcpToken:
@@ -3286,23 +3175,22 @@ components:
       type: string
       description: Plain-text error message.
 
-    LoginResponse:
+    UIConfig:
       type: object
+      required: [oidc]
       properties:
-        token:
-          type: string
-        refresh_token:
-          type: string
-          description: >-
-            Single-use token that can be redeemed at POST /refresh for a new
-            login token (and a new refresh token) without re-authenticating.
-
-    RefreshRequest:
-      type: object
-      required: [refresh_token]
-      properties:
-        refresh_token:
-          type: string
+        oidc:
+          type: object
+          required: [issuer, clientId, scope]
+          properties:
+            issuer:
+              type: string
+              format: uri
+            clientId:
+              type: string
+            scope:
+              type: string
+              description: Space-separated scopes to ask for.
 
     MapRequest:
       type: object
@@ -3695,6 +3583,29 @@ components:
             just the current one (view access alone only covers the current
             version). Implies view access to every map. Admins and anyone
             with an edit or delete permission see all versions regardless.
+        isAdmin:
+          type: boolean
+
+    CurrentPermissions:
+      type: object
+      required: [username, isAdmin]
+      properties:
+        username:
+          type: string
+        canCreate:
+          type: boolean
+        canEdit:
+          type: boolean
+        canDelete:
+          type: boolean
+        canEditGeoObjects:
+          type: boolean
+        canDeleteGeoObjects:
+          type: boolean
+        canViewAll:
+          type: boolean
+        canViewAllVersions:
+          type: boolean
         isAdmin:
           type: boolean
 

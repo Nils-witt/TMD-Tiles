@@ -286,6 +286,9 @@ export interface AuditLogEntry {
 }
 
 export interface CurrentPermissions {
+  /** The account the server resolved the caller to, as map owners and user
+   * rows name it. It can differ from the provider's preferred_username. */
+  username: string;
   isAdmin: boolean;
 }
 
@@ -339,9 +342,15 @@ export interface NearbyAddress extends Address {
   distanceMeters: number;
 }
 
-export interface LoginResponse {
-  token: string;
-  refresh_token: string;
+/** GET /ui-config: the OpenID provider and public client the UI signs in
+ * with. */
+export interface UIConfig {
+  oidc: {
+    issuer: string;
+    clientId: string;
+    /** Space-separated. */
+    scope: string;
+  };
 }
 
 // ---- request payloads ------------------------------------------------------

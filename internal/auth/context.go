@@ -15,6 +15,7 @@ const (
 	apiKeyIDContextKey contextKey = "apiKeyID"
 	mcpTokenContextKey contextKey = "mcpToken"
 	apiTokenContextKey contextKey = "apiTokenID"
+	readOnlyContextKey contextKey = "readOnly"
 )
 
 // UsernameFromContext returns the username stored in ctx by
@@ -75,13 +76,21 @@ func ContextWithAPIToken(ctx context.Context, token store.ResolvedAPIToken) cont
 	return context.WithValue(ContextWithUsername(ctx, token.Username), apiTokenContextKey, token.ID)
 }
 
+// IsReadOnly reports whether ctx was authenticated by a read-only issuer's
+// access token.
+func IsReadOnly(ctx context.Context) bool {
+	readOnly, _ := ctx.Value(readOnlyContextKey).(bool)
+	return readOnly
+}
+
 // IsDelegatedCredential reports whether ctx was authenticated by a credential
-// that acts for a user without being their interactive session: an API key or
-// an API token. Such a credential may not manage credentials or use admin
-// routes, so a leaked one can't mint more or take over the server.
+// that acts for a user without being their interactive session: an API key,
+// an API token or a read-only issuer's access token. Such a credential may
+// not manage credentials or use admin routes, so a leaked one can't mint
+// more or take over the server.
 func IsDelegatedCredential(ctx context.Context) bool {
 	_, isAPIKey := APIKeyIDFromContext(ctx)
 	_, isAPIToken := APITokenIDFromContext(ctx)
 
-	return isAPIKey || isAPIToken
+	return isAPIKey || isAPIToken || IsReadOnly(ctx)
 }

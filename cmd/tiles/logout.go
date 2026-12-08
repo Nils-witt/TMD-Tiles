@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -58,28 +59,35 @@ func startLogouts(ctx context.Context, cfg config.Logout, verifier logout.TokenV
 	return logouts, nil
 }
 
-// sessionEnder ends what a logout signs out of on this server: the login
-// sessions it revokes, and the /ws connections of their users.
+// sessionEnder ends what a logout signs out of on this server beyond the
+// access tokens logout.Service refuses: the /ws connections of the user it
+// names. A logout naming only a provider session (sid) can't be traced to a
+// user here, so its connections stay open until they reconnect, when the
+// refused token fails.
 type sessionEnder struct {
 	st  *store.Store
 	hub *events.Hub
 }
 
 // EndForLogout implements logout.SessionEnder.
-func (e sessionEnder) EndForLogout(ctx context.Context, l logout.Logout, now time.Time) (int, error) {
-	usernames, err := e.st.RevokeOIDCLoginSessions(ctx, l.Subject, l.SID, l.RevokesSessionsBefore(now))
+func (e sessionEnder) EndForLogout(ctx context.Context, l logout.Logout, _ time.Time) (int, error) {
+	if l.Subject == "" {
+		return 0, nil
+	}
+
+	username, err := e.st.FindUserByOIDCSubject(ctx, l.Subject)
+	if errors.Is(err, store.ErrUserNotFound) {
+		return 0, nil
+	}
+
 	if err != nil {
-		return 0, fmt.Errorf("revoke login sessions of logout: %w", err)
+		return 0, fmt.Errorf("find the user of a logout: %w", err)
 	}
 
-	closed := 0
-	for _, username := range usernames {
-		closed += e.hub.DisconnectUser(username)
-	}
-
+	closed := e.hub.DisconnectUser(username)
 	if closed > 0 {
-		slog.InfoContext(ctx, "closed connections of signed-out users", "logout_id", l.ID, "connections_closed", closed)
+		slog.InfoContext(ctx, "closed connections of a signed-out user", "logout_id", l.ID, "user", username, "connections_closed", closed)
 	}
 
-	return len(usernames), nil
+	return closed, nil
 }

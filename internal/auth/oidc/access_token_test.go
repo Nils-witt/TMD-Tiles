@@ -22,23 +22,26 @@ const (
 )
 
 type accessTokenFixture struct {
-	a            *AccessTokenAuthenticator
-	login, extra *oidctest.Provider
+	a                      *AccessTokenAuthenticator
+	login, extra, readOnly *oidctest.Provider
 }
 
 func newAccessTokenFixture(t *testing.T) accessTokenFixture {
 	t.Helper()
 
-	f := accessTokenFixture{login: oidctest.New(t, testAudience), extra: oidctest.New(t, testAudience)}
+	f := accessTokenFixture{
+		login: oidctest.New(t, testAudience), extra: oidctest.New(t, testAudience), readOnly: oidctest.New(t, "another-app"),
+	}
 
 	v, err := oidcauth.New(t.Context(), oidcauth.Options{
-		Issuer: f.login.Issuer(), Audience: testAudience, TrustedIssuers: []string{f.extra.Issuer()},
+		Issuer: f.login.Issuer(), Audience: testAudience,
+		TrustedIssuers: []string{f.extra.Issuer()}, ReadOnlyIssuers: []string{f.readOnly.Issuer()},
 	})
 	if err != nil {
 		t.Fatalf("oidcauth.New: %v", err)
 	}
 
-	f.a = NewAccessTokenAuthenticator(v, []string{f.login.Issuer(), f.extra.Issuer()}, nil)
+	f.a = NewAccessTokenAuthenticator(v, []string{f.login.Issuer(), f.extra.Issuer(), f.readOnly.Issuer()}, "groups", nil)
 
 	return f
 }
@@ -58,11 +61,13 @@ func TestAccessTokenAuthenticatorVerify(t *testing.T) {
 	f := newAccessTokenFixture(t)
 
 	tests := []struct {
-		name  string
-		token string
+		name         string
+		token        string
+		wantReadOnly bool
 	}{
 		{name: "login issuer", token: f.loginToken(t, nil)},
 		{name: "trusted issuer", token: f.extra.Token(t, f.extra.Claims())},
+		{name: "read-only issuer, whatever the audience", token: f.readOnly.Token(t, f.readOnly.Claims()), wantReadOnly: true},
 		{name: "one accepted among several audiences", token: f.loginToken(t, map[string]any{"aud": []string{"account", testAudience}})},
 	}
 
@@ -81,6 +86,10 @@ func TestAccessTokenAuthenticatorVerify(t *testing.T) {
 
 			if p.Subject != "user-123" {
 				t.Fatalf("subject = %q, want user-123", p.Subject)
+			}
+
+			if p.ReadOnly != tc.wantReadOnly {
+				t.Fatalf("read-only = %v, want %v", p.ReadOnly, tc.wantReadOnly)
 			}
 		})
 	}
@@ -119,13 +128,13 @@ func TestAccessTokenAuthenticatorRejects(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			username, handled, err := f.a.AuthenticateAccessToken(t.Context(), tc.token)
+			token, handled, err := f.a.AuthenticateAccessToken(t.Context(), tc.token)
 			if handled != tc.wantHandled {
 				t.Fatalf("handled = %v, want %v", handled, tc.wantHandled)
 			}
 
-			if username != "" {
-				t.Fatalf("username = %q, want none", username)
+			if token.Username != "" {
+				t.Fatalf("username = %q, want none", token.Username)
 			}
 
 			if handled && err == nil {
@@ -185,9 +194,13 @@ func TestAccessTokenAuthenticatorRefusesRevokedTokens(t *testing.T) {
 	}
 
 	otherSession := f.loginToken(t, map[string]any{claimSID: "s2"})
-	f.a.store(sha256.Sum256([]byte(otherSession)), cachedAccessToken{username: testAccessUser, subject: subject, sid: "s2"}, time.Now().Add(time.Hour))
+	f.a.store(sha256.Sum256([]byte(otherSession)), cachedAccessToken{username: testAccessUser, readOnly: true, subject: subject, sid: "s2"}, time.Now().Add(time.Hour))
 
-	if username, _, err := f.a.AuthenticateAccessToken(t.Context(), otherSession); err != nil || username != testAccessUser {
-		t.Fatalf("token of another session: %q, %v; want alice", username, err)
+	if token, _, err := f.a.AuthenticateAccessToken(t.Context(), otherSession); err != nil || token.Username != testAccessUser {
+		t.Fatalf("token of another session: %q, %v; want alice", token.Username, err)
+	}
+
+	if token, _, _ := f.a.AuthenticateAccessToken(t.Context(), otherSession); !token.ReadOnly {
+		t.Fatal("a cached read-only token must stay read-only")
 	}
 }

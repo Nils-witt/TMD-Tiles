@@ -20,7 +20,6 @@ import (
 	"nilswitt.dev/tmd-kit/servicebus"
 
 	"nilswitt.dev/tmd-tiles/internal/httputil"
-	"nilswitt.dev/tmd-tiles/internal/store"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
 )
 
@@ -32,8 +31,6 @@ type Config struct {
 	DataRoot     string `env:"DATA_ROOT"     envDefault:"./data/overlays"`
 	KeysDir      string `env:"KEYS_DIR"      envDefault:"./data/keys"`
 	InstanceName string `env:"INSTANCE_NAME"`
-	// JWTSecret signs the login JWTs; empty generates one in KeysDir.
-	JWTSecret string `env:"JWT_SECRET"`
 
 	// Log is LOG_LEVEL and LOG_FORMAT.
 	Log       logging.Config
@@ -44,7 +41,6 @@ type Config struct {
 	TrustedProxies Subnets `env:"TRUSTED_PROXIES"`
 	// CORSAllowedOrigins may contain "*"; empty disables CORS.
 	CORSAllowedOrigins []string `env:"CORS_ALLOWED_ORIGINS" envSeparator:","`
-	Sessions           Sessions
 	// SyncAllowHTTP lets sync remotes use a plain http:// base URL.
 	SyncAllowHTTP bool `env:"SYNC_ALLOW_HTTP"`
 	// AuditLogRetention is how long audit log entries are kept; 0 keeps them
@@ -78,56 +74,24 @@ type Anonymous struct {
 	AllowedSubnets Subnets `env:"ANONYMOUS_ALLOWED_SUBNETS"`
 }
 
-// Sessions bounds the login sessions OIDC login starts.
-type Sessions struct {
-	MaxLifetime time.Duration `env:"SESSION_MAX_LIFETIME" envDefault:"168h"`
-	IdleTimeout time.Duration `env:"SESSION_IDLE_TIMEOUT" envDefault:"24h"`
-}
-
-// Lifetimes returns the bounds in the store's terms.
-func (s Sessions) Lifetimes() store.SessionLifetimes {
-	return store.SessionLifetimes{Max: s.MaxLifetime, Idle: s.IdleTimeout}
-}
-
-// OIDC configures the OpenID Connect login, the only way to sign in
-// interactively, and the provider access tokens accepted as bearer tokens.
+// OIDC configures the identity provider: the public client the web UI signs
+// in with (authorization code flow with PKCE), and the access tokens
+// accepted as bearer tokens, with tmd-kit's variable names.
 type OIDC struct {
-	IssuerURL    string `env:"OIDC_ISSUER_URL,required,notEmpty"`
-	ClientID     string `env:"OIDC_CLIENT_ID,required,notEmpty"`
-	ClientSecret string `env:"OIDC_CLIENT_SECRET,required,notEmpty"`
-	// RedirectURL must exactly match what the provider has registered.
-	RedirectURL string `env:"OIDC_REDIRECT_URL,required,notEmpty"`
+	oidcauth.Config
 
-	// AccessTokenAudience, if set, accepts the access tokens of the login
-	// provider and of AccessTokenIssuers that carry it as bearer tokens.
-	AccessTokenAudience string   `env:"OIDC_ACCESS_TOKEN_AUDIENCE"`
-	AccessTokenIssuers  []string `env:"OIDC_ACCESS_TOKEN_ISSUERS"  envSeparator:","`
-
-	// AdminGroup, if set, is a "groups" claim value whose members are admins:
-	// the linked group is given admin on startup, and login re-syncs who is
-	// in it.
-	AdminGroup string `env:"OIDC_ADMIN_GROUP"`
+	// Scopes are what the web UI asks for. offline_access gets the refresh
+	// token it renews its session with.
+	Scopes []string `env:"OIDC_SCOPES" envSeparator:" " envDefault:"openid profile email offline_access"`
+	// AdminGroup, if set, is a groups claim value whose members are admins:
+	// the linked group is given admin on startup, and each token re-syncs who
+	// is in it.
+	AdminGroup string `env:"ADMIN_GROUP"`
 }
 
-// AcceptsAccessTokens reports whether provider access tokens are bearer
-// tokens here.
-func (o OIDC) AcceptsAccessTokens() bool { return o.AccessTokenAudience != "" }
-
-// VerifierOptions maps the settings onto tmd-kit's verifier. Without an
-// access-token audience, the client ID only serves the back-channel logout
-// tokens.
-func (o OIDC) VerifierOptions() oidcauth.Options {
-	audience := o.ClientID
-	if o.AcceptsAccessTokens() {
-		audience = o.AccessTokenAudience
-	}
-
-	return oidcauth.Options{
-		Issuer:         o.IssuerURL,
-		Audience:       audience,
-		ClientID:       o.ClientID,
-		TrustedIssuers: o.AccessTokenIssuers,
-	}
+// Issuers are every issuer whose access tokens are accepted.
+func (o OIDC) Issuers() []string {
+	return slices.Concat([]string{o.Issuer}, o.TrustedIssuers, o.ReadOnlyIssuers)
 }
 
 // Logout shares OpenID Connect back-channel logouts with the other services
@@ -199,13 +163,15 @@ func load(environ map[string]string) (Config, error) {
 
 func (c *Config) normalize() {
 	c.CORSAllowedOrigins = trimList(c.CORSAllowedOrigins)
-	c.OIDC.AccessTokenAudience = strings.TrimSpace(c.OIDC.AccessTokenAudience)
+	c.OIDC.Audience = strings.TrimSpace(c.OIDC.Audience)
 	c.OIDC.AdminGroup = strings.TrimSpace(c.OIDC.AdminGroup)
-	// The login provider is the verifier's own issuer; tmd-kit refuses an
-	// issuer given twice.
-	c.OIDC.AccessTokenIssuers = slices.DeleteFunc(trimList(c.OIDC.AccessTokenIssuers), func(iss string) bool {
-		return iss == c.OIDC.IssuerURL
+	c.OIDC.Scopes = trimList(c.OIDC.Scopes)
+	// The provider is the verifier's own issuer; tmd-kit refuses an issuer
+	// given twice.
+	c.OIDC.TrustedIssuers = slices.DeleteFunc(trimList(c.OIDC.TrustedIssuers), func(iss string) bool {
+		return iss == c.OIDC.Issuer
 	})
+	c.OIDC.ReadOnlyIssuers = trimList(c.OIDC.ReadOnlyIssuers)
 	c.Logout.AMQPURL = strings.TrimSpace(c.Logout.AMQPURL)
 	c.Logout.Exchange = strings.TrimSpace(c.Logout.Exchange)
 	c.Logout.Queue = strings.TrimSpace(c.Logout.Queue)
@@ -223,10 +189,6 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("AUDIT_LOG_RETENTION %s is negative", c.AuditLogRetention)
 	}
 
-	if err := c.Sessions.Lifetimes().Validate(); err != nil {
-		return fmt.Errorf("SESSION_MAX_LIFETIME, SESSION_IDLE_TIMEOUT: %w", err)
-	}
-
 	for _, validate := range []func() error{c.OIDC.validate, c.Logout.validate, c.Discovery.validate, c.AddressServer.validate} {
 		if err := validate(); err != nil {
 			return err
@@ -237,12 +199,18 @@ func (c *Config) Validate() error {
 }
 
 func (o OIDC) validate() error {
-	if strings.Contains(o.AccessTokenAudience, ",") {
-		return errors.New("OIDC_ACCESS_TOKEN_AUDIENCE takes a single audience")
+	if strings.ContainsAny(o.Audience, ", ") {
+		return errors.New("OIDC_AUDIENCE takes a single audience")
 	}
 
-	if !o.AcceptsAccessTokens() && len(o.AccessTokenIssuers) > 0 {
-		return errors.New("OIDC_ACCESS_TOKEN_ISSUERS requires OIDC_ACCESS_TOKEN_AUDIENCE to be set")
+	for _, iss := range o.ReadOnlyIssuers {
+		if iss == o.Issuer || slices.Contains(o.TrustedIssuers, iss) {
+			return fmt.Errorf("OIDC_READONLY_ISSUERS: %s is also a full-access issuer", iss)
+		}
+	}
+
+	if len(o.Scopes) == 0 {
+		return errors.New("OIDC_SCOPES must not be empty")
 	}
 
 	return nil

@@ -11,6 +11,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"nilswitt.dev/tmd-kit/oidcauth"
 
+	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
@@ -44,8 +45,10 @@ type AccessTokenAuthenticator struct {
 	// issuers are those verifier accepts tokens of: a token of another
 	// issuer is left to the other authentication paths.
 	issuers []string
-	st      *store.Store
-	revoked Revocations
+	// groupsClaim names the claim group membership is synced from.
+	groupsClaim string
+	st          *store.Store
+	revoked     Revocations
 
 	mu    sync.Mutex
 	cache map[[sha256.Size]byte]cachedAccessToken
@@ -59,6 +62,7 @@ type Revocations interface {
 
 type cachedAccessToken struct {
 	username string
+	readOnly bool
 	expires  time.Time
 	// subject, sid and issuedAt are what a logout revokes the token by.
 	subject  string
@@ -67,13 +71,15 @@ type cachedAccessToken struct {
 }
 
 // NewAccessTokenAuthenticator accepts the access tokens verifier verifies,
-// from the given issuers.
-func NewAccessTokenAuthenticator(verifier Verifier, issuers []string, st *store.Store) *AccessTokenAuthenticator {
+// from the given issuers. Group membership follows groupsClaim when a token
+// carries it.
+func NewAccessTokenAuthenticator(verifier Verifier, issuers []string, groupsClaim string, st *store.Store) *AccessTokenAuthenticator {
 	return &AccessTokenAuthenticator{
-		verifier: verifier,
-		issuers:  slices.Clone(issuers),
-		st:       st,
-		cache:    make(map[[sha256.Size]byte]cachedAccessToken),
+		verifier:    verifier,
+		issuers:     slices.Clone(issuers),
+		groupsClaim: groupsClaim,
+		st:          st,
+		cache:       make(map[[sha256.Size]byte]cachedAccessToken),
 	}
 }
 
@@ -93,44 +99,44 @@ func (a *AccessTokenAuthenticator) isRevoked(subject, sid string, issuedAt time.
 // isn't a JWT at all, unhandled for the other authentication paths. err is
 // non-nil only for a handled token that failed verification or account
 // resolution.
-func (a *AccessTokenAuthenticator) AuthenticateAccessToken(ctx context.Context, raw string) (username string, handled bool, err error) {
+func (a *AccessTokenAuthenticator) AuthenticateAccessToken(ctx context.Context, raw string) (token auth.AccessToken, handled bool, err error) {
 	if a == nil || !a.handles(raw) {
-		return "", false, nil
+		return auth.AccessToken{}, false, nil
 	}
 
 	key := sha256.Sum256([]byte(raw))
 	if e, ok := a.cached(key); ok {
 		if a.isRevoked(e.subject, e.sid, e.issuedAt) {
-			return "", true, errSignedOut
+			return auth.AccessToken{}, true, errSignedOut
 		}
 
-		return e.username, true, nil
+		return auth.AccessToken{Username: e.username, ReadOnly: e.readOnly}, true, nil
 	}
 
 	p, err := a.verify(ctx, raw)
 	if err != nil {
-		return "", true, err
+		return auth.AccessToken{}, true, err
 	}
 
 	if a.isRevoked(p.Subject, p.SID, p.IssuedAt) {
-		return "", true, errSignedOut
+		return auth.AccessToken{}, true, errSignedOut
 	}
 
 	// A token without the groups claim (many providers only put it in the ID
 	// token) leaves group membership alone instead of wiping it.
-	_, hasGroups := p.Claims["groups"]
+	_, hasGroups := p.Claims[a.groupsClaim]
 	profile := oidcClaims{PreferredUsername: p.Username, Email: p.Email, Groups: p.Groups}
 
-	username, err = resolveOIDCUsername(ctx, a.st, p.Issuer, p.Subject, profile, hasGroups)
+	username, err := resolveOIDCUsername(ctx, a.st, p.Issuer, p.Subject, profile, hasGroups)
 	if err != nil {
-		return "", true, errors.New("failed to resolve account")
+		return auth.AccessToken{}, true, errors.New("failed to resolve account")
 	}
 
 	a.store(key, cachedAccessToken{
-		username: username, subject: p.Subject, sid: p.SID, issuedAt: p.IssuedAt,
+		username: username, readOnly: p.ReadOnly, subject: p.Subject, sid: p.SID, issuedAt: p.IssuedAt,
 	}, p.ExpiresAt)
 
-	return username, true, nil
+	return auth.AccessToken{Username: username, ReadOnly: p.ReadOnly}, true, nil
 }
 
 // handles picks the tokens by their unverified iss claim. It only chooses the

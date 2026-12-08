@@ -39,7 +39,7 @@ See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rule
 - `src/hooks/` – all hooks: `useX()` accessors for the contexts and the data hooks (`useMaps()`, ...).
 - `src/components/` – shared, page-independent UI.
 - `src/features/` – domain-specific dialogs, panels and tables that pages compose.
-- `src/api/` – `ApiClient`, session handling, query keys and API types (no React state).
+- `src/api/` – `ApiClient`, the OIDC client (`oidc.ts`), query keys and API types (no React state).
 
 ## Conventions
 
@@ -52,8 +52,14 @@ See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rule
   WebSocket (`GET /ws`) and invalidates the affected query keys when someone else changes something
   (`src/api/realtimeInvalidation.ts` maps each notice to keys). A new query needs no wiring beyond having
   its key under a prefix that mapping already covers; add a case there for a new entity type.
-- **Talking to the server:** only through `ApiClient` (`src/api/ApiClient.ts`); it handles the
-  session (silent refresh on 401) so components don't.
+- **Talking to the server:** only through `ApiClient` (`src/api/ApiClient.ts`); it sends the access
+  token and renews it once on a 401, so components don't.
+- **Signing in:** the UI signs in at the OpenID provider itself with oidc-client-ts (authorization
+  code flow with PKCE), with the settings from `GET /ui-config`. `AuthProvider` owns the session: it
+  keeps the tokens in `sessionStorage` and renews the access token with the refresh token before it
+  expires. The provider sends the browser back to `/ui/callback` (`CallbackPage`). `useAuth().username`
+  is only a display name; to compare with map owners or user rows, use
+  `useCurrentPermissions().username`, the server's name for the account.
 - **Styling:** SCSS next to the component, using MUI's CSS variables (`var(--mui-palette-*)`).
   Don't use `sx`; MUI's own styles are injected first (`StyledEngineProvider injectFirst`) so a
   single-class selector in the component's `.scss` wins.

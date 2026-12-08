@@ -27,19 +27,16 @@ import (
 )
 
 // corsExcludedPaths are only meant to be used same-origin, from the UI itself.
-var corsExcludedPaths = []string{"/login", "/logout", "/refresh", "/ui"}
+var corsExcludedPaths = []string{"/ui"}
 
-// Deps is what the route table is built from. AccessTokens is nil when not
-// configured.
+// Deps is what the route table is built from.
 type Deps struct {
 	// Ready and Status serve tmd-kit's /ready and /api/status.
-	Ready     *health.Readiness
-	Status    *health.Status
-	Store     *store.Store
-	JWTSecret []byte
-	// SessionLifetimes bound login sessions started by OIDC login.
-	SessionLifetimes store.SessionLifetimes
-	OIDC             *oidc.Authenticator
+	Ready  *health.Readiness
+	Status *health.Status
+	Store  *store.Store
+	// UIConfig is served at /ui-config.
+	UIConfig handler.UIConfig
 	// Logouts applies back-channel logouts (logout.Service).
 	Logouts      oidc.LogoutReceiver
 	AccessTokens auth.AccessTokenAuthenticator
@@ -98,7 +95,7 @@ type routes struct {
 
 // tokenVerifier requires API-key JWTs to name this server as their audience.
 func (r *routes) tokenVerifier() jwt.Verifier {
-	return jwt.Verifier{LoginSecret: r.JWTSecret, Audience: r.ServerUUID.String(), Credentials: r.Store}
+	return jwt.Verifier{Audience: r.ServerUUID.String(), Keys: r.Store}
 }
 
 // guardAuth requires a valid token.

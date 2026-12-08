@@ -7,10 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -138,17 +141,14 @@ func warnAboutConfig(cfg *config.Config) {
 	}
 
 	if cfg.OIDC.AdminGroup == "" {
-		slog.Warn("no OIDC_ADMIN_GROUP is set, so no one can become admin through OpenID Connect; only accounts already flagged admin can grant admin")
+		slog.Warn("no ADMIN_GROUP is set, so no one can become admin through OpenID Connect; only accounts already flagged admin can grant admin")
 	}
 }
 
 func run(cfg *config.Config) error {
 	warnAboutConfig(cfg)
 
-	secret, err := loadJWTSecret(cfg.JWTSecret, cfg.KeysDir)
-	if err != nil {
-		return err
-	}
+	removeJWTSecret(cfg.KeysDir)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -202,7 +202,7 @@ func run(cfg *config.Config) error {
 		return err
 	}
 
-	spaHandler, err := spa.Handler(frontend.DistFS)
+	spaHandler, err := spa.Handler(frontend.DistFS, authn.providerOrigins())
 	if err != nil {
 		return fmt.Errorf("build frontend handler: %w", err)
 	}
@@ -212,24 +212,22 @@ func run(cfg *config.Config) error {
 		With("instance_name", func(context.Context) any { return cfg.InstanceName })
 
 	routes := httpdelivery.New(httpdelivery.Deps{
-		Ready:            ready,
-		Status:           status,
-		Store:            st,
-		JWTSecret:        secret,
-		SessionLifetimes: cfg.Sessions.Lifetimes(),
-		OIDC:             authn.oidc,
-		Logouts:          authn.logouts,
-		AccessTokens:     authn.accessTokens,
-		SyncManager:      syncManager,
-		SyncAllowHTTP:    cfg.SyncAllowHTTP,
-		Hub:              hub,
-		AddressServer:    addressServer,
-		SPA:              spaHandler,
-		ServerUUID:       serverUUID,
-		InstanceName:     cfg.InstanceName,
-		DataRoot:         cfg.DataRoot,
-		KeysDir:          cfg.KeysDir,
-		ArchivePerms:     cfg.Archives.Perms(),
+		Ready:         ready,
+		Status:        status,
+		Store:         st,
+		UIConfig:      uiConfig(cfg.OIDC),
+		Logouts:       authn.logouts,
+		AccessTokens:  authn.accessTokens,
+		SyncManager:   syncManager,
+		SyncAllowHTTP: cfg.SyncAllowHTTP,
+		Hub:           hub,
+		AddressServer: addressServer,
+		SPA:           spaHandler,
+		ServerUUID:    serverUUID,
+		InstanceName:  cfg.InstanceName,
+		DataRoot:      cfg.DataRoot,
+		KeysDir:       cfg.KeysDir,
+		ArchivePerms:  cfg.Archives.Perms(),
 		AnonymousTileAccess: handler.AnonymousTileAccess{
 			Disabled:       cfg.Anonymous.Disabled,
 			AllowedSubnets: cfg.Anonymous.AllowedSubnets,
@@ -327,23 +325,27 @@ func ensureOIDCAdminGroup(ctx context.Context, st *store.Store, adminGroup strin
 	return nil
 }
 
-// authenticators are the OIDC login, the back-channel logouts and the
-// provider access tokens they revoke.
+// authenticators are the back-channel logouts and the provider access
+// tokens they revoke.
 type authenticators struct {
-	oidc         *oidc.Authenticator
 	logouts      *logout.Service
 	accessTokens auth.AccessTokenAuthenticator
+	// endpoints are the provider's, as discovered at startup.
+	endpoints oidcauth.Endpoints
+}
+
+// providerOrigins are where the web UI fetches the discovery document from
+// and redeems and renews its tokens: the SPA's CSP must let it connect there.
+// The authorization and end-session endpoints are navigations, not fetches.
+func (a authenticators) providerOrigins() []string {
+	return spa.Origins(a.endpoints.Issuer, a.endpoints.TokenEndpoint, a.endpoints.UserinfoEndpoint)
 }
 
 func newAuthenticators(ctx context.Context, cfg *config.Config, st *store.Store, hub *events.Hub) (authenticators, error) {
-	o := cfg.OIDC
+	discoveryCtx, cancel := context.WithTimeout(ctx, cfg.OIDC.DiscoveryTimeout)
+	defer cancel()
 
-	oidcAuth, err := oidc.NewAuthenticator(ctx, o.IssuerURL, o.ClientID, o.ClientSecret, o.RedirectURL)
-	if err != nil {
-		return authenticators{}, fmt.Errorf("init oidc: %w", err)
-	}
-
-	verifier, err := oidcauth.New(ctx, o.VerifierOptions())
+	verifier, err := oidcauth.New(discoveryCtx, cfg.OIDC.Options())
 	if err != nil {
 		return authenticators{}, fmt.Errorf("init oidc verifier: %w", err)
 	}
@@ -353,14 +355,28 @@ func newAuthenticators(ctx context.Context, cfg *config.Config, st *store.Store,
 		return authenticators{}, err
 	}
 
-	a := authenticators{oidc: oidcAuth, logouts: logouts}
+	accessTokens := oidc.NewAccessTokenAuthenticator(verifier, cfg.OIDC.Issuers(), cfg.OIDC.Options().GroupsClaim, st)
+	accessTokens.SetRevocations(logouts)
 
-	if o.AcceptsAccessTokens() {
-		issuers := append([]string{o.IssuerURL}, o.AccessTokenIssuers...)
-		accessTokens := oidc.NewAccessTokenAuthenticator(verifier, issuers, st)
-		accessTokens.SetRevocations(logouts)
-		a.accessTokens = accessTokens
+	return authenticators{logouts: logouts, accessTokens: accessTokens, endpoints: verifier.Endpoints()}, nil
+}
+
+// uiConfig is the public client the web UI signs in with.
+func uiConfig(o config.OIDC) handler.UIConfig {
+	return handler.UIConfig{OIDC: handler.UIOIDCConfig{
+		Issuer: o.Issuer, ClientID: o.ClientID, Scope: strings.Join(o.Scopes, " "),
+	}}
+}
+
+// removeJWTSecret deletes the login token secret earlier versions generated
+// in keysDir: login tokens are gone.
+func removeJWTSecret(keysDir string) {
+	path := filepath.Join(keysDir, "jwt.secret")
+
+	switch err := os.Remove(path); {
+	case err == nil:
+		slog.Info("removed the login token secret, which is no longer used", "path", path)
+	case !errors.Is(err, fs.ErrNotExist):
+		slog.Warn("failed to remove the login token secret, which is no longer used", "path", path, "error", err)
 	}
-
-	return a, nil
 }

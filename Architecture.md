@@ -41,24 +41,28 @@ flowchart LR
 ([`internal/config`](internal/config), caarlos0/env), which validates every setting first and refuses to start on a
 missing or invalid one. `run` then starts the server in this order:
 
-1. Takes the login JWT secret from `JWT_SECRET`, refusing one under 32 bytes, or else loads or generates one in
-   `KEYS_DIR` (`secrets`). Then loads or creates this server's RSA key pair (`serverkey`) and UUID (`serverid`) under
-   `KEYS_DIR`. Both identify this server to the remotes it syncs from.
+1. Deletes the `jwt.secret` that earlier versions kept in `KEYS_DIR` for their login tokens. Then loads or
+   creates this server's RSA key pair (`serverkey`) and UUID (`serverid`) under `KEYS_DIR`. Both identify this
+   server to the remotes it syncs from.
 2. Opens the store and runs `Migrate`, which deletes the local accounts left over from password login after handing
-   their maps to the oldest OIDC admin. Then gives admin to the OIDC admin group, if configured. The configuration
-   requires OIDC login, since it is the only way to sign in.
+   their maps to the oldest OIDC admin, and drops the former login session and refresh token tables. Then gives
+   admin to `ADMIN_GROUP`, if configured. The configuration requires the OIDC provider, since it is the only way to
+   sign in.
 3. Creates the `events.Hub` and attaches it to the store as its publisher. This has to happen before anything else
    uses the store.
 4. Starts two backfills in the background. `tilearchive.EnsureTileIndexes` writes any missing `index.json` and
    version archives, and `handler.BackfillMapVersionBounds` computes any missing version bounds.
 5. Starts `sync.Manager`, and the `addresssync.Syncer` if `ADDRESS_SERVER_URL` is set.
-6. Builds the OIDC authenticator, the SPA handler and the access-token authenticator.
+6. Discovers the OIDC provider (tmd-kit `oidcauth`, also every trusted and read-only issuer), starts the
+   back-channel logouts and builds the access-token authenticator. Then builds the SPA handler, whose
+   Content-Security-Policy lets the UI connect to the provider's origins.
 7. Builds the route table with `httpdelivery.New` ([`internal/delivery/http`](internal/delivery/http)), which also wraps it in CORS
    handling and security headers, and starts listening.
 
 `httputil.SecurityHeaders` gives every response a deny-all Content-Security-Policy, `nosniff`, `X-Frame-Options: DENY`,
 `Referrer-Policy: no-referrer`, `Cache-Control: no-store` and, over HTTPS, HSTS. Handlers replace what doesn't fit them:
-the SPA sets a policy for the app and caches its fingerprinted assets, and tiles set caching that depends on whether
+the SPA sets a policy for the app (`connect-src` also names the provider's issuer and token endpoint origins) and
+caches its fingerprinted assets, and tiles set caching that depends on whether
 the request was anonymous (`tileCacheControl`).
 
 On SIGINT or SIGTERM, the server stops the sync workers and closes the hub, which closes hijacked WebSocket
@@ -84,22 +88,27 @@ route matches reach the `NoRoute` fallback (`tileOrSPA`), which sends `/maps/{id
 handler and every other path to the SPA. [`route_precedence_test.go`](internal/delivery/http/route_precedence_test.go) locks
 in that precedence.
 
-`auth.Middleware` resolves a bearer token to a username (plus an API-key or API-token ID if there is one) and puts it
-in the request context. It accepts four kinds of token:
+The server has no sign-in of its own and keeps no login sessions. The web UI signs in at the OIDC provider itself
+(see [Frontend](#frontend)) and sends the provider's access token like any other client.
 
-1. **Login JWTs.** HS256 with the shared secret, issued by the OIDC callback and `/refresh`, and backed by
-   a login session row. A session ends when it is revoked (`/logout`, OIDC back-channel logout), when it isn't
-   refreshed within `SESSION_IDLE_TIMEOUT`, or `SESSION_MAX_LIFETIME` after sign-in. A login JWT never outlives
-   its session.
+`auth.Middleware` resolves a bearer token to a username (plus an API-key or API-token ID if there is one) and puts it
+in the request context. Every kind works in the `Authorization` header or as `?token=`, which a browser WebSocket
+and tile URLs need. It accepts three kinds of token:
+
+1. **OIDC access tokens.** Picked by the unverified `iss` claim and verified by tmd-kit `oidcauth` against that
+   issuer's JWKS. Those of `OIDC_ISSUER` (the UI's) and `OIDC_TRUSTED_ISSUERS` must carry the accepted audience
+   (`OIDC_AUDIENCE`, by default `OIDC_CLIENT_ID`), and get full access. Those of `OIDC_READONLY_ISSUERS` (the
+   SPA's, in the TMD stack) may carry any audience, but may only make GET and HEAD requests (403 otherwise) and
+   count as delegated credentials, so they never reach admin routes or token management. An ID token is refused.
+   The token's `sub` names the account, which is created on first use with no permissions; group membership follows
+   the `OIDC_GROUPS_CLAIM` claim when the token carries it. One issued before a back-channel logout of its `sub` (or
+   `sid`) is refused, even from the verification cache.
 2. **API-key JWTs.** RS256, signed by the client, with the API key's UUID as `kid`. The token is verified against the
    registered public key. The identity comes from the key's database row, not from `sub`, and the lifetime is capped.
    `aud` must name this server's UUID, so a token sent to one server can't be replayed against another.
-3. **OIDC access tokens** (optional). These are picked by issuer and verified against that issuer's JWKS and an
-   accepted audience. They are tried before JWTs. One issued before a back-channel logout of its `sub` (or `sid`)
-   is refused, even from the verification cache.
-4. **API tokens.** Opaque, long-lived secrets with the `tsapi_` prefix, recognized by that prefix and tried first.
+3. **API tokens.** Opaque, long-lived secrets with the `tsapi_` prefix, recognized by that prefix and tried first.
    They are looked up by SHA3-256 digest (cached, dropped at once on revocation) and act as their owner. The owner's
-   permissions are evaluated on each request, like a login. Header or `?token=` both work.
+   permissions are evaluated on each request, like for an access token.
 
 MCP tokens are opaque, long-lived secrets. Only `MCPTokenMiddleware` accepts them, so a leaked MCP token reaches
 only the MCP tools its grants allow.
@@ -108,11 +117,10 @@ only the MCP tools its grants allow.
 
 | Where | What |
 | --- | --- |
-| Login JWTs | HS256 with a shared secret of at least 32 bytes (`JWT_SECRET` or the generated `jwt.secret`) |
 | API-key JWTs | RS256 with caller-held keys of at least 2048 bits. `POST /keys/generate` creates 2048-bit pairs |
 | Sync requests | RS256 with this server's 4096-bit `server.key`, `aud` set to the remote's UUID |
-| OIDC | ID and access tokens verified against the issuer's JWKS. PKCE S256, and random state and nonce (192 bits) |
-| Refresh, MCP and API tokens | 256 random bits from `crypto/rand`. Only their SHA3-256 digest is stored |
+| OIDC | Access and back-channel logout tokens verified against the issuer's JWKS. The UI signs in with PKCE S256 (oidc-client-ts) |
+| MCP and API tokens | 256 random bits from `crypto/rand`. Only their SHA3-256 digest is stored |
 | Transport | TLS is terminated by the reverse proxy. The database connection uses TLS when the DSN asks for it |
 
 ## Authorization
@@ -146,7 +154,7 @@ apply the same rules. `accesstest.Store` is an in-memory fake that lets the rule
   "not linked" value), column defaults, and dropped columns and indexes. Data fix-ups such as
   `mergeDuplicateOIDCSubjects` also run here.
 - **Caching.** Hot-path reads go through a generic `ttlCache`: maps, current versions, aliases, permissions, map
-  grants, API keys and their scopes, login sessions, and MCP and API tokens. Tile serving relies on it most. Every mutation
+  grants, API keys and their scopes, and MCP and API tokens. Tile serving relies on it most. Every mutation
   must invalidate the entries it affects, using a single key, `invalidateWhere` or `clear`.
 - **Version numbers.** `IncrementMapVersion` assigns the next integer version. A version counts as complete only
   once its `map_versions` row exists.
@@ -191,12 +199,11 @@ A mutation that skips `Record` sends no realtime notification.
 A few account changes come from no handler's mutation, so the store records them itself (`recordAccountChange`,
 the same audit row and events as `Record`), and logs them:
 
-- provisioning an account on its first OIDC login (`provision`)
-- group membership changing at sign-in to follow the IdP (`sync_groups`), and admin status with it (`grant_admin`,
-  `revoke_admin`), all with the actor `oidc-sync`
-- a rotated refresh token presented again (`reuse_refresh_token`), which hints at a stolen token
+- provisioning an account on the first use of its OIDC access token (`provision`)
+- group membership changing to follow the IdP's groups claim (`sync_groups`), and admin status with it
+  (`grant_admin`, `revoke_admin`), all with the actor `oidc-sync`
 
-Sign-ins, failed sign-ins, sign-outs and rejected API-key or OIDC access tokens are only logged. Audit log entries
+Rejected API-key or OIDC access tokens are only logged; signing in and out happens at the provider. Audit log entries
 older than `AUDIT_LOG_RETENTION` (365 days by default) are deleted daily.
 
 `events` has no dependencies on `store` or `handler`, so both can publish to it without an import cycle. Events
@@ -264,7 +271,15 @@ may create maps. A token holds none of these unless its owner granted them.
 `frontend/` is a Vite + React + MUI app. `frontend/embed.go` embeds its `dist/` folder, and
 [`internal/delivery/http/spa`](internal/delivery/http/spa) serves it. Real files are served directly, and any other path
 falls back to `index.html` so the client-side router can handle `/ui/...` deep links and `/login`. API access goes
-through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`. The page and folder conventions are in
+through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`.
+
+The UI signs in at the OIDC provider with oidc-client-ts (`api/oidc.ts`, `contexts/AuthProvider.tsx`): the
+authorization code flow with PKCE, as the public client `OIDC_CLIENT_ID`, with the provider, client and scopes from
+`GET /ui-config`. The provider sends the browser back to `/ui/callback`, and after sign-out to `/ui/login`. The
+tokens live in `sessionStorage`, so a session ends with the tab. The access token is renewed with the refresh token
+(`offline_access`) shortly before it expires and after a 401, never in a hidden iframe. `ApiClient` sends it in the
+`Authorization` header, MapLibre's tile requests too, and `RealtimeConnection` as `?token=`, reconnecting whenever it
+changes. Which account the server resolved the token to comes from `GET /permissions/me`. The page and folder conventions are in
 [`frontend/README.md`](frontend/README.md).
 
 ## Package map
@@ -276,9 +291,9 @@ through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`. The page an
 | `internal/delivery/http` | The route table: every route, its auth guard, and the CORS wrapper |
 | `internal/store` | Postgres persistence, schema migration, read caches |
 | `internal/access` | Permission rules (`Policy`) and the test fake `accesstest` |
-| `internal/auth` | Refresh, logout, bearer-token middleware (including API tokens), MCP-token middleware |
-| `internal/auth/jwt` | Issuing and verifying login and API-key JWTs |
-| `internal/auth/oidc` | OIDC login, account provisioning, group sync, back-channel logout, access tokens |
+| `internal/auth` | Bearer-token middleware (access tokens, API tokens, API-key JWTs), the read-only rule, MCP-token middleware |
+| `internal/auth/jwt` | Verifying API-key JWTs, reading the bearer token |
+| `internal/auth/oidc` | OIDC access tokens, account provisioning, group sync, the back-channel logout endpoint |
 | `internal/delivery/http/handler` | REST handlers (one file per resource) and `/ws` |
 | `internal/delivery/http/docs` | The OpenAPI spec, served at `/openapi.yaml` |
 | `internal/delivery/http/requestlog` | The request log middleware |
@@ -290,7 +305,6 @@ through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`. The page an
 | `internal/sync` | Mirroring from remote instances |
 | `internal/addresssync` | Address search and pushing geo objects to an address server |
 | `internal/mcpserver` | MCP tools on top of the REST handlers |
-| `internal/secrets` | The generated login JWT secret in the keys directory |
 | `internal/httputil` | JSON I/O, path parameters, CORS, security headers, client-IP resolution |
 
 The packages every TMD service shares come from [tmd-kit](https://github.com/Nils-witt/TMD-Kit):
@@ -301,7 +315,7 @@ The packages every TMD service shares come from [tmd-kit](https://github.com/Nil
 | `logging` | The slog handler (`LOG_FORMAT`, `LOG_LEVEL`) |
 | `health` | `/health`, `/ready`, `/api/status` and the `healthcheck` subcommand |
 | `oidcauth` | Verifying the provider's access tokens and back-channel logout tokens |
-| `logout` | Applying back-channel logouts: revokes access tokens, ends login sessions and closes `/ws` (`sessionEnder` in `cmd/tiles/logout.go`), the outbox |
+| `logout` | Applying back-channel logouts: refuses the access tokens issued before them and closes `/ws` (`sessionEnder` in `cmd/tiles/logout.go`), the outbox |
 | `logoutbus` | Sharing back-channel logouts with the other services over RabbitMQ |
 | `servicebus` | Service discovery over RabbitMQ: announces this server and gets address-serv's URL and an API token (`cmd/tiles/discovery.go`) |
 | `serverkey`, `serverid` | This server's persistent key pair and UUID |
@@ -312,10 +326,14 @@ A user who signs out at the provider is signed out everywhere. The provider send
 `/login/oidc/backchannel-logout`, and tmd-kit's `logout.Service` verifies it (`oidcauth`) and then:
 
 1. stores it in `provider_logouts`, so it survives a restart and the other replicas load it within 5 seconds,
-2. revokes the matching login sessions (`store.RevokeOIDCLoginSessions`),
-3. refuses the provider access tokens issued before it (`oidc.AccessTokenAuthenticator`),
-4. closes the `/ws` connections of the users it signed out (`events.Hub.DisconnectUser`, close code 1008), and
-5. with `AMQP_URL`, publishes it to the RabbitMQ fanout exchange `oidc.logout`.
+2. refuses the provider access tokens issued before it (`oidc.AccessTokenAuthenticator`),
+3. closes the `/ws` connections of the user it names by `sub` (`events.Hub.DisconnectUser`, close code 1008). A
+   logout naming only a `sid` can't be traced to a user, so those connections stay open until they reconnect, when
+   the refused token fails, and
+4. with `AMQP_URL`, publishes it to the RabbitMQ fanout exchange `oidc.logout`.
+
+The web UI's refresh token is the provider's, so the provider ends it itself; the UI's next renewal fails and it
+signs out.
 
 The API and address-serv do the same with the logouts they receive, and this server applies theirs from its own
 durable queue `oidc.logout.tiles`, which its replicas share. `provider_logouts` is also the outbox: a logout

@@ -45,7 +45,11 @@
   },
   "login": {
     "usernameLabel": "Username",
-    "signInWithSso": "Sign in with SSO"
+    "signInWithSso": "Sign in with SSO",
+    "loginFailed": "Sign-in failed: {{reason}}",
+    "callbackFailed": "Sign-in could not be completed: {{reason}}",
+    "backToLogin": "Back to sign-in",
+    "signingIn": "Signing in…"
   },
   "permissions": {
     "labels": {
@@ -663,8 +667,7 @@
     "empty": "No scope restrictions — this key can access every map its user can."
   },
   "auth": {
-    "sessionExpired": "Your session has expired. Please sign in again.",
-    "loadingAuth": "Loading Auth..."
+    "sessionExpired": "Your session has expired. Please sign in again."
   },
   "addressStreetField": {
     "searchHint": "Type at least 2 letters to search addresses.",

@@ -19,58 +19,14 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
-const testUsername = "alice"
-
-const testAPIKeyUsername = "sync-bot"
+const (
+	testUsername       = "alice"
+	testAPIKeyUsername = "sync-bot"
+)
 
 // testAudience is the server UUID the tests' verifiers require as an API-key
 // JWT's aud.
 const testAudience = "019a0000-0000-7000-8000-0000000000aa"
-
-func testVerifier(secret []byte, creds authjwt.CredentialStore) authjwt.Verifier {
-	return authjwt.Verifier{LoginSecret: secret, Audience: testAudience, Credentials: creds}
-}
-
-// testSessionID is the login session of signToken's tokens. Credential stores
-// built with activeTestSessions treat it as active.
-var testSessionID = uuid.MustParse("019a0000-0000-7000-8000-000000000001")
-
-var activeTestSessions = map[uuid.UUID]bool{testSessionID: true}
-
-// signToken signs a login token in testSessionID.
-func signToken(t *testing.T, secret []byte, subject string, ttl time.Duration) string {
-	t.Helper()
-
-	now := time.Now()
-
-	return signLoginClaims(t, secret, testLoginClaims(subject, testSessionID.String(), now, now.Add(ttl)))
-}
-
-// testLoginClaims leaves out sid when it is empty and iat when it is zero.
-func testLoginClaims(subject, sid string, iat, exp time.Time) jwt.MapClaims {
-	claims := jwt.MapClaims{"sub": subject, "exp": exp.Unix()}
-
-	if sid != "" {
-		claims["sid"] = sid
-	}
-
-	if !iat.IsZero() {
-		claims["iat"] = iat.Unix()
-	}
-
-	return claims
-}
-
-func signLoginClaims(t *testing.T, secret []byte, claims jwt.MapClaims) string {
-	t.Helper()
-
-	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(secret)
-	if err != nil {
-		t.Fatalf("sign token: %v", err)
-	}
-
-	return token
-}
 
 func testRSAKeyPair(t *testing.T) *rsa.PrivateKey {
 	t.Helper()
@@ -84,15 +40,8 @@ func testRSAKeyPair(t *testing.T) *rsa.PrivateKey {
 }
 
 // signAPIKeyToken sets subject, which the server must ignore in favor of the
-// key's registered username, and testAudience as aud.
-func signAPIKeyToken(t *testing.T, key *rsa.PrivateKey, keyID uuid.UUID, subject string, iat time.Time, ttl time.Duration) string {
-	t.Helper()
-
-	return signAPIKeyTokenFor(t, key, keyID, subject, iat, ttl, testAudience)
-}
-
-// signAPIKeyTokenFor leaves out aud when audience is empty.
-func signAPIKeyTokenFor(t *testing.T, key *rsa.PrivateKey, keyID uuid.UUID, subject string, iat time.Time, ttl time.Duration, audience string) string {
+// key's registered username. An empty audience leaves out aud.
+func signAPIKeyToken(t *testing.T, key *rsa.PrivateKey, keyID uuid.UUID, subject string, iat time.Time, ttl time.Duration, audience string) string {
 	t.Helper()
 
 	claims := jwt.RegisteredClaims{
@@ -116,31 +65,19 @@ func signAPIKeyTokenFor(t *testing.T, key *rsa.PrivateKey, keyID uuid.UUID, subj
 	return signed
 }
 
-type fakeCredentialStore struct {
-	keyID          uuid.UUID
-	username       string
-	publicKeyPEM   string
-	activeSessions map[uuid.UUID]bool
-	sessionErr     error
+type fakeKeys struct {
+	keyID        uuid.UUID
+	username     string
+	publicKeyPEM string
 }
 
-func (f fakeCredentialStore) ResolveAPIKeySigningKey(_ context.Context, id uuid.UUID) (string, string, error) {
+func (f fakeKeys) ResolveAPIKeySigningKey(_ context.Context, id uuid.UUID) (string, string, error) {
 	if f.publicKeyPEM != "" && id == f.keyID {
 		return f.username, f.publicKeyPEM, nil
 	}
 
-	return "", "", errInvalidAPIKeyForTest
+	return "", "", errors.New("invalid or revoked api key")
 }
-
-func (f fakeCredentialStore) LoginSessionActive(_ context.Context, id uuid.UUID) (bool, error) {
-	if f.sessionErr != nil {
-		return false, f.sessionErr
-	}
-
-	return f.activeSessions[id], nil
-}
-
-var errInvalidAPIKeyForTest = errors.New("invalid or revoked api key")
 
 func pemEncodePublicKey(t *testing.T, key *rsa.PrivateKey) string {
 	t.Helper()
@@ -153,566 +90,163 @@ func pemEncodePublicKey(t *testing.T, key *rsa.PrivateKey) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
 }
 
-type parseBearerTokenCase struct {
-	name         string
-	authHeader   string
-	queryToken   string
-	wantUsername string
-	wantAPIKeyID uuid.UUID
-	wantHadToken bool
-	wantValid    bool
+// apiKeyFixture is a registered API key and a verifier that knows it.
+type apiKeyFixture struct {
+	key      *rsa.PrivateKey
+	keyID    uuid.UUID
+	verifier authjwt.Verifier
 }
 
-func runParseBearerTokenCases(t *testing.T, secret []byte, resolver authjwt.CredentialStore, tests []parseBearerTokenCase) {
+func newAPIKeyFixture(t *testing.T) apiKeyFixture {
 	t.Helper()
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+	key, keyID := testRSAKeyPair(t), uuid.New()
 
-			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/maps", nil)
-			if tc.authHeader != "" {
-				r.Header.Set("Authorization", tc.authHeader)
-			}
-
-			if tc.queryToken != "" {
-				q := r.URL.Query()
-				q.Set("token", tc.queryToken)
-				r.URL.RawQuery = q.Encode()
-			}
-
-			username, apiKeyID, hadToken, valid := authjwt.ParseBearerToken(testVerifier(secret, resolver), r)
-			if username != tc.wantUsername || apiKeyID != tc.wantAPIKeyID || hadToken != tc.wantHadToken || valid != tc.wantValid {
-				t.Fatalf("authjwt.ParseBearerToken() = (%q, %s, %v, %v), want (%q, %s, %v, %v)",
-					username, apiKeyID, hadToken, valid, tc.wantUsername, tc.wantAPIKeyID, tc.wantHadToken, tc.wantValid)
-			}
-		})
+	return apiKeyFixture{
+		key: key, keyID: keyID,
+		verifier: authjwt.Verifier{
+			Audience: testAudience,
+			Keys:     fakeKeys{keyID: keyID, username: testAPIKeyUsername, publicKeyPEM: pemEncodePublicKey(t, key)},
+		},
 	}
+}
+
+func (f apiKeyFixture) token(t *testing.T) string {
+	t.Helper()
+
+	return signAPIKeyToken(t, f.key, f.keyID, "claimed-subject", time.Now(), 5*time.Minute, testAudience)
 }
 
 func TestParseBearerToken(t *testing.T) {
 	t.Parallel()
 
-	secret := []byte("test-secret")
-	validToken := signToken(t, secret, testUsername, time.Hour)
-	expiredToken := signToken(t, secret, testUsername, -time.Hour)
-	wrongSecretToken := signToken(t, []byte("other-secret"), testUsername, time.Hour)
-	resolver := fakeCredentialStore{activeSessions: activeTestSessions}
-
-	runParseBearerTokenCases(t, secret, resolver, []parseBearerTokenCase{
-		{
-			name:         "no token at all",
-			wantUsername: "",
-			wantHadToken: false,
-			wantValid:    false,
-		},
-		{
-			name:         "valid bearer header",
-			authHeader:   "Bearer " + validToken,
-			wantUsername: testUsername,
-			wantHadToken: true,
-			wantValid:    true,
-		},
-		{
-			name:         "valid token via query param",
-			queryToken:   validToken,
-			wantUsername: testUsername,
-			wantHadToken: true,
-			wantValid:    true,
-		},
-		{
-			name:         "expired token",
-			authHeader:   "Bearer " + expiredToken,
-			wantUsername: "",
-			wantHadToken: true,
-			wantValid:    false,
-		},
-		{
-			name:         "wrong signing secret",
-			authHeader:   "Bearer " + wrongSecretToken,
-			wantUsername: "",
-			wantHadToken: true,
-			wantValid:    false,
-		},
-		{
-			name:         "malformed token",
-			authHeader:   "Bearer not-a-jwt",
-			wantUsername: "",
-			wantHadToken: true,
-			wantValid:    false,
-		},
-		{
-			name:         "header missing Bearer prefix falls back to query, which is also empty",
-			authHeader:   validToken,
-			wantUsername: "",
-			wantHadToken: false,
-			wantValid:    false,
-		},
-	})
-}
-
-func signSessionToken(t *testing.T, secret []byte, sid string) string {
-	t.Helper()
-
+	f := newAPIKeyFixture(t)
 	now := time.Now()
 
-	return signLoginClaims(t, secret, testLoginClaims(testUsername, sid, now, now.Add(time.Hour)))
-}
-
-func TestParseBearerTokenLoginSession(t *testing.T) {
-	t.Parallel()
-
-	secret := []byte("test-secret")
-	activeID := uuid.New()
-	revokedID := uuid.New()
-
-	activeToken, err := authjwt.IssueLoginToken(secret, testUsername, activeID, time.Now().Add(time.Hour))
+	hs256, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"sub": "alice", "exp": now.Add(time.Hour).Unix()}).SignedString([]byte("secret"))
 	if err != nil {
-		t.Fatalf("IssueLoginToken: %v", err)
+		t.Fatalf("sign hs256: %v", err)
 	}
-
-	revokedToken, err := authjwt.IssueLoginToken(secret, testUsername, revokedID, time.Now().Add(time.Hour))
-	if err != nil {
-		t.Fatalf("IssueLoginToken: %v", err)
-	}
-
-	creds := fakeCredentialStore{activeSessions: map[uuid.UUID]bool{activeID: true}}
-
-	runParseBearerTokenCases(t, secret, creds, []parseBearerTokenCase{
-		{
-			name:         "token of an active session",
-			authHeader:   "Bearer " + activeToken,
-			wantUsername: testUsername,
-			wantHadToken: true,
-			wantValid:    true,
-		},
-		{
-			name:         "token of a revoked session",
-			authHeader:   "Bearer " + revokedToken,
-			wantHadToken: true,
-			wantValid:    false,
-		},
-		{
-			name:         "token with a malformed sid",
-			authHeader:   "Bearer " + signSessionToken(t, secret, "not-a-uuid"),
-			wantHadToken: true,
-			wantValid:    false,
-		},
-		{
-			name:         "token without a sid",
-			authHeader:   "Bearer " + signSessionToken(t, secret, ""),
-			wantHadToken: true,
-			wantValid:    false,
-		},
-	})
-
-	failing := fakeCredentialStore{sessionErr: errors.New("database unavailable")}
-
-	runParseBearerTokenCases(t, secret, failing, []parseBearerTokenCase{
-		{
-			name:         "session lookup failure fails closed",
-			authHeader:   "Bearer " + activeToken,
-			wantHadToken: true,
-			wantValid:    false,
-		},
-	})
-}
-
-func TestParseBearerTokenLoginLifetime(t *testing.T) {
-	t.Parallel()
-
-	secret := []byte("test-secret")
-	creds := fakeCredentialStore{activeSessions: activeTestSessions}
-	now := time.Now()
-
-	loginToken := func(iat, exp time.Time) string {
-		return signLoginClaims(t, secret, testLoginClaims(testUsername, testSessionID.String(), iat, exp))
-	}
-
-	runParseBearerTokenCases(t, secret, creds, []parseBearerTokenCase{
-		{
-			name:         "token with the issued lifetime",
-			authHeader:   "Bearer " + loginToken(now, now.Add(time.Hour)),
-			wantUsername: testUsername,
-			wantHadToken: true,
-			wantValid:    true,
-		},
-		{
-			name:         "token outliving the issued lifetime",
-			authHeader:   "Bearer " + loginToken(now, now.Add(365*24*time.Hour)),
-			wantHadToken: true,
-			wantValid:    false,
-		},
-		{
-			name:         "token issued in the future to pass the lifetime gap",
-			authHeader:   "Bearer " + loginToken(now.Add(364*24*time.Hour), now.Add(365*24*time.Hour)),
-			wantHadToken: true,
-			wantValid:    false,
-		},
-		{
-			name:         "token without iat",
-			authHeader:   "Bearer " + loginToken(time.Time{}, now.Add(time.Hour)),
-			wantHadToken: true,
-			wantValid:    false,
-		},
-	})
-}
-
-func TestParseBearerTokenAPIKey(t *testing.T) {
-	t.Parallel()
-
-	secret := []byte("test-secret")
-
-	apiKey := testRSAKeyPair(t)
-	otherKey := testRSAKeyPair(t)
-	keyID := uuid.New()
-	resolver := fakeCredentialStore{keyID: keyID, username: testAPIKeyUsername, publicKeyPEM: pemEncodePublicKey(t, apiKey)}
-
-	now := time.Now()
-	validAPIKeyToken := signAPIKeyToken(t, apiKey, keyID, "spoofed-subject-should-be-ignored", now, 5*time.Minute)
-	tooLongAPIKeyToken := signAPIKeyToken(t, apiKey, keyID, testAPIKeyUsername, now, 20*time.Minute)
-	wrongKeyAPIKeyToken := signAPIKeyToken(t, otherKey, keyID, testAPIKeyUsername, now, 5*time.Minute)
-	unknownKidToken := signAPIKeyToken(t, apiKey, uuid.New(), testAPIKeyUsername, now, 5*time.Minute)
-	futureIATAPIKeyToken := signAPIKeyToken(t, apiKey, keyID, testAPIKeyUsername, now.AddDate(10, 0, 0), 5*time.Minute)
-	slightlyFutureIATAPIKeyToken := signAPIKeyToken(t, apiKey, keyID, testAPIKeyUsername, now.Add(time.Minute), 5*time.Minute)
-	otherServerAPIKeyToken := signAPIKeyTokenFor(t, apiKey, keyID, testAPIKeyUsername, now, 5*time.Minute, uuid.NewString())
-	noAudienceAPIKeyToken := signAPIKeyTokenFor(t, apiKey, keyID, testAPIKeyUsername, now, 5*time.Minute, "")
-
-	runParseBearerTokenCases(t, secret, resolver, []parseBearerTokenCase{
-		{
-			name:         "valid api key token resolves to the registered username, not the claimed subject",
-			authHeader:   "Bearer " + validAPIKeyToken,
-			wantUsername: testAPIKeyUsername,
-			wantAPIKeyID: keyID,
-			wantHadToken: true,
-			wantValid:    true,
-		},
-		{
-			name:         "api key token with unknown kid",
-			authHeader:   "Bearer " + unknownKidToken,
-			wantUsername: "",
-			wantHadToken: true,
-			wantValid:    false,
-		},
-		{
-			name:         "api key token signed by the wrong private key",
-			authHeader:   "Bearer " + wrongKeyAPIKeyToken,
-			wantUsername: "",
-			wantHadToken: true,
-			wantValid:    false,
-		},
-		{
-			name:         "api key token exceeding the max lifetime is rejected",
-			authHeader:   "Bearer " + tooLongAPIKeyToken,
-			wantUsername: "",
-			wantHadToken: true,
-			wantValid:    false,
-		},
-		{
-			name:         "api key token with iat and exp far in the future is rejected",
-			authHeader:   "Bearer " + futureIATAPIKeyToken,
-			wantUsername: "",
-			wantHadToken: true,
-			wantValid:    false,
-		},
-		{
-			name:         "api key token for another server is rejected",
-			authHeader:   "Bearer " + otherServerAPIKeyToken,
-			wantHadToken: true,
-			wantValid:    false,
-		},
-		{
-			name:         "api key token without aud is rejected",
-			authHeader:   "Bearer " + noAudienceAPIKeyToken,
-			wantHadToken: true,
-			wantValid:    false,
-		},
-		{
-			name:         "api key token from a slightly fast clock is accepted",
-			authHeader:   "Bearer " + slightlyFutureIATAPIKeyToken,
-			wantUsername: testAPIKeyUsername,
-			wantAPIKeyID: keyID,
-			wantHadToken: true,
-			wantValid:    true,
-		},
-	})
-}
-
-// TestParseBearerTokenAPIKeyWithoutAudience covers a verifier missing its
-// audience, which must not fall back to accepting any aud.
-func TestParseBearerTokenAPIKeyWithoutAudience(t *testing.T) {
-	t.Parallel()
-
-	apiKey := testRSAKeyPair(t)
-	keyID := uuid.New()
-	resolver := fakeCredentialStore{keyID: keyID, username: testAPIKeyUsername, publicKeyPEM: pemEncodePublicKey(t, apiKey)}
-	verifier := authjwt.Verifier{LoginSecret: []byte("test-secret"), Credentials: resolver}
-
-	for _, audience := range []string{testAudience, ""} {
-		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/maps", nil)
-		r.Header.Set("Authorization", "Bearer "+signAPIKeyTokenFor(t, apiKey, keyID, testAPIKeyUsername, time.Now(), 5*time.Minute, audience))
-
-		if _, _, _, valid := authjwt.ParseBearerToken(verifier, r); valid {
-			t.Errorf("token with aud %q accepted by a verifier without an audience", audience)
-		}
-	}
-}
-
-func requireAuth(secret []byte, resolver authjwt.CredentialStore, next http.Handler) http.Handler {
-	return Middleware(testVerifier(secret, resolver), nil, nil, next, true)
-}
-
-func optionalAuth(secret []byte, resolver authjwt.CredentialStore, next http.Handler) http.Handler {
-	return Middleware(testVerifier(secret, resolver), nil, nil, next, false)
-}
-
-type authProbe struct {
-	called        bool
-	username      string
-	apiKeyID      uuid.UUID
-	hasAPIKeyID   bool
-	apiTokenID    uuid.UUID
-	hasAPITokenID bool
-}
-
-func (p *authProbe) handler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p.called = true
-		p.username = UsernameFromContext(r.Context())
-		p.apiKeyID, p.hasAPIKeyID = APIKeyIDFromContext(r.Context())
-		p.apiTokenID, p.hasAPITokenID = APITokenIDFromContext(r.Context())
-
-		w.WriteHeader(http.StatusOK)
-	})
-}
-
-func assertInvalidTokenRejected(t *testing.T, secret []byte, resolver authjwt.CredentialStore, wrap func([]byte, authjwt.CredentialStore, http.Handler) http.Handler) {
-	t.Helper()
-
-	probe := &authProbe{}
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/maps", nil)
-	r.Header.Set("Authorization", "Bearer garbage")
-
-	w := httptest.NewRecorder()
-	wrap(secret, resolver, probe.handler()).ServeHTTP(w, r)
-
-	if probe.called {
-		t.Fatal("next should not be called with an invalid token")
-	}
-
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want %d", w.Code, http.StatusUnauthorized)
-	}
-}
-
-func TestRequireAuth(t *testing.T) {
-	t.Parallel()
-
-	secret := []byte("test-secret")
-	validToken := signToken(t, secret, testUsername, time.Hour)
-	resolver := fakeCredentialStore{activeSessions: activeTestSessions}
-
-	t.Run("missing token is rejected", func(t *testing.T) {
-		t.Parallel()
-
-		probe := &authProbe{}
-		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/maps", nil)
-		w := httptest.NewRecorder()
-		requireAuth(secret, resolver, probe.handler()).ServeHTTP(w, r)
-
-		if probe.called {
-			t.Fatal("next should not be called without a token")
-		}
-
-		if w.Code != http.StatusUnauthorized {
-			t.Fatalf("status = %d, want %d", w.Code, http.StatusUnauthorized)
-		}
-	})
-
-	t.Run("invalid token is rejected", func(t *testing.T) {
-		t.Parallel()
-		assertInvalidTokenRejected(t, secret, resolver, requireAuth)
-	})
-
-	t.Run("valid token passes through with username in context", func(t *testing.T) {
-		t.Parallel()
-
-		probe := &authProbe{}
-		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/maps", nil)
-		r.Header.Set("Authorization", "Bearer "+validToken)
-
-		w := httptest.NewRecorder()
-		requireAuth(secret, resolver, probe.handler()).ServeHTTP(w, r)
-
-		if !probe.called {
-			t.Fatal("next should be called with a valid token")
-		}
-
-		if w.Code != http.StatusOK {
-			t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
-		}
-
-		if probe.username != testUsername {
-			t.Fatalf("username in context = %q, want %q", probe.username, testUsername)
-		}
-
-		if probe.hasAPIKeyID {
-			t.Fatalf("apiKeyID in context = %v, want absent for a login token", probe.apiKeyID)
-		}
-	})
-
-	t.Run("valid api key token passes through with the registered username and key id in context", func(t *testing.T) {
-		t.Parallel()
-
-		apiKey := testRSAKeyPair(t)
-		keyID := uuid.New()
-		keyResolver := fakeCredentialStore{keyID: keyID, username: testAPIKeyUsername, publicKeyPEM: pemEncodePublicKey(t, apiKey)}
-		token := signAPIKeyToken(t, apiKey, keyID, testAPIKeyUsername, time.Now(), 5*time.Minute)
-
-		probe := &authProbe{}
-		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/maps", nil)
-		r.Header.Set("Authorization", "Bearer "+token)
-
-		w := httptest.NewRecorder()
-		requireAuth(secret, keyResolver, probe.handler()).ServeHTTP(w, r)
-
-		if !probe.called {
-			t.Fatal("next should be called with a valid api key token")
-		}
-
-		if probe.username != testAPIKeyUsername {
-			t.Fatalf("username in context = %q, want %q", probe.username, testAPIKeyUsername)
-		}
-
-		if !probe.hasAPIKeyID || probe.apiKeyID != keyID {
-			t.Fatalf("apiKeyID in context = (%v, %v), want (%v, true)", probe.apiKeyID, probe.hasAPIKeyID, keyID)
-		}
-	})
-}
-
-func TestOptionalAuth(t *testing.T) {
-	t.Parallel()
-
-	secret := []byte("test-secret")
-	validToken := signToken(t, secret, testUsername, time.Hour)
-	resolver := fakeCredentialStore{activeSessions: activeTestSessions}
-
-	t.Run("missing token passes through anonymously", func(t *testing.T) {
-		t.Parallel()
-
-		probe := &authProbe{}
-		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/maps/some-id/version/1/0/0.png", nil)
-		w := httptest.NewRecorder()
-		optionalAuth(secret, resolver, probe.handler()).ServeHTTP(w, r)
-
-		if !probe.called {
-			t.Fatal("next should be called even without a token")
-		}
-
-		if w.Code != http.StatusOK {
-			t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
-		}
-
-		if probe.username != "" {
-			t.Fatalf("username in context = %q, want empty", probe.username)
-		}
-	})
-
-	t.Run("invalid token is still rejected", func(t *testing.T) {
-		t.Parallel()
-		assertInvalidTokenRejected(t, secret, resolver, optionalAuth)
-	})
-
-	t.Run("valid token passes through with username in context", func(t *testing.T) {
-		t.Parallel()
-
-		probe := &authProbe{}
-		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/maps", nil)
-		r.Header.Set("Authorization", "Bearer "+validToken)
-
-		w := httptest.NewRecorder()
-		optionalAuth(secret, resolver, probe.handler()).ServeHTTP(w, r)
-
-		if !probe.called {
-			t.Fatal("next should be called with a valid token")
-		}
-
-		if probe.username != testUsername {
-			t.Fatalf("username in context = %q, want %q", probe.username, testUsername)
-		}
-	})
-}
-
-const testOIDCToken = "oidc-token"
-
-type fakeAccessTokens struct {
-	token    string
-	username string
-	rejected bool
-}
-
-func (f fakeAccessTokens) AuthenticateAccessToken(_ context.Context, raw string) (string, bool, error) {
-	if raw != f.token {
-		return "", false, nil
-	}
-
-	if f.rejected {
-		return "", true, errors.New("rejected")
-	}
-
-	return f.username, true, nil
-}
-
-func TestMiddlewareAccessTokens(t *testing.T) {
-	t.Parallel()
-
-	secret := []byte("test-secret")
-	loginToken := signToken(t, secret, testUsername, time.Hour)
 
 	tests := []struct {
 		name         string
-		accessTokens fakeAccessTokens
-		token        string
-		wantStatus   int
+		header       string
+		query        string
 		wantUsername string
+		wantHadToken bool
+		wantValid    bool
 	}{
-		{name: "handled access token authenticates", accessTokens: fakeAccessTokens{token: testOIDCToken, username: "bob"}, token: testOIDCToken, wantStatus: http.StatusOK, wantUsername: "bob"},
-		{name: "rejected access token is 401", accessTokens: fakeAccessTokens{token: testOIDCToken, rejected: true}, token: testOIDCToken, wantStatus: http.StatusUnauthorized},
-		{name: "unhandled token falls through to login jwt", accessTokens: fakeAccessTokens{token: testOIDCToken, username: "bob"}, token: loginToken, wantStatus: http.StatusOK, wantUsername: testUsername},
+		{name: "no token at all"},
+		{name: "api key token in the header", header: "Bearer " + f.token(t), wantUsername: testAPIKeyUsername, wantHadToken: true, wantValid: true},
+		{name: "api key token as ?token=", query: f.token(t), wantUsername: testAPIKeyUsername, wantHadToken: true, wantValid: true},
+		{name: "malformed token", header: "Bearer not.a.jwt", wantHadToken: true},
+		{name: "former login jwt (hs256, no kid)", header: "Bearer " + hs256, wantHadToken: true},
+		{name: "unknown kid", header: "Bearer " + signAPIKeyToken(t, f.key, uuid.New(), "", now, 5*time.Minute, testAudience), wantHadToken: true},
+		{name: "wrong private key", header: "Bearer " + signAPIKeyToken(t, testRSAKeyPair(t), f.keyID, "", now, 5*time.Minute, testAudience), wantHadToken: true},
+		{name: "longer than the max lifetime", header: "Bearer " + signAPIKeyToken(t, f.key, f.keyID, "", now, time.Hour, testAudience), wantHadToken: true},
+		{name: "iat and exp far ahead", header: "Bearer " + signAPIKeyToken(t, f.key, f.keyID, "", now.Add(24*time.Hour), 5*time.Minute, testAudience), wantHadToken: true},
+		{name: "for another server", header: "Bearer " + signAPIKeyToken(t, f.key, f.keyID, "", now, 5*time.Minute, uuid.NewString()), wantHadToken: true},
+		{name: "without aud", header: "Bearer " + signAPIKeyToken(t, f.key, f.keyID, "", now, 5*time.Minute, ""), wantHadToken: true},
+		{
+			name:         "slightly fast clock",
+			header:       "Bearer " + signAPIKeyToken(t, f.key, f.keyID, "", now.Add(30*time.Second), 5*time.Minute, testAudience),
+			wantUsername: testAPIKeyUsername, wantHadToken: true, wantValid: true,
+		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			probe := &authProbe{}
 			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/maps", nil)
-			r.Header.Set("Authorization", "Bearer "+tc.token)
-
-			w := httptest.NewRecorder()
-			Middleware(testVerifier(secret, fakeCredentialStore{activeSessions: activeTestSessions}), nil, tc.accessTokens, probe.handler(), true).ServeHTTP(w, r)
-
-			if w.Code != tc.wantStatus {
-				t.Fatalf("status = %d, want %d", w.Code, tc.wantStatus)
+			if tc.header != "" {
+				r.Header.Set("Authorization", tc.header)
 			}
 
-			if probe.username != tc.wantUsername {
-				t.Fatalf("username = %q, want %q", probe.username, tc.wantUsername)
+			if tc.query != "" {
+				r.URL.RawQuery = "token=" + tc.query
 			}
 
-			if probe.hasAPIKeyID {
-				t.Fatal("an access token must never carry an API key id")
+			username, keyID, hadToken, valid := authjwt.ParseBearerToken(f.verifier, r)
+			if username != tc.wantUsername || hadToken != tc.wantHadToken || valid != tc.wantValid {
+				t.Fatalf("ParseBearerToken() = (%q, %v, %v), want (%q, %v, %v)", username, hadToken, valid, tc.wantUsername, tc.wantHadToken, tc.wantValid)
+			}
+
+			if valid && keyID != f.keyID {
+				t.Fatalf("key id = %s, want %s", keyID, f.keyID)
 			}
 		})
 	}
 }
 
-var testAPITokenID = uuid.MustParse("00000000-0000-0000-0000-0000000000a7")
+// TestParseBearerTokenWithoutAudience: an empty Audience would accept tokens
+// without aud, so it accepts none.
+func TestParseBearerTokenWithoutAudience(t *testing.T) {
+	t.Parallel()
 
+	f := newAPIKeyFixture(t)
+	f.verifier.Audience = ""
+
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/maps", nil)
+	r.Header.Set("Authorization", "Bearer "+signAPIKeyToken(t, f.key, f.keyID, "", time.Now(), 5*time.Minute, ""))
+
+	if _, _, _, valid := authjwt.ParseBearerToken(f.verifier, r); valid {
+		t.Fatal("a verifier without an audience accepted a token")
+	}
+}
+
+// probe records the identity a request reached the handler with.
+type probe struct {
+	called     bool
+	username   string
+	apiKeyID   uuid.UUID
+	apiTokenID uuid.UUID
+	readOnly   bool
+	delegated  bool
+}
+
+func (p *probe) handler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p.called = true
+		p.username = UsernameFromContext(r.Context())
+		p.apiKeyID, _ = APIKeyIDFromContext(r.Context())
+		p.apiTokenID, _ = APITokenIDFromContext(r.Context())
+		p.readOnly = IsReadOnly(r.Context())
+		p.delegated = IsDelegatedCredential(r.Context())
+
+		w.WriteHeader(http.StatusOK)
+	})
+}
+
+// The access tokens fakeAccessTokens knows.
 const (
-	testAPITokenOwner   = "carol"
-	testAPIToken        = store.APITokenPrefix + "valid"
-	testFailingAPIToken = store.APITokenPrefix + "store-down"
+	fullAccess = "full"
+	readOnly   = "read-only"
+	rejected   = "rejected"
+)
+
+// fakeAccessTokens handles the three tokens above.
+type fakeAccessTokens struct{}
+
+func (fakeAccessTokens) AuthenticateAccessToken(_ context.Context, raw string) (AccessToken, bool, error) {
+	switch raw {
+	case fullAccess:
+		return AccessToken{Username: "bob"}, true, nil
+	case readOnly:
+		return AccessToken{Username: "carol", ReadOnly: true}, true, nil
+	case rejected:
+		return AccessToken{}, true, errors.New("expired")
+	default:
+		return AccessToken{}, false, nil
+	}
+}
+
+var (
+	testAPITokenID       = uuid.MustParse("019a0000-0000-7000-8000-0000000000bb")
+	testAPIToken         = store.APITokenPrefix + "valid"
+	testFailingAPIToken  = store.APITokenPrefix + "failing"
+	testAPITokenOwner    = "dave"
+	errAPITokenStoreDown = errors.New("database down")
 )
 
 type fakeAPITokens struct{}
@@ -722,70 +256,85 @@ func (fakeAPITokens) ResolveAPIToken(_ context.Context, raw string) (store.Resol
 	case testAPIToken:
 		return store.ResolvedAPIToken{ID: testAPITokenID, Username: testAPITokenOwner}, nil
 	case testFailingAPIToken:
-		return store.ResolvedAPIToken{}, errors.New("database unavailable")
+		return store.ResolvedAPIToken{}, errAPITokenStoreDown
 	default:
 		return store.ResolvedAPIToken{}, store.ErrInvalidAPIToken
 	}
 }
 
-func TestMiddlewareAPITokens(t *testing.T) {
+func TestMiddleware(t *testing.T) {
 	t.Parallel()
 
-	secret := []byte("test-secret")
-	loginToken := signToken(t, secret, testUsername, time.Hour)
+	f := newAPIKeyFixture(t)
+	apiKeyToken := f.token(t)
 
 	tests := []struct {
 		name         string
+		method       string
 		header       string
 		query        string
 		requireToken bool
 		wantStatus   int
-		wantUsername string
-		wantAPIToken bool
+		want         probe
 	}{
-		{name: "header token authenticates", header: testAPIToken, requireToken: true, wantStatus: http.StatusOK, wantUsername: testAPITokenOwner, wantAPIToken: true},
-		{name: "query token authenticates", query: testAPIToken, requireToken: true, wantStatus: http.StatusOK, wantUsername: testAPITokenOwner, wantAPIToken: true},
-		{name: "query token authenticates optional auth", query: testAPIToken, wantStatus: http.StatusOK, wantUsername: testAPITokenOwner, wantAPIToken: true},
-		{name: "unknown token is 401", header: store.APITokenPrefix + "unknown", requireToken: true, wantStatus: http.StatusUnauthorized},
-		{name: "unknown token is 401 on optional auth", header: store.APITokenPrefix + "unknown", wantStatus: http.StatusUnauthorized},
-		{name: "store failure is 500", header: testFailingAPIToken, requireToken: true, wantStatus: http.StatusInternalServerError},
-		{name: "login jwt falls through", header: loginToken, requireToken: true, wantStatus: http.StatusOK, wantUsername: testUsername},
-		{name: "mcp token is rejected", header: store.MCPTokenPrefix + "x", requireToken: true, wantStatus: http.StatusUnauthorized},
+		{name: "missing token is refused", requireToken: true, wantStatus: http.StatusUnauthorized},
+		{name: "missing token passes anonymously on optional auth", wantStatus: http.StatusOK, want: probe{called: true}},
+		{name: "invalid token is refused", header: "garbage", requireToken: true, wantStatus: http.StatusUnauthorized},
+		{name: "invalid token is refused on optional auth", header: "garbage", wantStatus: http.StatusUnauthorized},
+		{
+			name: "api key token", header: apiKeyToken, requireToken: true, wantStatus: http.StatusOK,
+			want: probe{called: true, username: testAPIKeyUsername, apiKeyID: f.keyID, delegated: true},
+		},
+		{name: "access token", header: fullAccess, requireToken: true, wantStatus: http.StatusOK, want: probe{called: true, username: "bob"}},
+		{name: "access token as ?token=", query: fullAccess, requireToken: true, wantStatus: http.StatusOK, want: probe{called: true, username: "bob"}},
+		{name: "rejected access token", header: rejected, wantStatus: http.StatusUnauthorized},
+		{
+			name: "read-only access token may read", header: readOnly, requireToken: true, wantStatus: http.StatusOK,
+			want: probe{called: true, username: "carol", readOnly: true, delegated: true},
+		},
+		{name: "read-only access token may not write", method: http.MethodPost, header: readOnly, requireToken: true, wantStatus: http.StatusForbidden},
+		{
+			name: "api token", header: testAPIToken, requireToken: true, wantStatus: http.StatusOK,
+			want: probe{called: true, username: testAPITokenOwner, apiTokenID: testAPITokenID, delegated: true},
+		},
+		{
+			name: "api token as ?token=", query: testAPIToken, wantStatus: http.StatusOK,
+			want: probe{called: true, username: testAPITokenOwner, apiTokenID: testAPITokenID, delegated: true},
+		},
+		{name: "unknown api token", header: store.APITokenPrefix + "unknown", wantStatus: http.StatusUnauthorized},
+		{name: "api token store failure", header: testFailingAPIToken, requireToken: true, wantStatus: http.StatusInternalServerError},
+		{name: "mcp token is refused", header: store.MCPTokenPrefix + "x", requireToken: true, wantStatus: http.StatusUnauthorized},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			target := "/maps"
-			if tt.query != "" {
-				target += "?token=" + tt.query
+			method := tc.method
+			if method == "" {
+				method = http.MethodGet
 			}
 
-			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
-			if tt.header != "" {
-				r.Header.Set("Authorization", "Bearer "+tt.header)
+			r := httptest.NewRequestWithContext(t.Context(), method, "/maps", nil)
+			if tc.header != "" {
+				r.Header.Set("Authorization", "Bearer "+tc.header)
 			}
 
-			probe := &authProbe{}
+			if tc.query != "" {
+				r.URL.RawQuery = "token=" + tc.query
+			}
+
+			var p probe
+
 			w := httptest.NewRecorder()
-			verifier := testVerifier(secret, fakeCredentialStore{activeSessions: activeTestSessions})
-			Middleware(verifier, fakeAPITokens{}, nil, probe.handler(), tt.requireToken).ServeHTTP(w, r)
+			Middleware(f.verifier, fakeAPITokens{}, fakeAccessTokens{}, p.handler(), tc.requireToken).ServeHTTP(w, r)
 
-			if w.Code != tt.wantStatus {
-				t.Fatalf("status = %d, want %d", w.Code, tt.wantStatus)
+			if w.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d", w.Code, tc.wantStatus)
 			}
 
-			if probe.username != tt.wantUsername {
-				t.Errorf("username = %q, want %q", probe.username, tt.wantUsername)
-			}
-
-			if probe.hasAPITokenID != tt.wantAPIToken || (tt.wantAPIToken && probe.apiTokenID != testAPITokenID) {
-				t.Errorf("api token id = %s (present %v), want present %v", probe.apiTokenID, probe.hasAPITokenID, tt.wantAPIToken)
-			}
-
-			if probe.hasAPIKeyID {
-				t.Error("an api token must never carry an api key id")
+			if p != tc.want {
+				t.Fatalf("reached the handler as %+v, want %+v", p, tc.want)
 			}
 		})
 	}

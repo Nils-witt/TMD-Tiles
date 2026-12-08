@@ -1,17 +1,18 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-tiles/internal/auth/jwt"
+	"nilswitt.dev/tmd-tiles/internal/auth"
+	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler"
 	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/store"
 )
@@ -19,10 +20,18 @@ import (
 // mapsPath is the plainest route a token reaches.
 const mapsPath = "/maps"
 
-var apiTokenTestLifetimes = store.SessionLifetimes{Max: 2 * time.Hour, Idle: time.Hour}
+// fakeAccessTokens stands in for the provider's access tokens: each maps to
+// its user.
+type fakeAccessTokens map[string]string
+
+func (f fakeAccessTokens) AuthenticateAccessToken(_ context.Context, raw string) (auth.AccessToken, bool, error) {
+	username, ok := f[raw]
+
+	return auth.AccessToken{Username: username}, ok, nil
+}
 
 // apiTokenEnv is a route table on a real store, with an admin and a regular
-// user, each with a login JWT and an API token.
+// user, each with an access token and an API token.
 type apiTokenEnv struct {
 	handler http.Handler
 
@@ -52,20 +61,21 @@ func newAPITokenEnv(t *testing.T) apiTokenEnv {
 		t.Fatalf("Migrate: %v", err)
 	}
 
-	secret := []byte("router-api-token-test-secret-32b!")
-	env := apiTokenEnv{
-		handler: New(Deps{Store: st, JWTSecret: secret, Hub: events.NewHub(), SPA: http.NotFoundHandler(), ServerUUID: uuid.New()}),
-	}
+	var env apiTokenEnv
 
-	env.admin, env.adminLogin, env.adminAPIToken = mustCreateTokenUser(t, st, secret, store.Permissions{IsAdmin: true, CanCreate: true})
-	env.user, env.userLogin, env.userAPIToken = mustCreateTokenUser(t, st, secret, store.Permissions{})
+	env.admin, env.adminAPIToken = mustCreateTokenUser(t, st, store.Permissions{IsAdmin: true, CanCreate: true})
+	env.user, env.userAPIToken = mustCreateTokenUser(t, st, store.Permissions{})
+	env.adminLogin, env.userLogin = "access-token-of-"+env.admin, "access-token-of-"+env.user
+
+	accessTokens := fakeAccessTokens{env.adminLogin: env.admin, env.userLogin: env.user}
+	env.handler = New(Deps{Store: st, AccessTokens: accessTokens, Hub: events.NewHub(), SPA: http.NotFoundHandler(), ServerUUID: uuid.New()})
 
 	return env
 }
 
-// mustCreateTokenUser returns an OIDC user with perms, a login JWT and an API
-// token of theirs.
-func mustCreateTokenUser(t *testing.T, st *store.Store, secret []byte, perms store.Permissions) (username, login, apiToken string) {
+// mustCreateTokenUser returns an OIDC user with perms and an API token of
+// theirs.
+func mustCreateTokenUser(t *testing.T, st *store.Store, perms store.Permissions) (username, apiToken string) {
 	t.Helper()
 
 	u, err := st.CreateOIDCUser(t.Context(), "tok-"+uuid.NewString()[:8], "https://issuer.test", uuid.NewString())
@@ -77,22 +87,12 @@ func mustCreateTokenUser(t *testing.T, st *store.Store, secret []byte, perms sto
 		t.Fatalf("UpdateUser: %v", err)
 	}
 
-	session, err := st.CreateLoginSession(t.Context(), u.Username, "", apiTokenTestLifetimes)
-	if err != nil {
-		t.Fatalf("CreateLoginSession: %v", err)
-	}
-
-	login, err = jwt.IssueLoginToken(secret, u.Username, session.ID, session.ExpiresAt)
-	if err != nil {
-		t.Fatalf("IssueLoginToken: %v", err)
-	}
-
 	_, apiToken, err = st.CreateAPIToken(t.Context(), u.Username, store.APITokenSpec{Name: "test", CreatedBy: u.Username})
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}
 
-	return u.Username, login, apiToken
+	return u.Username, apiToken
 }
 
 // do sends a request authenticated by bearer, in the header, or as ?token= if
@@ -196,13 +196,15 @@ func TestAPITokenActsAsOwner(t *testing.T) {
 	}
 
 	tests := []struct {
-		name      string
-		token     string
-		wantAdmin bool
+		name         string
+		token        string
+		wantUsername string
+		wantAdmin    bool
 	}{
-		{name: "admin's own token", token: env.adminAPIToken, wantAdmin: true},
-		{name: "user's own token", token: env.userAPIToken},
-		{name: "token an admin issued for the user", token: issued.Token},
+		{name: "admin's own token", token: env.adminAPIToken, wantUsername: env.admin, wantAdmin: true},
+		{name: "user's own token", token: env.userAPIToken, wantUsername: env.user},
+		{name: "token an admin issued for the user", token: issued.Token, wantUsername: env.user},
+		{name: "user's access token", token: env.userLogin, wantUsername: env.user},
 	}
 
 	for _, tt := range tests {
@@ -214,9 +216,13 @@ func TestAPITokenActsAsOwner(t *testing.T) {
 				t.Fatalf("GET /permissions/me = %d (%s), want 200", w.Code, w.Body.String())
 			}
 
-			var perms store.Permissions
+			var perms handler.CurrentPermissions
 			if err := json.Unmarshal(w.Body.Bytes(), &perms); err != nil {
 				t.Fatalf("decode permissions: %v", err)
+			}
+
+			if perms.Username != tt.wantUsername {
+				t.Errorf("username = %q, want %q", perms.Username, tt.wantUsername)
 			}
 
 			if perms.IsAdmin != tt.wantAdmin {

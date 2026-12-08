@@ -45,7 +45,11 @@
   },
   "login": {
     "usernameLabel": "Benutzername",
-    "signInWithSso": "Mit SSO anmelden"
+    "signInWithSso": "Mit SSO anmelden",
+    "loginFailed": "Anmeldung fehlgeschlagen: {{reason}}",
+    "callbackFailed": "Die Anmeldung konnte nicht abgeschlossen werden: {{reason}}",
+    "backToLogin": "Zurück zur Anmeldung",
+    "signingIn": "Anmeldung läuft …"
   },
   "permissions": {
     "labels": {
@@ -663,8 +667,7 @@
     "empty": "Keine Scope-Einschränkungen — dieser Schlüssel kann auf jede Karte zugreifen, auf die auch sein Benutzer zugreifen kann."
   },
   "auth": {
-    "sessionExpired": "Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an.",
-    "loadingAuth": "Authentifizierung wird geladen …"
+    "sessionExpired": "Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an."
   },
   "addressStreetField": {
     "searchHint": "Gib mindestens 2 Buchstaben ein, um Adressen zu suchen.",

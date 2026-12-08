@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -15,10 +17,36 @@ import (
 // sheet, worker and tile from its own origin and has no inline scripts.
 // Emotion (MUI) and MapLibre set inline styles at runtime, hence
 // 'unsafe-inline' for styles only. 'self' in connect-src also covers the /ws
-// WebSocket.
-const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-	"img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; " +
-	"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+// WebSocket; providerOrigins add the OpenID provider, whose discovery
+// document and token endpoint the UI fetches to sign in and renew.
+func contentSecurityPolicy(providerOrigins []string) string {
+	connectSrc := strings.Join(append([]string{"'self'"}, providerOrigins...), " ")
+
+	return "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+		"img-src 'self' data: blob:; font-src 'self' data:; connect-src " + connectSrc + "; worker-src 'self' blob:; " +
+		"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+}
+
+// Origins returns the distinct origins (scheme://host[:port]) of urls, in
+// order. Empty and unparsable URLs, those without a scheme or host, and hosts
+// with characters that would end or split a CSP source are skipped.
+func Origins(urls ...string) []string {
+	var origins []string
+
+	for _, raw := range urls {
+		u, err := url.Parse(raw)
+		if err != nil || u.Scheme == "" || u.Host == "" || strings.ContainsAny(u.Host, " ;,'\"") {
+			continue
+		}
+
+		origin := u.Scheme + "://" + u.Host
+		if !slices.Contains(origins, origin) {
+			origins = append(origins, origin)
+		}
+	}
+
+	return origins
+}
 
 const (
 	// Vite fingerprints everything under assets/, so a changed file gets a
@@ -32,28 +60,30 @@ const (
 	revalidateCacheControl = "no-cache"
 )
 
-// Handler serves the SPA in distFS's "dist" subdirectory.
-func Handler(distFS embed.FS) (http.Handler, error) {
+// Handler serves the SPA in distFS's "dist" subdirectory. providerOrigins
+// are the OpenID provider's origins (see Origins) the UI may connect to.
+func Handler(distFS embed.FS, providerOrigins []string) (http.Handler, error) {
 	sub, err := fs.Sub(distFS, "dist")
 	if err != nil {
 		return nil, fmt.Errorf("sub dist: %w", err)
 	}
 
-	return handlerFS(sub)
+	return handlerFS(sub, providerOrigins)
 }
 
 // handlerFS serves the SPA whose index.html is at sub's root.
-func handlerFS(sub fs.FS) (http.Handler, error) {
+func handlerFS(sub fs.FS, providerOrigins []string) (http.Handler, error) {
 	index, err := fs.ReadFile(sub, "index.html")
 	if err != nil {
 		return nil, fmt.Errorf("read dist/index.html: %w", err)
 	}
 
 	fileServer := http.FileServerFS(sub)
+	csp := contentSecurityPolicy(providerOrigins)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", contentSecurityPolicy)
+		h.Set("Content-Security-Policy", csp)
 
 		name := strings.TrimPrefix(r.URL.Path, "/")
 		if fileExists(sub, name) {

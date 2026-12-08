@@ -48,7 +48,6 @@ type Store struct {
 	mapAliasCache       *ttlCache[mapAliasKey, string]
 	apiKeyCache         *ttlCache[uuid.UUID, apiKeySigningKey]
 	apiKeyScopeCache    *ttlCache[apiKeyScopeKey, apiKeyScopeEntry]
-	loginSessionCache   *ttlCache[uuid.UUID, bool]
 	mcpTokenCache       *ttlCache[string, resolvedMCPToken]
 	apiTokenCache       *ttlCache[string, resolvedAPIToken]
 
@@ -93,7 +92,6 @@ func NewStore(ctx context.Context, dsn string) (*Store, error) {
 		mapAliasCache:       newTTLCache[mapAliasKey, string](cacheTTL),
 		apiKeyCache:         newTTLCache[uuid.UUID, apiKeySigningKey](cacheTTL),
 		apiKeyScopeCache:    newTTLCache[apiKeyScopeKey, apiKeyScopeEntry](cacheTTL),
-		loginSessionCache:   newTTLCache[uuid.UUID, bool](cacheTTL),
 		mcpTokenCache:       newTTLCache[string, resolvedMCPToken](cacheTTL),
 		apiTokenCache:       newTTLCache[string, resolvedAPIToken](cacheTTL),
 	}, nil
@@ -145,6 +143,10 @@ func (s *Store) Migrate(ctx context.Context) error {
 		return err
 	}
 
+	if err := execAll(db, "drop table", droppedTables); err != nil {
+		return err
+	}
+
 	if err := addConstraintsIfMissing(db, foreignKeys); err != nil {
 		return err
 	}
@@ -153,27 +155,26 @@ func (s *Store) Migrate(ctx context.Context) error {
 		return err
 	}
 
-	for _, stmt := range droppedIndexes {
-		if err := db.Exec(stmt).Error; err != nil {
-			return fmt.Errorf("drop index: %w", err)
-		}
+	if err := execAll(db, "drop index", droppedIndexes); err != nil {
+		return err
 	}
 
-	for _, stmt := range secondaryIndexes {
-		if err := db.Exec(stmt).Error; err != nil {
-			return fmt.Errorf("create index: %w", err)
-		}
+	if err := execAll(db, "create index", secondaryIndexes); err != nil {
+		return err
 	}
 
-	for _, stmt := range columnDefaults {
-		if err := db.Exec(stmt).Error; err != nil {
-			return fmt.Errorf("set column default: %w", err)
-		}
+	if err := execAll(db, "set column default", columnDefaults); err != nil {
+		return err
 	}
 
-	for _, stmt := range droppedColumns {
+	return execAll(db, "drop column", droppedColumns)
+}
+
+// execAll runs stmts in order, naming what failed by what.
+func execAll(db *gorm.DB, what string, stmts []string) error {
+	for _, stmt := range stmts {
 		if err := db.Exec(stmt).Error; err != nil {
-			return fmt.Errorf("drop column: %w", err)
+			return fmt.Errorf("%s: %w", what, err)
 		}
 	}
 
@@ -210,8 +211,6 @@ func autoMigrate(db *gorm.DB) error {
 		&geoObjectGroupModel{},
 		&geoObjectGroupMemberModel{},
 		&mapPermissionModel{},
-		&loginSessionModel{},
-		&refreshTokenModel{},
 		&providerLogoutModel{},
 		&mapVersionAliasModel{},
 		&APIKeyRecord{},
@@ -253,9 +252,6 @@ var foreignKeys = []namedConstraint{
 	{"fk_geo_object_group_members_group", `ALTER TABLE geo_object_group_members ADD CONSTRAINT fk_geo_object_group_members_group FOREIGN KEY (map_uuid, version, group_name) REFERENCES geo_object_groups(map_uuid, version, name) ON DELETE CASCADE`},
 	{"fk_map_permissions_map", `ALTER TABLE map_permissions ADD CONSTRAINT fk_map_permissions_map FOREIGN KEY (map_uuid) REFERENCES maps(uuid) ON DELETE CASCADE`},
 	{"fk_map_permissions_user", `ALTER TABLE map_permissions ADD CONSTRAINT fk_map_permissions_user FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE`},
-	{"fk_refresh_tokens_user", `ALTER TABLE refresh_tokens ADD CONSTRAINT fk_refresh_tokens_user FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE`},
-	{"fk_refresh_tokens_session", `ALTER TABLE refresh_tokens ADD CONSTRAINT fk_refresh_tokens_session FOREIGN KEY (session_id) REFERENCES login_sessions(id) ON DELETE CASCADE`},
-	{"fk_login_sessions_user", `ALTER TABLE login_sessions ADD CONSTRAINT fk_login_sessions_user FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE`},
 	{"fk_map_version_aliases_map", `ALTER TABLE map_version_aliases ADD CONSTRAINT fk_map_version_aliases_map FOREIGN KEY (map_uuid) REFERENCES maps(uuid) ON DELETE CASCADE`},
 	{"fk_map_version_aliases_map_version", `ALTER TABLE map_version_aliases ADD CONSTRAINT fk_map_version_aliases_map_version FOREIGN KEY (map_uuid, version) REFERENCES map_versions(map_uuid, version) ON DELETE CASCADE`},
 	{"fk_api_keys_user", `ALTER TABLE api_keys ADD CONSTRAINT fk_api_keys_user FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE`},
@@ -320,15 +316,10 @@ var secondaryIndexes = []string{
 	`CREATE INDEX IF NOT EXISTS idx_audit_logs_occurred_at ON audit_logs (occurred_at DESC, id DESC)`,
 	`CREATE INDEX IF NOT EXISTS idx_audit_logs_entity ON audit_logs (entity_type, entity_id)`,
 	`CREATE INDEX IF NOT EXISTS idx_audit_logs_actor ON audit_logs (actor)`,
-	`CREATE INDEX IF NOT EXISTS idx_login_sessions_username ON login_sessions (username)`,
-	`CREATE INDEX IF NOT EXISTS idx_refresh_tokens_session ON refresh_tokens (session_id)`,
 	// '' means "not linked", so the partial unique indexes exclude it.
 	// Duplicate subjects are merged first (see mergeDuplicateOIDCSubjects).
 	`CREATE UNIQUE INDEX IF NOT EXISTS ` + oidcSubjectIndex + ` ON users (oidc_subject) WHERE oidc_subject <> ''`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS idx_groups_oidc_claim ON groups (oidc_group_claim) WHERE oidc_group_claim <> ''`,
-	// Not unique: one provider session can sign in from several tabs, and a
-	// back-channel logout ends them all.
-	`CREATE INDEX IF NOT EXISTS idx_login_sessions_oidc_sid ON login_sessions (oidc_sid) WHERE oidc_sid <> ''`,
 }
 
 // columnDefaults aren't GORM `default:` tags, because GORM replaces a zero
@@ -347,6 +338,13 @@ var columnDefaults = []string{
 	`ALTER TABLE sync_remotes ALTER COLUMN poll_interval_sec SET DEFAULT 300`,
 }
 
+// droppedTables held the login sessions and their refresh tokens: the UI
+// signs in at the provider now and sends its access tokens.
+var droppedTables = []string{
+	`DROP TABLE IF EXISTS refresh_tokens`,
+	`DROP TABLE IF EXISTS login_sessions`,
+}
+
 // droppedColumns are needed because AutoMigrate never drops columns.
 var droppedColumns = []string{
 	// Every remote is now authenticated with this server's own UUID.
@@ -363,8 +361,6 @@ var droppedColumns = []string{
 //
 //   - memberships of LDAP-linked groups, which nothing would sync again. The
 //     groups stay for an admin to relink or delete.
-//   - refresh tokens of LDAP accounts, which have no usable password. The
-//     accounts and what they own stay.
 //
 // It does nothing once the columns are gone.
 func retireLDAPLinks(db *gorm.DB) error {
@@ -374,10 +370,6 @@ func retireLDAPLinks(db *gorm.DB) error {
 
 	if migrator.HasColumn("groups", "ldap_group_dn") {
 		stmts = append(stmts, `DELETE FROM group_members WHERE group_id IN (SELECT id FROM groups WHERE ldap_group_dn <> '')`)
-	}
-
-	if migrator.HasColumn("users", "ldap_dn") {
-		stmts = append(stmts, `DELETE FROM refresh_tokens WHERE username IN (SELECT username FROM users WHERE ldap_dn <> '')`)
 	}
 
 	err := db.Transaction(func(tx *gorm.DB) error {

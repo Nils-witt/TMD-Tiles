@@ -24,9 +24,9 @@ type LogoutReceiver interface {
 
 // BackchannelLogoutHandler serves POST /login/oidc/backchannel-logout (OpenID
 // Connect Back-Channel Logout 1.0). The provider calls it directly when a
-// user's session there ends; logouts revokes every matching login session with
-// its refresh tokens and login JWTs, the provider's access tokens issued
-// before it, and shares it with the other services. As the spec requires, it
+// user's session there ends; logouts refuses the provider's access tokens
+// issued before it, closes the user's /ws connections and shares it with the
+// other services. As the spec requires, it
 // answers 200 or 400 with an OAuth-style JSON error, neither cacheable.
 func BackchannelLogoutHandler(logouts LogoutReceiver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

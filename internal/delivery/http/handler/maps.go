@@ -16,6 +16,7 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/access"
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
@@ -119,7 +120,7 @@ func requireAllowed(w http.ResponseWriter, allowed bool, err error) bool {
 func requireNotSynced(w http.ResponseWriter, r *http.Request, st *postgres.Store, mapID uuid.UUID) bool {
 	m, err := st.GetMap(r.Context(), mapID)
 	if err != nil {
-		writeStoreError(w, err, postgres.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to get map")
+		writeStoreError(w, err, domain.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to get map")
 		return false
 	}
 
@@ -141,7 +142,7 @@ func requireMapAdmin(w http.ResponseWriter, r *http.Request, st access.Store, ma
 
 // requireMapView answers 403, or 500 if the check fails (see
 // access.Policy.CanViewMap).
-func requireMapView(w http.ResponseWriter, r *http.Request, st access.Store, m postgres.MapRecord) bool {
+func requireMapView(w http.ResponseWriter, r *http.Request, st access.Store, m domain.MapRecord) bool {
 	allowed, err := access.New(st).CanViewMap(r.Context(), access.PrincipalFromContext(r.Context()), m)
 
 	return requireAllowed(w, allowed, err)
@@ -149,15 +150,15 @@ func requireMapView(w http.ResponseWriter, r *http.Request, st access.Store, m p
 
 // getViewableMap answers 404, 403 or 500, returning ok false when the caller
 // should stop.
-func getViewableMap(w http.ResponseWriter, r *http.Request, st access.Store, id uuid.UUID) (m postgres.MapRecord, ok bool) {
+func getViewableMap(w http.ResponseWriter, r *http.Request, st access.Store, id uuid.UUID) (m domain.MapRecord, ok bool) {
 	m, err := st.GetMap(r.Context(), id)
 	if err != nil {
-		writeStoreError(w, err, postgres.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to get map")
-		return postgres.MapRecord{}, false
+		writeStoreError(w, err, domain.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to get map")
+		return domain.MapRecord{}, false
 	}
 
 	if !requireMapView(w, r, st, m) {
-		return postgres.MapRecord{}, false
+		return domain.MapRecord{}, false
 	}
 
 	return m, true
@@ -174,7 +175,7 @@ type AnonymousTileAccess struct {
 	TrustedProxies []*net.IPNet
 }
 
-func (a AnonymousTileAccess) allows(r *http.Request, m postgres.MapRecord) bool {
+func (a AnonymousTileAccess) allows(r *http.Request, m domain.MapRecord) bool {
 	return m.AnonymousAllowed && !a.Disabled &&
 		httputil.IPInSubnets(httputil.ClientIP(r, a.TrustedProxies), a.AllowedSubnets)
 }
@@ -200,7 +201,7 @@ func ServeMapVersionFileHandler(st *postgres.Store, dataRoot string, anonymous A
 
 		m, err := st.GetMap(r.Context(), id)
 		if err != nil {
-			writeStoreError(w, err, postgres.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to get map")
+			writeStoreError(w, err, domain.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to get map")
 			return
 		}
 
@@ -296,7 +297,7 @@ func tileCacheControl(versionSegment string, sharedCacheable bool) string {
 func resolveCurrentVersion(w http.ResponseWriter, r *http.Request, st *postgres.Store, id uuid.UUID) (version string, ok bool) {
 	version, err := st.GetCurrentVersion(r.Context(), id)
 	if err != nil {
-		writeStoreError(w, err, postgres.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to get map")
+		writeStoreError(w, err, domain.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to get map")
 		return "", false
 	}
 
@@ -333,7 +334,7 @@ func classifyVersionSegment(segment string) versionSegmentKind {
 // fails (see access.Policy.CanViewVersion).
 func requireVersionView(w http.ResponseWriter, r *http.Request, st access.Store, mapID uuid.UUID, version string) bool {
 	allowed, err := access.New(st).CanViewVersion(r.Context(), access.PrincipalFromContext(r.Context()), mapID, version)
-	if errors.Is(err, postgres.ErrMapNotFound) {
+	if errors.Is(err, domain.ErrMapNotFound) {
 		http.Error(w, "map not found", http.StatusNotFound)
 		return false
 	}
@@ -357,7 +358,7 @@ func resolveVersionSegment(w http.ResponseWriter, r *http.Request, st *postgres.
 	case versionSegmentAlias:
 		resolved, err := st.GetMapVersionAlias(r.Context(), id, segment)
 		if err != nil {
-			writeStoreError(w, err, postgres.ErrMapVersionAliasNotFound, http.StatusNotFound, "alias not found", "failed to resolve alias")
+			writeStoreError(w, err, domain.ErrMapVersionAliasNotFound, http.StatusNotFound, "alias not found", "failed to resolve alias")
 			return "", false
 		}
 
@@ -404,7 +405,7 @@ func MapsListHandler(st *postgres.Store) http.HandlerFunc {
 			return
 		}
 
-		filter := postgres.MapFilter{
+		filter := domain.MapFilter{
 			Name:             r.URL.Query().Get("name"),
 			CreatedBy:        r.URL.Query().Get("createdBy"),
 			VisibleToAll:     visibleToAll,
@@ -431,7 +432,7 @@ func MapsListHandler(st *postgres.Store) http.HandlerFunc {
 // the token's map list.
 func MapCreateHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !RequirePermission(w, r, st, func(p postgres.Permissions) bool { return p.CanCreate }) {
+		if !RequirePermission(w, r, st, func(p domain.Permissions) bool { return p.CanCreate }) {
 			return
 		}
 
@@ -450,7 +451,7 @@ func MapCreateHandler(st *postgres.Store) http.HandlerFunc {
 			return
 		}
 
-		m, err := st.CreateMap(r.Context(), postgres.NewMap{
+		m, err := st.CreateMap(r.Context(), domain.NewMap{
 			Name:             req.Name,
 			Description:      req.Description,
 			CurrentVersion:   req.CurrentVersion,
@@ -490,7 +491,7 @@ func GetMapHandler(st *postgres.Store) http.HandlerFunc {
 		switch {
 		case err == nil:
 			resp.AddressSync = &state
-		case !errors.Is(err, postgres.ErrAddressSyncStateNotFound):
+		case !errors.Is(err, domain.ErrAddressSyncStateNotFound):
 			http.Error(w, "failed to get map", http.StatusInternalServerError)
 			return
 		}
@@ -502,9 +503,9 @@ func GetMapHandler(st *postgres.Store) http.HandlerFunc {
 // mapDetailResponse is a map plus the outcome of its last address sync, if
 // any.
 type mapDetailResponse struct {
-	postgres.MapRecord
+	domain.MapRecord
 
-	AddressSync *postgres.AddressSyncState `json:"addressSync,omitempty"`
+	AddressSync *domain.AddressSyncState `json:"addressSync,omitempty"`
 }
 
 // UpdateMapHandler serves PUT /maps/{id}. addressSyncAvailable reports
@@ -562,7 +563,7 @@ func updateMapItem(w http.ResponseWriter, r *http.Request, st *postgres.Store, i
 		return
 	}
 
-	m, err := st.UpdateMap(r.Context(), id, postgres.MapUpdate{
+	m, err := st.UpdateMap(r.Context(), id, domain.MapUpdate{
 		Name:               req.Name,
 		Description:        req.Description,
 		CurrentVersion:     req.CurrentVersion,
@@ -572,7 +573,7 @@ func updateMapItem(w http.ResponseWriter, r *http.Request, st *postgres.Store, i
 		UpdatedBy:          auth.UsernameFromContext(r.Context()),
 	})
 	if err != nil {
-		writeStoreError(w, err, postgres.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to update map")
+		writeStoreError(w, err, domain.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to update map")
 		return
 	}
 
@@ -597,7 +598,7 @@ func deleteMapItem(w http.ResponseWriter, r *http.Request, st *postgres.Store, d
 	err := mapdata.Delete(r.Context(), st, dataRoot, id)
 
 	switch {
-	case errors.Is(err, postgres.ErrMapNotFound):
+	case errors.Is(err, domain.ErrMapNotFound):
 		http.Error(w, "map not found", http.StatusNotFound)
 		return
 	case errors.Is(err, mapdata.ErrFilesLeft):
@@ -628,7 +629,7 @@ func MapVersionsHandler(st *postgres.Store) http.HandlerFunc {
 
 		versions, err := viewableMapVersions(r.Context(), st, m)
 		if err != nil {
-			writeStoreError(w, err, postgres.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to list map versions")
+			writeStoreError(w, err, domain.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to list map versions")
 			return
 		}
 
@@ -639,7 +640,7 @@ func MapVersionsHandler(st *postgres.Store) http.HandlerFunc {
 // viewableMapVersions lists m's versions newest first, narrowed by
 // access.Policy.ViewableVersions. The caller must have checked that the user
 // may view m.
-func viewableMapVersions(ctx context.Context, st *postgres.Store, m postgres.MapRecord) ([]postgres.MapVersionRecord, error) {
+func viewableMapVersions(ctx context.Context, st *postgres.Store, m domain.MapRecord) ([]domain.MapVersionRecord, error) {
 	versions, err := st.ListMapVersions(ctx, m.UUID)
 	if err != nil {
 		return nil, err
@@ -674,16 +675,16 @@ func MapVersionDeleteHandler(st *postgres.Store, dataRoot string) http.HandlerFu
 		switch {
 		case errors.Is(err, mapdata.ErrFilesLeft):
 			slog.Error("failed to remove map version files", "map_id", id, "version", version, "error", err)
-		case errors.Is(err, postgres.ErrMapNotFound):
+		case errors.Is(err, domain.ErrMapNotFound):
 			http.Error(w, "map not found", http.StatusNotFound)
 			return
-		case errors.Is(err, postgres.ErrMapVersionNotFound):
+		case errors.Is(err, domain.ErrMapVersionNotFound):
 			http.Error(w, "version not found", http.StatusNotFound)
 			return
-		case errors.Is(err, postgres.ErrMapVersionCurrent):
+		case errors.Is(err, domain.ErrMapVersionCurrent):
 			http.Error(w, "cannot delete the map's current version; change currentVersion first", http.StatusConflict)
 			return
-		case errors.Is(err, postgres.ErrMapVersionSynced):
+		case errors.Is(err, domain.ErrMapVersionSynced):
 			http.Error(w, "cannot delete a version of a synced map; the next sync would restore it", http.StatusConflict)
 			return
 		case err != nil:
@@ -706,11 +707,11 @@ type mapPermissionRequest struct {
 	CanViewAllVersions  bool `json:"canViewAllVersions"`
 }
 
-func (req mapPermissionRequest) grant() postgres.MapPermission {
-	return postgres.MapPermission(req)
+func (req mapPermissionRequest) grant() domain.MapPermission {
+	return domain.MapPermission(req)
 }
 
-func describeGrant(mp postgres.MapPermission) string {
+func describeGrant(mp domain.MapPermission) string {
 	return fmt.Sprintf("view=%v edit=%v delete=%v editGeo=%v deleteGeo=%v viewAllVersions=%v", mp.CanView, mp.CanEdit, mp.CanDelete, mp.CanEditGeoObjects, mp.CanDeleteGeoObjects, mp.CanViewAllVersions)
 }
 
@@ -758,7 +759,7 @@ func MapPermissionSetHandler(st *postgres.Store) http.HandlerFunc {
 
 		p, err := st.SetMapPermission(r.Context(), id, username, req.grant(), auth.UsernameFromContext(r.Context()))
 		if err != nil {
-			writeStoreError(w, err, postgres.ErrMapPermissionInvalid, http.StatusBadRequest, "map or username does not exist", "failed to set map permission")
+			writeStoreError(w, err, domain.ErrMapPermissionInvalid, http.StatusBadRequest, "map or username does not exist", "failed to set map permission")
 			return
 		}
 
@@ -843,7 +844,7 @@ func GroupMapPermissionSetHandler(st *postgres.Store) http.HandlerFunc {
 
 		p, err := st.SetGroupMapPermission(r.Context(), id, groupID, req.grant(), auth.UsernameFromContext(r.Context()))
 		if err != nil {
-			writeStoreError(w, err, postgres.ErrMapPermissionInvalid, http.StatusBadRequest, "map or group does not exist", "failed to set group map permission")
+			writeStoreError(w, err, domain.ErrMapPermissionInvalid, http.StatusBadRequest, "map or group does not exist", "failed to set group map permission")
 			return
 		}
 
@@ -927,13 +928,13 @@ func MapOwnerSetHandler(st *postgres.Store) http.HandlerFunc {
 		}
 
 		m, err := st.UpdateMapOwner(r.Context(), id, req.Owner)
-		if errors.Is(err, postgres.ErrMapNotFound) {
+		if errors.Is(err, domain.ErrMapNotFound) {
 			http.Error(w, "map not found", http.StatusNotFound)
 			return
 		}
 
 		if err != nil {
-			writeStoreError(w, err, postgres.ErrUserNotFound, http.StatusBadRequest, "owner does not exist", "failed to update map owner")
+			writeStoreError(w, err, domain.ErrUserNotFound, http.StatusBadRequest, "owner does not exist", "failed to update map owner")
 			return
 		}
 

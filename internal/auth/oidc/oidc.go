@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
@@ -35,7 +36,7 @@ func resolveOIDCUsername(ctx context.Context, st *postgres.Store, issuer, subjec
 		return username, nil
 	}
 
-	if !errors.Is(err, postgres.ErrUserNotFound) {
+	if !errors.Is(err, domain.ErrUserNotFound) {
 		return "", err
 	}
 

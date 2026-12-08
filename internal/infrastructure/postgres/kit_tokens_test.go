@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"nilswitt.dev/tmd-kit/tokens/mcptoken"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 // allowAll is an mcptoken.Authorizer under which every owner holds every
@@ -52,9 +53,9 @@ func TestAddMCPTokenScope(t *testing.T) {
 	}{
 		{name: "adds the map to a listed token", tokenID: listed},
 		{name: "adding it again is fine", tokenID: listed},
-		{name: "a token reaching every map is left alone", tokenID: allMaps, wantErr: ErrMCPTokenNotFound},
-		{name: "a revoked token is left alone", tokenID: revoked, wantErr: ErrMCPTokenNotFound},
-		{name: "an unknown token", tokenID: "019a0000-0000-7000-8000-000000000000", wantErr: ErrMCPTokenNotFound},
+		{name: "a token reaching every map is left alone", tokenID: allMaps, wantErr: domain.ErrMCPTokenNotFound},
+		{name: "a revoked token is left alone", tokenID: revoked, wantErr: domain.ErrMCPTokenNotFound},
+		{name: "an unknown token", tokenID: "019a0000-0000-7000-8000-000000000000", wantErr: domain.ErrMCPTokenNotFound},
 	}
 
 	// Sequential: the second case relies on the first.

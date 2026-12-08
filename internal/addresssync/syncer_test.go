@@ -7,8 +7,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/events"
-	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 type syncFixture struct {
@@ -35,7 +35,7 @@ func newSyncFixture(t *testing.T) *syncFixture {
 		store:    newFakeStore(),
 		remote:   newFakeRemote([]Street{street}, []HouseNumber{house12a}),
 	}
-	f.store.maps[f.mapID] = postgres.MapRecord{UUID: f.mapID, Name: "Hydrants", CurrentVersion: "1", AddressSyncEnabled: true}
+	f.store.maps[f.mapID] = domain.MapRecord{UUID: f.mapID, Name: "Hydrants", CurrentVersion: "1", AddressSyncEnabled: true}
 	f.syncer = NewSyncer(SyncerConfig{
 		Store:    f.store,
 		Remote:   f.remote,
@@ -48,8 +48,8 @@ func newSyncFixture(t *testing.T) *syncFixture {
 	return f
 }
 
-func (f *syncFixture) addObject(version, name, street, houseNumber string) postgres.GeoObjectRecord {
-	obj := postgres.GeoObjectRecord{
+func (f *syncFixture) addObject(version, name, street, houseNumber string) domain.GeoObjectRecord {
+	obj := domain.GeoObjectRecord{
 		UUID: uuid.New(), MapUUID: f.mapID, Version: version, Name: name,
 		Street: street, HouseNumber: houseNumber, City: testCity, Latitude: 50.7, Longitude: 7.1,
 	}
@@ -61,7 +61,7 @@ func (f *syncFixture) addObject(version, name, street, houseNumber string) postg
 	return obj
 }
 
-func (f *syncFixture) setMap(update func(m *postgres.MapRecord)) {
+func (f *syncFixture) setMap(update func(m *domain.MapRecord)) {
 	f.store.mu.Lock()
 	defer f.store.mu.Unlock()
 
@@ -95,7 +95,7 @@ func TestReconcileMapPushesMatchedObjects(t *testing.T) {
 	}
 
 	state := f.store.states[f.mapID]
-	if state.Status != postgres.AddressSyncStatusOK || state.Synced != 2 || state.Skipped != 1 || state.Message == "" {
+	if state.Status != domain.AddressSyncStatusOK || state.Synced != 2 || state.Skipped != 1 || state.Message == "" {
 		t.Errorf("state = %+v, want ok with 2 synced and 1 skipped", state)
 	}
 
@@ -119,7 +119,7 @@ func TestReconcileMapFollowsCurrentVersion(t *testing.T) {
 	newer := f.addObject("2", "New", testStreet, "")
 
 	f.syncer.ReconcileMap(t.Context(), f.mapID)
-	f.setMap(func(m *postgres.MapRecord) { m.CurrentVersion = "2" })
+	f.setMap(func(m *domain.MapRecord) { m.CurrentVersion = "2" })
 	f.syncer.ReconcileMap(t.Context(), f.mapID)
 
 	pushed := f.remote.snapshot()
@@ -135,7 +135,7 @@ func TestReconcileMapRemovesWhenDisabled(t *testing.T) {
 	f.addObject("1", "Hydrant", testStreet, "")
 
 	f.syncer.ReconcileMap(t.Context(), f.mapID)
-	f.setMap(func(m *postgres.MapRecord) { m.AddressSyncEnabled = false })
+	f.setMap(func(m *domain.MapRecord) { m.AddressSyncEnabled = false })
 	f.syncer.ReconcileMap(t.Context(), f.mapID)
 
 	if pushed := f.remote.snapshot(); len(pushed) != 0 {
@@ -208,7 +208,7 @@ func TestRunPushesOnEvents(t *testing.T) {
 	<-done
 }
 
-func (f *syncFixture) stateOf() (postgres.AddressSyncState, bool) {
+func (f *syncFixture) stateOf() (domain.AddressSyncState, bool) {
 	f.store.mu.Lock()
 	defer f.store.mu.Unlock()
 

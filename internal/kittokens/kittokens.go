@@ -12,7 +12,7 @@ import (
 	"nilswitt.dev/tmd-kit/tokens/apitoken"
 	"nilswitt.dev/tmd-kit/tokens/mcptoken"
 
-	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 // MaxMapScopes bounds the "map:<uuid>" grants of one token, and so the
@@ -22,7 +22,7 @@ const MaxMapScopes = 1000
 // Store is what the adapters read of the tile server's accounts.
 type Store interface {
 	FindUserByOIDCSubject(ctx context.Context, subject string) (string, error)
-	GetPermissions(ctx context.Context, username string) (postgres.Permissions, error)
+	GetPermissions(ctx context.Context, username string) (domain.Permissions, error)
 }
 
 // MapVisibleFunc reports whether username sees the map id: false, not an
@@ -45,7 +45,7 @@ func NewOwners(st Store) Owners {
 // account is never provisioned from a token, only from a sign-in.
 func (o Owners) Username(ctx context.Context, owner string) (string, error) {
 	username, err := o.st.FindUserByOIDCSubject(ctx, owner)
-	if errors.Is(err, postgres.ErrUserNotFound) {
+	if errors.Is(err, domain.ErrUserNotFound) {
 		return "", fmt.Errorf("%w: the token's owner has no account", tokens.ErrUnauthenticated)
 	}
 

@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 // geoObjectGroupNames takes q so callers inside a transaction can pass it.
@@ -63,7 +64,7 @@ func replaceGeoObjectGroups(ctx context.Context, tx pgx.Tx, mapID uuid.UUID, ver
 		`, id, name, mapID, version)
 		if err != nil {
 			if isPgErrCode(err, "23503") {
-				return ErrGeoObjectGroupInvalid
+				return domain.ErrGeoObjectGroupInvalid
 			}
 
 			return fmt.Errorf("set geo object group %q: %w", name, err)

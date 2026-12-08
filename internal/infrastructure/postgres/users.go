@@ -4,50 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"nilswitt.dev/tmd-kit/tokens"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
-
-var (
-	// ErrUserNotFound reports a missing user.
-	ErrUserNotFound = errors.New("user not found")
-	// ErrUserOwnsMaps refuses deleting a user who owns maps; transfer them
-	// first with UpdateMapOwner.
-	ErrUserOwnsMaps = errors.New("user owns one or more maps")
-)
-
-// SyncUsername owns everything internal/sync mirrors: one account for all
-// remotes, so ownership stays stable if a remote is renamed or removed.
-const SyncUsername = "sync"
-
-// UserRecord is a user account.
-type UserRecord struct {
-	// ID is only referenced by maps.owner_id; everything else keys off
-	// Username.
-	ID                  int64     `json:"-" db:"id"`
-	Username            string    `json:"username" db:"username"`
-	CanCreate           bool      `json:"canCreate" db:"can_create"`
-	CanEdit             bool      `json:"canEdit" db:"can_edit"`
-	CanDelete           bool      `json:"canDelete" db:"can_delete"`
-	CanEditGeoObjects   bool      `json:"canEditGeoObjects" db:"can_edit_geo_objects"`
-	CanDeleteGeoObjects bool      `json:"canDeleteGeoObjects" db:"can_delete_geo_objects"`
-	CanViewAll          bool      `json:"canViewAll" db:"can_view_all"`
-	CanViewAllVersions  bool      `json:"canViewAllVersions" db:"can_view_all_versions"`
-	IsAdmin             bool      `json:"isAdmin" db:"is_admin"`
-	OIDCIssuer          string    `json:"-" db:"oidc_issuer"`
-	OIDCSubject         string    `json:"-" db:"oidc_subject"`
-	CreatedAt           time.Time `json:"createdAt" db:"created_at"`
-}
 
 const userColumns = `id, username, can_create, can_edit, can_delete, can_edit_geo_objects, can_delete_geo_objects,
 	can_view_all, can_view_all_versions, is_admin, oidc_issuer, oidc_subject, created_at`
 
 // insertUser writes every permission flag, so the columns' legacy defaults
 // (true) never apply, and returns u as stored.
-func insertUser(ctx context.Context, q querier, u UserRecord) (UserRecord, error) {
-	return queryOne[UserRecord](ctx, q, `
+func insertUser(ctx context.Context, q querier, u domain.UserRecord) (domain.UserRecord, error) {
+	return queryOne[domain.UserRecord](ctx, q, `
 		INSERT INTO users (username, can_create, can_edit, can_delete, can_edit_geo_objects, can_delete_geo_objects,
 			can_view_all, can_view_all_versions, is_admin, oidc_issuer, oidc_subject)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
@@ -56,21 +25,8 @@ func insertUser(ctx context.Context, q querier, u UserRecord) (UserRecord, error
 		u.CanViewAll, u.CanViewAllVersions, u.IsAdmin, u.OIDCIssuer, u.OIDCSubject)
 }
 
-// UserFilter filters ListUsers; its zero value matches every user.
-type UserFilter struct {
-	Search              string // substring match against username, case-insensitive
-	IsAdmin             *bool
-	CanCreate           *bool
-	CanEdit             *bool
-	CanDelete           *bool
-	CanEditGeoObjects   *bool
-	CanDeleteGeoObjects *bool
-	CanViewAll          *bool
-	CanViewAllVersions  *bool
-}
-
-// apply adds f's set filters to c.
-func (f UserFilter) apply(c *conds) {
+// addUserFilter adds f's set filters to c.
+func (c *conds) addUserFilter(f domain.UserFilter) {
 	if f.Search != "" {
 		c.add("username ILIKE " + c.arg("%"+f.Search+"%"))
 	}
@@ -97,12 +53,12 @@ func (f UserFilter) apply(c *conds) {
 }
 
 // ListUsers returns the users matching filter, oldest first.
-func (s *Store) ListUsers(ctx context.Context, filter UserFilter) ([]UserRecord, error) {
+func (s *Store) ListUsers(ctx context.Context, filter domain.UserFilter) ([]domain.UserRecord, error) {
 	var c conds
 
-	filter.apply(&c)
+	c.addUserFilter(filter)
 
-	users, err := queryAll[UserRecord](ctx, s.db, `SELECT `+userColumns+` FROM users`+c.where()+` ORDER BY created_at ASC`, c.args...)
+	users, err := queryAll[domain.UserRecord](ctx, s.db, `SELECT `+userColumns+` FROM users`+c.where()+` ORDER BY created_at ASC`, c.args...)
 	if err != nil {
 		return nil, fmt.Errorf("list users: %w", err)
 	}
@@ -137,8 +93,8 @@ func (s *Store) OwnsAnyMap(ctx context.Context, username string) (bool, error) {
 }
 
 // UpdateUser returns ErrUserNotFound.
-func (s *Store) UpdateUser(ctx context.Context, username string, perms Permissions) (UserRecord, error) {
-	u, err := queryOne[UserRecord](ctx, s.db, `
+func (s *Store) UpdateUser(ctx context.Context, username string, perms domain.Permissions) (domain.UserRecord, error) {
+	u, err := queryOne[domain.UserRecord](ctx, s.db, `
 		UPDATE users SET can_create = $2, can_edit = $3, can_delete = $4, can_edit_geo_objects = $5,
 			can_delete_geo_objects = $6, can_view_all = $7, can_view_all_versions = $8, is_admin = $9
 		WHERE username = $1
@@ -146,11 +102,11 @@ func (s *Store) UpdateUser(ctx context.Context, username string, perms Permissio
 		username, perms.CanCreate, perms.CanEdit, perms.CanDelete, perms.CanEditGeoObjects,
 		perms.CanDeleteGeoObjects, perms.CanViewAll, perms.CanViewAllVersions, perms.IsAdmin)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return UserRecord{}, ErrUserNotFound
+		return domain.UserRecord{}, domain.ErrUserNotFound
 	}
 
 	if err != nil {
-		return UserRecord{}, fmt.Errorf("update user: %w", err)
+		return domain.UserRecord{}, fmt.Errorf("update user: %w", err)
 	}
 
 	s.permsCache.invalidate(username)
@@ -167,7 +123,7 @@ func (s *Store) EnsureSyncUser(ctx context.Context) error {
 			can_view_all, can_view_all_versions, is_admin)
 		VALUES ($1, $2, $2, $2, $2, $2, $2, $2, $2)
 		ON CONFLICT DO NOTHING
-	`, SyncUsername, false)
+	`, domain.SyncUsername, false)
 	if err != nil {
 		return fmt.Errorf("ensure sync user: %w", err)
 	}
@@ -181,12 +137,12 @@ func (s *Store) DeleteUser(ctx context.Context, username string) error {
 
 	err := s.db.QueryRow(ctx, `DELETE FROM users WHERE username = $1 RETURNING oidc_subject`, username).Scan(&subject)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrUserNotFound
+		return domain.ErrUserNotFound
 	}
 
 	if err != nil {
 		if isPgErrCode(err, "23503") {
-			return ErrUserOwnsMaps
+			return domain.ErrUserOwnsMaps
 		}
 
 		return fmt.Errorf("delete user: %w", err)

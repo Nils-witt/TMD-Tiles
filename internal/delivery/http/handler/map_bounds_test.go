@@ -3,7 +3,7 @@ package handler
 import (
 	"testing"
 
-	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 func TestNewTileBounds(t *testing.T) {
@@ -11,17 +11,17 @@ func TestNewTileBounds(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		bounds postgres.MapVersionBounds
+		bounds domain.MapVersionBounds
 		want   tileBounds
 	}{
 		{
 			name:   "whole world",
-			bounds: postgres.MapVersionBounds{MinZoom: 0, MaxZoom: 4, West: -180, South: -85, East: 180, North: 85},
+			bounds: domain.MapVersionBounds{MinZoom: 0, MaxZoom: 4, West: -180, South: -85, East: 180, North: 85},
 			want:   tileBounds{MinZoom: 0, MaxZoom: 4, West: -180, South: -85, East: 180, North: 85, CenterLng: 0, CenterLat: 0},
 		},
 		{
 			name:   "regional extent",
-			bounds: postgres.MapVersionBounds{MinZoom: 10, MaxZoom: 16, West: 6, South: 50, East: 8, North: 52},
+			bounds: domain.MapVersionBounds{MinZoom: 10, MaxZoom: 16, West: 6, South: 50, East: 8, North: 52},
 			want:   tileBounds{MinZoom: 10, MaxZoom: 16, West: 6, South: 50, East: 8, North: 52, CenterLng: 7, CenterLat: 51},
 		},
 	}

@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 
@@ -18,8 +19,8 @@ import (
 // syncManager keeps webserver from importing internal/sync.
 type syncManager interface {
 	Trigger(id uuid.UUID) error
-	Logs(id uuid.UUID) []postgres.SyncLogEntry
-	ListRemoteMaps(ctx context.Context, id uuid.UUID) ([]postgres.MapRecord, error)
+	Logs(id uuid.UUID) []domain.SyncLogEntry
+	ListRemoteMaps(ctx context.Context, id uuid.UUID) ([]domain.MapRecord, error)
 	// Reconcile starts workers for new enabled remotes at once.
 	Reconcile(ctx context.Context)
 }
@@ -38,8 +39,8 @@ type syncRemoteRequest struct {
 }
 
 // input converts a decoded request into the store's input for actor.
-func (req syncRemoteRequest) input(actor string) postgres.SyncRemoteInput {
-	return postgres.SyncRemoteInput{
+func (req syncRemoteRequest) input(actor string) domain.SyncRemoteInput {
+	return domain.SyncRemoteInput{
 		Name:            req.Name,
 		BaseURL:         req.BaseURL,
 		PollIntervalSec: req.PollIntervalSec,
@@ -158,7 +159,7 @@ func SyncRemoteGetHandler(st *postgres.Store) http.HandlerFunc {
 
 		sr, err := st.GetSyncRemote(r.Context(), id)
 		if err != nil {
-			writeStoreError(w, err, postgres.ErrSyncRemoteNotFound, http.StatusNotFound, "sync remote not found", "failed to get sync remote")
+			writeStoreError(w, err, domain.ErrSyncRemoteNotFound, http.StatusNotFound, "sync remote not found", "failed to get sync remote")
 			return
 		}
 
@@ -197,7 +198,7 @@ func SyncRemoteUpdateHandler(st *postgres.Store, allowHTTP bool) http.HandlerFun
 
 		sr, err := st.UpdateSyncRemote(r.Context(), id, req.input(auth.UsernameFromContext(r.Context())))
 		if err != nil {
-			writeStoreError(w, err, postgres.ErrSyncRemoteNotFound, http.StatusNotFound, "sync remote not found", "failed to update sync remote")
+			writeStoreError(w, err, domain.ErrSyncRemoteNotFound, http.StatusNotFound, "sync remote not found", "failed to update sync remote")
 			return
 		}
 
@@ -225,7 +226,7 @@ func SyncRemoteDeleteHandler(st *postgres.Store) http.HandlerFunc {
 		}
 
 		if err := st.DeleteSyncRemote(r.Context(), id); err != nil {
-			writeStoreError(w, err, postgres.ErrSyncRemoteNotFound, http.StatusNotFound, "sync remote not found", "failed to delete sync remote")
+			writeStoreError(w, err, domain.ErrSyncRemoteNotFound, http.StatusNotFound, "sync remote not found", "failed to delete sync remote")
 			return
 		}
 
@@ -279,7 +280,7 @@ func SyncRemoteRemoteMapsHandler(mgr syncManager) http.HandlerFunc {
 
 		maps, err := mgr.ListRemoteMaps(r.Context(), id)
 		if err != nil {
-			if errors.Is(err, postgres.ErrSyncRemoteNotFound) {
+			if errors.Is(err, domain.ErrSyncRemoteNotFound) {
 				http.Error(w, "sync remote not found", http.StatusNotFound)
 				return
 			}

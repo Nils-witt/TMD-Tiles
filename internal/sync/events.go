@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
@@ -28,7 +29,7 @@ func publishSynced(st *postgres.Store, entity string, mapID uuid.UUID, version s
 type mapChange struct {
 	st     *postgres.Store
 	id     uuid.UUID
-	before postgres.MapRecord
+	before domain.MapRecord
 	isNew  bool // the map didn't exist locally before this pass
 	known  bool // before is valid (the lookup didn't fail for another reason)
 	pulled bool // at least one version was downloaded
@@ -41,7 +42,7 @@ func beginMapChange(ctx context.Context, st *postgres.Store, id uuid.UUID) *mapC
 		st:     st,
 		id:     id,
 		before: before,
-		isNew:  errors.Is(err, postgres.ErrMapNotFound),
+		isNew:  errors.Is(err, domain.ErrMapNotFound),
 		known:  err == nil,
 	}
 }
@@ -60,7 +61,7 @@ func (c *mapChange) publish(ctx context.Context) {
 }
 
 // sameMapState ignores updated_at, which every sync bumps.
-func sameMapState(a, b postgres.MapRecord) bool {
+func sameMapState(a, b domain.MapRecord) bool {
 	return a.Name == b.Name &&
 		a.Description == b.Description &&
 		a.CurrentVersion == b.CurrentVersion &&

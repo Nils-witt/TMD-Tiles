@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"nilswitt.dev/tmd-tiles/internal/auth"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
@@ -21,11 +22,11 @@ func RequireAuthenticated(w http.ResponseWriter, r *http.Request) bool {
 
 // GetPermissionsOrFail answers 500 if the caller's permissions can't be looked
 // up.
-func GetPermissionsOrFail(w http.ResponseWriter, r *http.Request, st *postgres.Store) (perms postgres.Permissions, ok bool) {
+func GetPermissionsOrFail(w http.ResponseWriter, r *http.Request, st *postgres.Store) (perms domain.Permissions, ok bool) {
 	perms, err := st.GetPermissions(r.Context(), auth.UsernameFromContext(r.Context()))
 	if err != nil {
 		http.Error(w, "failed to check permissions", http.StatusInternalServerError)
-		return postgres.Permissions{}, false
+		return domain.Permissions{}, false
 	}
 
 	return perms, true
@@ -33,7 +34,7 @@ func GetPermissionsOrFail(w http.ResponseWriter, r *http.Request, st *postgres.S
 
 // RequirePermission answers 403 unless the caller's permissions satisfy
 // allowed, returning whether to continue.
-func RequirePermission(w http.ResponseWriter, r *http.Request, st *postgres.Store, allowed func(postgres.Permissions) bool) bool {
+func RequirePermission(w http.ResponseWriter, r *http.Request, st *postgres.Store, allowed func(domain.Permissions) bool) bool {
 	perms, ok := GetPermissionsOrFail(w, r, st)
 	if !ok {
 		return false
@@ -57,7 +58,7 @@ func RequireAdmin(w http.ResponseWriter, r *http.Request, st *postgres.Store) bo
 		return false
 	}
 
-	return RequirePermission(w, r, st, func(p postgres.Permissions) bool { return p.IsAdmin })
+	return RequirePermission(w, r, st, func(p domain.Permissions) bool { return p.IsAdmin })
 }
 
 // requireMapSharer answers 403 unless the caller is an admin or owns a map:
@@ -106,7 +107,7 @@ type CurrentPermissions struct {
 	// preferred_username can differ, as an account keeps its name when the
 	// provider's changes, and a taken name gets a suffix.
 	Username string `json:"username"`
-	postgres.Permissions
+	domain.Permissions
 }
 
 // CurrentPermissionsHandler serves GET /permissions/me: the caller's effective,

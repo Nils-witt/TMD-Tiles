@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-tiles/internal/access"
-	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 // MapUser keys a per-map grant.
@@ -20,16 +20,16 @@ type MapUser struct {
 }
 
 // Store is an in-memory access.Store whose lookups answer the way
-// *postgres.Store's do: an unknown map is postgres.ErrMapNotFound, an unknown user
+// *postgres.Store's do: an unknown map is domain.ErrMapNotFound, an unknown user
 // fails GetPermissions, a missing per-map grant is the zero value, and an API
 // key with no scope may access everything. The zero value is a store with no
 // maps and no users.
 type Store struct {
-	Maps map[uuid.UUID]postgres.MapRecord
+	Maps map[uuid.UUID]domain.MapRecord
 
-	Permissions map[string]postgres.Permissions
+	Permissions map[string]domain.Permissions
 
-	MapPermissions map[MapUser]postgres.MapPermission
+	MapPermissions map[MapUser]domain.MapPermission
 
 	// APIKeyScopes maps a scoped key to its maps and their version whitelists
 	// (empty: every version). A key absent here is unscoped.
@@ -41,22 +41,22 @@ type Store struct {
 
 var _ access.Store = (*Store)(nil)
 
-// GetMap returns the map id, or postgres.ErrMapNotFound.
-func (s *Store) GetMap(_ context.Context, id uuid.UUID) (postgres.MapRecord, error) {
+// GetMap returns the map id, or domain.ErrMapNotFound.
+func (s *Store) GetMap(_ context.Context, id uuid.UUID) (domain.MapRecord, error) {
 	if s.Err != nil {
-		return postgres.MapRecord{}, s.Err
+		return domain.MapRecord{}, s.Err
 	}
 
 	m, ok := s.Maps[id]
 	if !ok {
-		return postgres.MapRecord{}, postgres.ErrMapNotFound
+		return domain.MapRecord{}, domain.ErrMapNotFound
 	}
 
 	return m, nil
 }
 
 // GetCurrentVersion returns the current version of map id, or
-// postgres.ErrMapNotFound.
+// domain.ErrMapNotFound.
 func (s *Store) GetCurrentVersion(ctx context.Context, id uuid.UUID) (string, error) {
 	m, err := s.GetMap(ctx, id)
 
@@ -65,23 +65,23 @@ func (s *Store) GetCurrentVersion(ctx context.Context, id uuid.UUID) (string, er
 
 // GetPermissions returns username's global permissions, failing for an
 // unknown user as the real query does.
-func (s *Store) GetPermissions(_ context.Context, username string) (postgres.Permissions, error) {
+func (s *Store) GetPermissions(_ context.Context, username string) (domain.Permissions, error) {
 	if s.Err != nil {
-		return postgres.Permissions{}, s.Err
+		return domain.Permissions{}, s.Err
 	}
 
 	p, ok := s.Permissions[username]
 	if !ok {
-		return postgres.Permissions{}, fmt.Errorf("get permissions for %q: no such user", username)
+		return domain.Permissions{}, fmt.Errorf("get permissions for %q: no such user", username)
 	}
 
 	return p, nil
 }
 
 // GetMapPermission returns username's grant on mapID, or the zero value.
-func (s *Store) GetMapPermission(_ context.Context, mapID uuid.UUID, username string) (postgres.MapPermission, error) {
+func (s *Store) GetMapPermission(_ context.Context, mapID uuid.UUID, username string) (domain.MapPermission, error) {
 	if s.Err != nil {
-		return postgres.MapPermission{}, s.Err
+		return domain.MapPermission{}, s.Err
 	}
 
 	return s.MapPermissions[MapUser{MapID: mapID, Username: username}], nil

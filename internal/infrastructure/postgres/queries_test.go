@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 // The tests in this file run each hand-written query at least once against
@@ -18,12 +19,12 @@ func TestMapContentQueries(t *testing.T) {
 
 	ctx := t.Context()
 	s := newTestStore(t)
-	owner := mustCreateUser(t, s, Permissions{})
+	owner := mustCreateUser(t, s, domain.Permissions{})
 	mapID := mustCreateMap(t, s, owner)
 
 	enabled := true
 
-	updated, err := s.UpdateMap(ctx, mapID, MapUpdate{Name: "content", Description: "d", AddressSyncEnabled: &enabled, UpdatedBy: owner})
+	updated, err := s.UpdateMap(ctx, mapID, domain.MapUpdate{Name: "content", Description: "d", AddressSyncEnabled: &enabled, UpdatedBy: owner})
 	if err != nil {
 		t.Fatalf("UpdateMap: %v", err)
 	}
@@ -33,11 +34,11 @@ func TestMapContentQueries(t *testing.T) {
 	}
 
 	// A nil AddressSyncEnabled keeps the flag.
-	if updated, err = s.UpdateMap(ctx, mapID, MapUpdate{Name: "content", UpdatedBy: owner}); err != nil || !updated.AddressSyncEnabled {
+	if updated, err = s.UpdateMap(ctx, mapID, domain.MapUpdate{Name: "content", UpdatedBy: owner}); err != nil || !updated.AddressSyncEnabled {
 		t.Fatalf("UpdateMap without flag = %+v, %v", updated, err)
 	}
 
-	bounds := &MapVersionBounds{MinZoom: 1, MaxZoom: 3, West: 1, South: 2, East: 3, North: 4}
+	bounds := &domain.MapVersionBounds{MinZoom: 1, MaxZoom: 3, West: 1, South: 2, East: 3, North: 4}
 
 	m, err := s.IncrementMapVersion(ctx, mapID, owner, bounds)
 	if err != nil {
@@ -56,25 +57,25 @@ func TestMapContentQueries(t *testing.T) {
 		t.Fatalf("SetGeoObjectGroup: %v", err)
 	}
 
-	obj, err := s.CreateGeoObject(ctx, mapID, version, GeoObjectInput{
+	obj, err := s.CreateGeoObject(ctx, mapID, version, domain.GeoObjectInput{
 		Name: "obj", Latitude: 50.5, Longitude: 7.25, Groups: []string{"group", "group"}, Actor: owner,
 	})
 	if err != nil {
 		t.Fatalf("CreateGeoObject: %v", err)
 	}
 
-	if _, err := s.CreateGeoObject(ctx, mapID, version, GeoObjectInput{Name: "bad", Groups: []string{"missing"}, Actor: owner}); !errors.Is(err, ErrGeoObjectGroupInvalid) {
+	if _, err := s.CreateGeoObject(ctx, mapID, version, domain.GeoObjectInput{Name: "bad", Groups: []string{"missing"}, Actor: owner}); !errors.Is(err, domain.ErrGeoObjectGroupInvalid) {
 		t.Fatalf("CreateGeoObject with unknown group = %v, want ErrGeoObjectGroupInvalid", err)
 	}
 
 	minLat, maxLat, minLon, maxLon := 50.0, 51.0, 7.0, 8.0
 
-	objects, err := s.ListGeoObjects(ctx, mapID, version, GeoObjectFilter{Name: "OB", MinLat: &minLat, MaxLat: &maxLat, MinLon: &minLon, MaxLon: &maxLon})
+	objects, err := s.ListGeoObjects(ctx, mapID, version, domain.GeoObjectFilter{Name: "OB", MinLat: &minLat, MaxLat: &maxLat, MinLon: &minLon, MaxLon: &maxLon})
 	if err != nil || len(objects) != 1 || objects[0].Latitude != 50.5 || !slices.Equal(objects[0].Groups, []string{"group"}) {
 		t.Fatalf("ListGeoObjects = %+v, %v", objects, err)
 	}
 
-	if _, err := s.UpdateGeoObject(ctx, mapID, version, obj.UUID, GeoObjectInput{Name: "moved", Actor: owner}); err != nil {
+	if _, err := s.UpdateGeoObject(ctx, mapID, version, obj.UUID, domain.GeoObjectInput{Name: "moved", Actor: owner}); err != nil {
 		t.Fatalf("UpdateGeoObject: %v", err)
 	}
 
@@ -99,14 +100,14 @@ func TestMapContentQueries(t *testing.T) {
 		t.Fatalf("GetMapVersionAlias = %q, %v", got, err)
 	}
 
-	grantee := mustCreateUser(t, s, Permissions{})
-	if _, err := s.SetMapPermission(ctx, mapID, grantee, MapPermission{CanView: true}, owner); err != nil {
+	grantee := mustCreateUser(t, s, domain.Permissions{})
+	if _, err := s.SetMapPermission(ctx, mapID, grantee, domain.MapPermission{CanView: true}, owner); err != nil {
 		t.Fatalf("SetMapPermission: %v", err)
 	}
 
 	testCopyMap(t, s, mapID, version, owner)
 
-	if err := s.DeleteMapVersion(ctx, mapID, version); !errors.Is(err, ErrMapVersionCurrent) {
+	if err := s.DeleteMapVersion(ctx, mapID, version); !errors.Is(err, domain.ErrMapVersionCurrent) {
 		t.Fatalf("DeleteMapVersion of the current version = %v, want ErrMapVersionCurrent", err)
 	}
 
@@ -120,7 +121,7 @@ func testCopyMap(t *testing.T, s *Store, mapID uuid.UUID, version, owner string)
 
 	ctx := t.Context()
 
-	copied, err := s.CopyMap(ctx, MapCopy{
+	copied, err := s.CopyMap(ctx, domain.MapCopy{
 		SourceID: mapID, NewID: uuid.Must(uuid.NewV7()), Name: "copy", Versions: []string{version}, Permissions: true, Actor: owner,
 	})
 	if err != nil {
@@ -131,7 +132,7 @@ func testCopyMap(t *testing.T, s *Store, mapID uuid.UUID, version, owner string)
 		t.Fatalf("CopyMap = %+v", copied)
 	}
 
-	objects, err := s.ListGeoObjects(ctx, copied.UUID, version, GeoObjectFilter{})
+	objects, err := s.ListGeoObjects(ctx, copied.UUID, version, domain.GeoObjectFilter{})
 	if err != nil || len(objects) != 1 {
 		t.Fatalf("copied geo objects = %+v, %v", objects, err)
 	}
@@ -141,9 +142,9 @@ func testCopyMap(t *testing.T, s *Store, mapID uuid.UUID, version, owner string)
 		t.Fatalf("copied permissions = %+v, %v", perms, err)
 	}
 
-	if _, err := s.CopyMap(ctx, MapCopy{
+	if _, err := s.CopyMap(ctx, domain.MapCopy{
 		SourceID: mapID, NewID: uuid.Must(uuid.NewV7()), Name: "stale", Versions: []string{"999"}, Actor: owner,
-	}); !errors.Is(err, ErrMapCopyStale) {
+	}); !errors.Is(err, domain.ErrMapCopyStale) {
 		t.Fatalf("CopyMap of a missing version = %v, want ErrMapCopyStale", err)
 	}
 }
@@ -153,14 +154,14 @@ func TestSyncRemoteQueries(t *testing.T) {
 
 	ctx := t.Context()
 	s := newTestStore(t)
-	owner := mustCreateUser(t, s, Permissions{})
+	owner := mustCreateUser(t, s, domain.Permissions{})
 
-	remote, err := s.CreateSyncRemote(ctx, SyncRemoteInput{Name: "r", BaseURL: "https://r.example.com", PollIntervalSec: 60, Actor: owner})
+	remote, err := s.CreateSyncRemote(ctx, domain.SyncRemoteInput{Name: "r", BaseURL: "https://r.example.com", PollIntervalSec: 60, Actor: owner})
 	if err != nil {
 		t.Fatalf("CreateSyncRemote: %v", err)
 	}
 
-	if remote, err = s.UpdateSyncRemote(ctx, remote.ID, SyncRemoteInput{Name: "r2", BaseURL: "https://r.example.com", PollIntervalSec: 30, Actor: owner}); err != nil || remote.Name != "r2" {
+	if remote, err = s.UpdateSyncRemote(ctx, remote.ID, domain.SyncRemoteInput{Name: "r2", BaseURL: "https://r.example.com", PollIntervalSec: 30, Actor: owner}); err != nil || remote.Name != "r2" {
 		t.Fatalf("UpdateSyncRemote = %+v, %v", remote, err)
 	}
 
@@ -173,7 +174,7 @@ func TestSyncRemoteQueries(t *testing.T) {
 		t.Fatalf("ListSyncRemoteSelectedMaps = %v, %v", ids, err)
 	}
 
-	synced, err := s.UpsertSyncedMap(ctx, SyncedMap{ID: uuid.Must(uuid.NewV7()), Name: "mirror", SyncRemoteID: remote.ID, Actor: owner})
+	synced, err := s.UpsertSyncedMap(ctx, domain.SyncedMap{ID: uuid.Must(uuid.NewV7()), Name: "mirror", SyncRemoteID: remote.ID, Actor: owner})
 	if err != nil || synced.SyncRemoteName != "r2" || synced.Owner != owner {
 		t.Fatalf("UpsertSyncedMap = %+v, %v", synced, err)
 	}
@@ -186,7 +187,7 @@ func TestSyncRemoteQueries(t *testing.T) {
 		t.Fatalf("DeleteSyncRemote: %v", err)
 	}
 
-	if _, err := s.GetSyncRemote(ctx, remote.ID); !errors.Is(err, ErrSyncRemoteNotFound) {
+	if _, err := s.GetSyncRemote(ctx, remote.ID); !errors.Is(err, domain.ErrSyncRemoteNotFound) {
 		t.Fatalf("GetSyncRemote after delete = %v, want ErrSyncRemoteNotFound", err)
 	}
 }
@@ -196,7 +197,7 @@ func TestAPIKeyScopeQueries(t *testing.T) {
 
 	ctx := t.Context()
 	s := newTestStore(t)
-	owner := mustCreateUser(t, s, Permissions{})
+	owner := mustCreateUser(t, s, domain.Permissions{})
 	mapID := mustCreateMap(t, s, owner)
 
 	key, err := s.CreateAPIKey(ctx, owner, "key", owner, testRSAPublicKeyPEM(t, 2048), uuid.Must(uuid.NewV7()))

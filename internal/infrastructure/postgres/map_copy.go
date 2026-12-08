@@ -2,45 +2,25 @@ package postgres
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
-
-// ErrMapCopyStale reports a version deleted after the caller chose it.
-var ErrMapCopyStale = errors.New("a version disappeared while copying the map")
-
-// MapCopy describes one CopyMap call.
-type MapCopy struct {
-	// The copy is always a local map, even if the source is synced.
-	SourceID uuid.UUID
-	// The caller picks NewID so it can put the version files in place before
-	// the rows are inserted.
-	NewID uuid.UUID
-	Name  string
-	// Versions are copied with everything attached to them. The caller must
-	// pass only versions the actor may see.
-	Versions []string
-	// Permissions copies the per-user and per-group grants too.
-	Permissions bool
-	// Actor creates and owns the copy.
-	Actor string
-}
 
 // CopyMap copies m.SourceID in one transaction, without touching files.
 // Visibility flags, version numbers, timestamps and authors are kept; the
 // current version only if it's among those copied. Geo objects get new UUIDs,
 // and grants the actor and the current time. It returns ErrMapNotFound,
 // ErrUserNotFound or ErrMapCopyStale.
-func (s *Store) CopyMap(ctx context.Context, m MapCopy) (MapRecord, error) {
+func (s *Store) CopyMap(ctx context.Context, m domain.MapCopy) (domain.MapRecord, error) {
 	ownerID, err := lookupUserID(ctx, s.db, m.Actor)
 	if err != nil {
-		return MapRecord{}, fmt.Errorf("copy map: %w", err)
+		return domain.MapRecord{}, fmt.Errorf("copy map: %w", err)
 	}
 
-	var copied MapRecord
+	var copied domain.MapRecord
 
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		src, err := loadMapWithOwner(ctx, tx, m.SourceID)
@@ -87,7 +67,7 @@ func (s *Store) CopyMap(ctx context.Context, m MapCopy) (MapRecord, error) {
 		return err
 	})
 	if err != nil {
-		return MapRecord{}, err
+		return domain.MapRecord{}, err
 	}
 
 	return copied, nil
@@ -102,7 +82,7 @@ type copyStep struct {
 // copyMapContents inserts the version rows first, since everything references
 // them, and geo object groups before geo objects, whose memberships reference
 // the groups.
-func copyMapContents(ctx context.Context, tx pgx.Tx, m MapCopy) error {
+func copyMapContents(ctx context.Context, tx pgx.Tx, m domain.MapCopy) error {
 	tag, err := tx.Exec(ctx, `
 		INSERT INTO map_versions (map_uuid, version, created_at, created_by, bounds)
 		SELECT $1, version, created_at, created_by, bounds
@@ -113,7 +93,7 @@ func copyMapContents(ctx context.Context, tx pgx.Tx, m MapCopy) error {
 	}
 
 	if int(tag.RowsAffected()) != len(m.Versions) {
-		return ErrMapCopyStale
+		return domain.ErrMapCopyStale
 	}
 
 	if _, err := tx.Exec(ctx, `
@@ -180,7 +160,7 @@ func copyMapContents(ctx context.Context, tx pgx.Tx, m MapCopy) error {
 // memberships. Postgres evaluates the src CTE once, so both inserts see the
 // same mapping, and runs the data-modifying ins CTE even though nothing
 // references it.
-func copyGeoObjectsAndGroupMembers(ctx context.Context, tx pgx.Tx, m MapCopy) error {
+func copyGeoObjectsAndGroupMembers(ctx context.Context, tx pgx.Tx, m domain.MapCopy) error {
 	oldIDs, err := queryColumn[uuid.UUID](ctx, tx, `
 		SELECT uuid FROM geo_objects WHERE map_uuid = $1 AND version = ANY($2) ORDER BY created_at, uuid
 	`, m.SourceID, m.Versions)

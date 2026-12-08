@@ -11,6 +11,7 @@ import (
 	"nilswitt.dev/tmd-kit/logoutbus"
 
 	"nilswitt.dev/tmd-tiles/internal/config"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
@@ -76,7 +77,7 @@ func (e sessionEnder) EndForLogout(ctx context.Context, l logout.Logout, _ time.
 	}
 
 	username, err := e.st.FindUserByOIDCSubject(ctx, l.Subject)
-	if errors.Is(err, postgres.ErrUserNotFound) {
+	if errors.Is(err, domain.ErrUserNotFound) {
 		return 0, nil
 	}
 

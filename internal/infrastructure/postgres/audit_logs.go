@@ -6,39 +6,17 @@ import (
 	"log/slog"
 	"time"
 
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/events"
 )
-
-// AuditLogEntry is one recorded administrative action.
-type AuditLogEntry struct {
-	ID         int64     `json:"id" db:"id"`
-	OccurredAt time.Time `json:"occurredAt" db:"occurred_at"`
-	Actor      string    `json:"actor" db:"actor"`
-	Action     string    `json:"action" db:"action"`
-	EntityType string    `json:"entityType" db:"entity_type"`
-	EntityID   string    `json:"entityId" db:"entity_id"`
-	Detail     string    `json:"detail" db:"detail"`
-}
 
 const (
 	defaultAuditLogLimit = 100
 	maxAuditLogLimit     = 500
 )
 
-// AuditLogFilter filters ListAuditLogs; its zero value matches every entry.
-type AuditLogFilter struct {
-	Actor      string
-	Action     string
-	EntityType string
-	EntityID   string
-	Since      *time.Time
-	Until      *time.Time
-	Limit      int
-	Offset     int
-}
-
-// apply adds f's set filters to c.
-func (f AuditLogFilter) apply(c *conds) {
+// addAuditLogFilter adds f's set filters to c.
+func (c *conds) addAuditLogFilter(f domain.AuditLogFilter) {
 	exact := []struct{ column, value string }{
 		{"actor", f.Actor}, {"action", f.Action}, {"entity_type", f.EntityType}, {"entity_id", f.EntityID},
 	}
@@ -103,7 +81,7 @@ func (s *Store) DeleteAuditLogsBefore(ctx context.Context, cutoff time.Time) (in
 
 // ListAuditLogs returns entries newest first. filter.Limit defaults to
 // defaultAuditLogLimit and is capped at maxAuditLogLimit.
-func (s *Store) ListAuditLogs(ctx context.Context, filter AuditLogFilter) ([]AuditLogEntry, error) {
+func (s *Store) ListAuditLogs(ctx context.Context, filter domain.AuditLogFilter) ([]domain.AuditLogEntry, error) {
 	limit := filter.Limit
 	if limit <= 0 {
 		limit = defaultAuditLogLimit
@@ -113,12 +91,12 @@ func (s *Store) ListAuditLogs(ctx context.Context, filter AuditLogFilter) ([]Aud
 
 	var c conds
 
-	filter.apply(&c)
+	c.addAuditLogFilter(filter)
 
 	query := `SELECT id, occurred_at, actor, action, entity_type, entity_id, detail FROM audit_logs` + c.where() +
 		` ORDER BY occurred_at DESC, id DESC LIMIT ` + c.arg(limit) + ` OFFSET ` + c.arg(max(filter.Offset, 0))
 
-	entries, err := queryAll[AuditLogEntry](ctx, s.db, query, c.args...)
+	entries, err := queryAll[domain.AuditLogEntry](ctx, s.db, query, c.args...)
 	if err != nil {
 		return nil, fmt.Errorf("list audit logs: %w", err)
 	}

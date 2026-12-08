@@ -21,7 +21,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 // maxArchiveSize mirrors maxUploadSize on the upload side.
@@ -200,8 +200,8 @@ func (c *Client) getJSON(ctx context.Context, path string, v any) error {
 }
 
 // ListMaps returns the maps the client's API key sees on the remote.
-func (c *Client) ListMaps(ctx context.Context) ([]postgres.MapRecord, error) {
-	var maps []postgres.MapRecord
+func (c *Client) ListMaps(ctx context.Context) ([]domain.MapRecord, error) {
+	var maps []domain.MapRecord
 	if err := c.getJSON(ctx, "/maps", &maps); err != nil {
 		return nil, err
 	}
@@ -210,8 +210,8 @@ func (c *Client) ListMaps(ctx context.Context) ([]postgres.MapRecord, error) {
 }
 
 // ListVersions returns mapID's versions on the remote.
-func (c *Client) ListVersions(ctx context.Context, mapID uuid.UUID) ([]postgres.MapVersionRecord, error) {
-	var versions []postgres.MapVersionRecord
+func (c *Client) ListVersions(ctx context.Context, mapID uuid.UUID) ([]domain.MapVersionRecord, error) {
+	var versions []domain.MapVersionRecord
 	if err := c.getJSON(ctx, "/maps/"+mapID.String()+"/versions", &versions); err != nil {
 		return nil, err
 	}
@@ -220,8 +220,8 @@ func (c *Client) ListVersions(ctx context.Context, mapID uuid.UUID) ([]postgres.
 }
 
 // ListAliases returns mapID's aliases on the remote.
-func (c *Client) ListAliases(ctx context.Context, mapID uuid.UUID) ([]postgres.MapVersionAlias, error) {
-	var aliases []postgres.MapVersionAlias
+func (c *Client) ListAliases(ctx context.Context, mapID uuid.UUID) ([]domain.MapVersionAlias, error) {
+	var aliases []domain.MapVersionAlias
 	if err := c.getJSON(ctx, "/maps/"+mapID.String()+"/aliases", &aliases); err != nil {
 		return nil, err
 	}
@@ -230,8 +230,8 @@ func (c *Client) ListAliases(ctx context.Context, mapID uuid.UUID) ([]postgres.M
 }
 
 // ListGeoObjects returns the geo objects of mapID's version on the remote.
-func (c *Client) ListGeoObjects(ctx context.Context, mapID uuid.UUID, version string) ([]postgres.GeoObjectRecord, error) {
-	var objs []postgres.GeoObjectRecord
+func (c *Client) ListGeoObjects(ctx context.Context, mapID uuid.UUID, version string) ([]domain.GeoObjectRecord, error) {
+	var objs []domain.GeoObjectRecord
 
 	path := "/maps/" + mapID.String() + "/version/" + url.PathEscape(version) + "/geo-objects"
 	if err := c.getJSON(ctx, path, &objs); err != nil {
@@ -243,8 +243,8 @@ func (c *Client) ListGeoObjects(ctx context.Context, mapID uuid.UUID, version st
 
 // ListMapLayers returns layer metadata without data. A remote predating layers
 // answers 404 as a *StatusError.
-func (c *Client) ListMapLayers(ctx context.Context, mapID uuid.UUID, version string) ([]postgres.MapLayerInfo, error) {
-	var layers []postgres.MapLayerInfo
+func (c *Client) ListMapLayers(ctx context.Context, mapID uuid.UUID, version string) ([]domain.MapLayerInfo, error) {
+	var layers []domain.MapLayerInfo
 	if err := c.getJSON(ctx, layersPath(mapID, version), &layers); err != nil {
 		return nil, err
 	}
@@ -268,8 +268,8 @@ func layersPath(mapID uuid.UUID, version string) string {
 
 // ListGeoObjectGroups returns the groups of mapID's version. A remote predating
 // groups answers 404 as a *StatusError.
-func (c *Client) ListGeoObjectGroups(ctx context.Context, mapID uuid.UUID, version string) ([]postgres.GeoObjectGroupInfo, error) {
-	var groups []postgres.GeoObjectGroupInfo
+func (c *Client) ListGeoObjectGroups(ctx context.Context, mapID uuid.UUID, version string) ([]domain.GeoObjectGroupInfo, error) {
+	var groups []domain.GeoObjectGroupInfo
 	if err := c.getJSON(ctx, geoObjectGroupsPath(mapID, version), &groups); err != nil {
 		return nil, err
 	}

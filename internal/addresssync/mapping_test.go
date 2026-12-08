@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 const (
@@ -85,17 +85,17 @@ func TestSelectStreet(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		obj        postgres.GeoObjectRecord
+		obj        domain.GeoObjectRecord
 		candidates []Street
 		want       uuid.UUID
 		wantOK     bool
 	}{
-		{name: "exact match", obj: postgres.GeoObjectRecord{Street: testStreet, City: testCity}, candidates: []Street{bonn, koeln, longer}, want: bonn.ID, wantOK: true},
-		{name: "case insensitive", obj: postgres.GeoObjectRecord{Street: "hauptstraße", City: "bonn", CityDistrict: "BEUEL"}, candidates: []Street{bonn}, want: bonn.ID, wantOK: true},
-		{name: "ambiguous without city", obj: postgres.GeoObjectRecord{Street: testStreet}, candidates: []Street{bonn, koeln}},
-		{name: "substring only", obj: postgres.GeoObjectRecord{Street: "Haupt"}, candidates: []Street{bonn}},
-		{name: "wrong district", obj: postgres.GeoObjectRecord{Street: testStreet, CityDistrict: "Mitte"}, candidates: []Street{bonn}},
-		{name: "no candidates", obj: postgres.GeoObjectRecord{Street: testStreet}},
+		{name: "exact match", obj: domain.GeoObjectRecord{Street: testStreet, City: testCity}, candidates: []Street{bonn, koeln, longer}, want: bonn.ID, wantOK: true},
+		{name: "case insensitive", obj: domain.GeoObjectRecord{Street: "hauptstraße", City: "bonn", CityDistrict: "BEUEL"}, candidates: []Street{bonn}, want: bonn.ID, wantOK: true},
+		{name: "ambiguous without city", obj: domain.GeoObjectRecord{Street: testStreet}, candidates: []Street{bonn, koeln}},
+		{name: "substring only", obj: domain.GeoObjectRecord{Street: "Haupt"}, candidates: []Street{bonn}},
+		{name: "wrong district", obj: domain.GeoObjectRecord{Street: testStreet, CityDistrict: "Mitte"}, candidates: []Street{bonn}},
+		{name: "no candidates", obj: domain.GeoObjectRecord{Street: testStreet}},
 	}
 
 	for _, tt := range tests {

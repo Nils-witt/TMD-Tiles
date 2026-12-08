@@ -3,6 +3,8 @@ package postgres
 import (
 	"strings"
 	"testing"
+
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 func TestValidLayerName(t *testing.T) {
@@ -16,13 +18,13 @@ func TestValidLayerName(t *testing.T) {
 		{name: "plain", input: "routes", want: true},
 		{name: "spaces inside", input: "Evacuation routes", want: true},
 		{name: "unicode", input: "Straßenzüge 東京", want: true},
-		{name: "max length", input: strings.Repeat("a", MaxLayerNameRunes), want: true},
-		{name: "max length in multibyte runes", input: strings.Repeat("ü", MaxLayerNameRunes), want: true},
+		{name: "max length", input: strings.Repeat("a", domain.MaxLayerNameRunes), want: true},
+		{name: "max length in multibyte runes", input: strings.Repeat("ü", domain.MaxLayerNameRunes), want: true},
 		{name: "empty", input: "", want: false},
 		{name: "only whitespace", input: "   ", want: false},
 		{name: "leading space", input: " routes", want: false},
 		{name: "trailing space", input: "routes ", want: false},
-		{name: "too long", input: strings.Repeat("a", MaxLayerNameRunes+1), want: false},
+		{name: "too long", input: strings.Repeat("a", domain.MaxLayerNameRunes+1), want: false},
 		{name: "slash", input: "a/b", want: false},
 		{name: "dot", input: ".", want: false},
 		{name: "double dot", input: "..", want: false},
@@ -35,7 +37,7 @@ func TestValidLayerName(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			if got := ValidLayerName(tc.input); got != tc.want {
+			if got := domain.ValidLayerName(tc.input); got != tc.want {
 				t.Fatalf("ValidLayerName(%q) = %v, want %v", tc.input, got, tc.want)
 			}
 		})
@@ -67,7 +69,7 @@ func TestNormalizeLayerColor(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := NormalizeLayerColor(tc.input)
+			got, err := domain.NormalizeLayerColor(tc.input)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("NormalizeLayerColor(%q) error = %v, wantErr %v", tc.input, err, tc.wantErr)
 			}

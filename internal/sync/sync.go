@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/sync/errgroup"
 
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/mapdata"
@@ -23,8 +24,8 @@ const maxConcurrentMapSyncs = 4
 
 // versionsToPull returns the missing versions oldest first, so an interrupted
 // sync resumes cleanly.
-func versionsToPull(alreadyLocal map[string]bool, remote []postgres.MapVersionRecord) []postgres.MapVersionRecord {
-	var toPull []postgres.MapVersionRecord
+func versionsToPull(alreadyLocal map[string]bool, remote []domain.MapVersionRecord) []domain.MapVersionRecord {
+	var toPull []domain.MapVersionRecord
 
 	for _, v := range remote {
 		if !alreadyLocal[v.Version] {
@@ -40,13 +41,13 @@ func versionsToPull(alreadyLocal map[string]bool, remote []postgres.MapVersionRe
 }
 
 // reconcileAliases returns aliases to create or repoint and names to delete.
-func reconcileAliases(local, remote []postgres.MapVersionAlias) (toSet []postgres.MapVersionAlias, toDelete []string) {
-	localByAlias := make(map[string]postgres.MapVersionAlias, len(local))
+func reconcileAliases(local, remote []domain.MapVersionAlias) (toSet []domain.MapVersionAlias, toDelete []string) {
+	localByAlias := make(map[string]domain.MapVersionAlias, len(local))
 	for _, a := range local {
 		localByAlias[a.Alias] = a
 	}
 
-	remoteByAlias := make(map[string]postgres.MapVersionAlias, len(remote))
+	remoteByAlias := make(map[string]domain.MapVersionAlias, len(remote))
 	for _, a := range remote {
 		remoteByAlias[a.Alias] = a
 	}
@@ -70,8 +71,8 @@ func reconcileAliases(local, remote []postgres.MapVersionAlias) (toSet []postgre
 // known locally, so a new remote map is picked up the first time it's seen
 // while a known but unselected one stays out. Callers skip it when SyncAllMaps
 // is set.
-func mapsToSync(maps []postgres.MapRecord, syncNewMaps bool, selected, knownLocally map[uuid.UUID]bool) []postgres.MapRecord {
-	var toSync []postgres.MapRecord
+func mapsToSync(maps []domain.MapRecord, syncNewMaps bool, selected, knownLocally map[uuid.UUID]bool) []domain.MapRecord {
+	var toSync []domain.MapRecord
 
 	for _, m := range maps {
 		if selected[m.UUID] || (syncNewMaps && !knownLocally[m.UUID]) {
@@ -85,7 +86,7 @@ func mapsToSync(maps []postgres.MapRecord, syncNewMaps bool, selected, knownLoca
 // vanishedMaps returns the mirrored maps remote no longer lists. remote must be
 // the complete list, not the selection: a deselected map is still on the remote
 // and stays mirrored.
-func vanishedMaps(mirrored []uuid.UUID, remote []postgres.MapRecord) []uuid.UUID {
+func vanishedMaps(mirrored []uuid.UUID, remote []domain.MapRecord) []uuid.UUID {
 	onRemote := make(map[uuid.UUID]bool, len(remote))
 	for _, m := range remote {
 		onRemote[m.UUID] = true
@@ -104,8 +105,8 @@ func vanishedMaps(mirrored []uuid.UUID, remote []postgres.MapRecord) []uuid.UUID
 
 // reconcileGeoObjects returns objects to upsert (new, or UpdatedAt differs, so
 // unchanged ones aren't rewritten every tick) and ids to delete.
-func reconcileGeoObjects(local, remote []postgres.GeoObjectRecord) (toUpsert []postgres.GeoObjectRecord, toDelete []uuid.UUID) {
-	localByID := make(map[uuid.UUID]postgres.GeoObjectRecord, len(local))
+func reconcileGeoObjects(local, remote []domain.GeoObjectRecord) (toUpsert []domain.GeoObjectRecord, toDelete []uuid.UUID) {
+	localByID := make(map[uuid.UUID]domain.GeoObjectRecord, len(local))
 	for _, l := range local {
 		localByID[l.UUID] = l
 	}
@@ -135,7 +136,7 @@ type remoteSyncer struct {
 	dataRoot string
 	perms    tilearchive.ArchivePerms
 	client   *Client
-	remote   postgres.SyncRemote
+	remote   domain.SyncRemote
 	actor    string
 	logs     *LogStore
 }
@@ -169,7 +170,7 @@ func (s *remoteSyncer) selectedMapSet(ctx context.Context) (map[uuid.UUID]bool, 
 	return set, nil
 }
 
-func (s *remoteSyncer) knownLocallyMapSet(ctx context.Context, maps []postgres.MapRecord) (map[uuid.UUID]bool, error) {
+func (s *remoteSyncer) knownLocallyMapSet(ctx context.Context, maps []domain.MapRecord) (map[uuid.UUID]bool, error) {
 	known := make(map[uuid.UUID]bool, len(maps))
 
 	for _, m := range maps {
@@ -177,7 +178,7 @@ func (s *remoteSyncer) knownLocallyMapSet(ctx context.Context, maps []postgres.M
 		switch {
 		case err == nil:
 			known[m.UUID] = true
-		case errors.Is(err, postgres.ErrMapNotFound):
+		case errors.Is(err, domain.ErrMapNotFound):
 		default:
 			return nil, fmt.Errorf("check local map %s: %w", m.UUID, err)
 		}
@@ -188,7 +189,7 @@ func (s *remoteSyncer) knownLocallyMapSet(ctx context.Context, maps []postgres.M
 
 // mapsForRemote also returns the remote's complete map list, for
 // removeVanishedMaps.
-func (s *remoteSyncer) mapsForRemote(ctx context.Context) (toSync, all []postgres.MapRecord, err error) {
+func (s *remoteSyncer) mapsForRemote(ctx context.Context) (toSync, all []domain.MapRecord, err error) {
 	all, err = s.client.ListMaps(ctx)
 	if err != nil {
 		return nil, nil, fmt.Errorf("list remote maps: %w", err)
@@ -214,7 +215,7 @@ func (s *remoteSyncer) mapsForRemote(ctx context.Context) (toSync, all []postgre
 // removeVanishedMaps is the only way a synced map goes away. remoteMaps must
 // come from a successful listing, so a failed request can't be mistaken for
 // every map being gone.
-func (s *remoteSyncer) removeVanishedMaps(ctx context.Context, remoteMaps []postgres.MapRecord) error {
+func (s *remoteSyncer) removeVanishedMaps(ctx context.Context, remoteMaps []domain.MapRecord) error {
 	mirrored, err := s.st.ListSyncedMapIDs(ctx, s.remote.ID)
 	if err != nil {
 		return err
@@ -229,7 +230,7 @@ func (s *remoteSyncer) removeVanishedMaps(ctx context.Context, remoteMaps []post
 		case errors.Is(err, mapdata.ErrFilesLeft):
 			// The row is already gone; leftover files only waste disk.
 			s.errf("sync remote %s (%s): remove files of map %s: %v", s.remote.Name, s.remote.ID, id, err)
-		case err != nil && !errors.Is(err, postgres.ErrMapNotFound):
+		case err != nil && !errors.Is(err, domain.ErrMapNotFound):
 			return fmt.Errorf("delete vanished map %s: %w", id, err)
 		}
 
@@ -276,13 +277,13 @@ func (s *remoteSyncer) syncOnce(ctx context.Context) error {
 // syncMap pulls missing versions before reconciling aliases and
 // current_version, which reference them. If the remote races ahead of what's
 // pulled, a later tick catches up.
-func (s *remoteSyncer) syncMap(ctx context.Context, rm postgres.MapRecord) error {
+func (s *remoteSyncer) syncMap(ctx context.Context, rm domain.MapRecord) error {
 	change := beginMapChange(ctx, s.st, rm.UUID)
 
 	// A pass that fails part-way still announces what it applied.
 	defer change.publish(ctx)
 
-	if _, err := s.st.UpsertSyncedMap(ctx, postgres.SyncedMap{
+	if _, err := s.st.UpsertSyncedMap(ctx, domain.SyncedMap{
 		ID:               rm.UUID,
 		Name:             rm.Name,
 		Description:      rm.Description,
@@ -315,7 +316,7 @@ func (s *remoteSyncer) syncMap(ctx context.Context, rm postgres.MapRecord) error
 		return nil
 	}
 
-	if err := s.st.SetSyncedCurrentVersion(ctx, rm.UUID, rm.CurrentVersion); err != nil && !errors.Is(err, postgres.ErrSyncedVersionNotRecorded) {
+	if err := s.st.SetSyncedCurrentVersion(ctx, rm.UUID, rm.CurrentVersion); err != nil && !errors.Is(err, domain.ErrSyncedVersionNotRecorded) {
 		return fmt.Errorf("set current version: %w", err)
 	}
 
@@ -323,7 +324,7 @@ func (s *remoteSyncer) syncMap(ctx context.Context, rm postgres.MapRecord) error
 }
 
 // pullMissingVersions marks change as pulled once any version is downloaded.
-func (s *remoteSyncer) pullMissingVersions(ctx context.Context, rm postgres.MapRecord, remoteVersions []postgres.MapVersionRecord, change *mapChange) error {
+func (s *remoteSyncer) pullMissingVersions(ctx context.Context, rm domain.MapRecord, remoteVersions []domain.MapVersionRecord, change *mapChange) error {
 	alreadyLocal, err := s.localVersionSet(ctx, rm.UUID, remoteVersions)
 	if err != nil {
 		return err
@@ -347,7 +348,7 @@ func (s *remoteSyncer) pullMissingVersions(ctx context.Context, rm postgres.MapR
 
 // syncMapGeoData is split out of syncMap for gocyclo. Groups sync before the
 // geo objects whose memberships reference them.
-func (s *remoteSyncer) syncMapGeoData(ctx context.Context, mapID uuid.UUID, remoteVersions []postgres.MapVersionRecord) error {
+func (s *remoteSyncer) syncMapGeoData(ctx context.Context, mapID uuid.UUID, remoteVersions []domain.MapVersionRecord) error {
 	if err := s.syncMapGeoObjectGroups(ctx, mapID, remoteVersions); err != nil {
 		return err
 	}
@@ -359,7 +360,7 @@ func (s *remoteSyncer) syncMapGeoData(ctx context.Context, mapID uuid.UUID, remo
 	return s.syncMapLayers(ctx, mapID, remoteVersions)
 }
 
-func (s *remoteSyncer) localVersionSet(ctx context.Context, mapID uuid.UUID, remoteVersions []postgres.MapVersionRecord) (map[string]bool, error) {
+func (s *remoteSyncer) localVersionSet(ctx context.Context, mapID uuid.UUID, remoteVersions []domain.MapVersionRecord) (map[string]bool, error) {
 	alreadyLocal := make(map[string]bool, len(remoteVersions))
 
 	for _, v := range remoteVersions {
@@ -429,7 +430,7 @@ func (s *remoteSyncer) reconcileMapAliases(ctx context.Context, mapID uuid.UUID)
 	return nil
 }
 
-func (s *remoteSyncer) syncMapGeoObjects(ctx context.Context, mapID uuid.UUID, remoteVersions []postgres.MapVersionRecord) error {
+func (s *remoteSyncer) syncMapGeoObjects(ctx context.Context, mapID uuid.UUID, remoteVersions []domain.MapVersionRecord) error {
 	if !s.remote.SyncGeoObjects {
 		return nil
 	}
@@ -449,7 +450,7 @@ func (s *remoteSyncer) syncGeoObjectsForVersion(ctx context.Context, mapID uuid.
 		return fmt.Errorf("list remote geo objects: %w", err)
 	}
 
-	localObjs, err := s.st.ListGeoObjects(ctx, mapID, version, postgres.GeoObjectFilter{})
+	localObjs, err := s.st.ListGeoObjects(ctx, mapID, version, domain.GeoObjectFilter{})
 	if err != nil {
 		return fmt.Errorf("list local geo objects: %w", err)
 	}
@@ -472,7 +473,7 @@ func (s *remoteSyncer) syncGeoObjectsForVersion(ctx context.Context, mapID uuid.
 	}
 
 	for _, id := range toDelete {
-		if err := s.st.DeleteGeoObject(ctx, mapID, version, id); err != nil && !errors.Is(err, postgres.ErrGeoObjectNotFound) {
+		if err := s.st.DeleteGeoObject(ctx, mapID, version, id); err != nil && !errors.Is(err, domain.ErrGeoObjectNotFound) {
 			return fmt.Errorf("delete geo object %s: %w", id, err)
 		}
 	}
@@ -492,7 +493,7 @@ func (s *remoteSyncer) syncGeoObjectsForVersion(ctx context.Context, mapID uuid.
 //  7. Record the version.
 //
 // A crash between 6 and 7 only means the next tick redoes the work.
-func (s *remoteSyncer) pullVersion(ctx context.Context, mapID uuid.UUID, v postgres.MapVersionRecord) error {
+func (s *remoteSyncer) pullVersion(ctx context.Context, mapID uuid.UUID, v domain.MapVersionRecord) error {
 	has, err := s.st.HasMapVersion(ctx, mapID, v.Version)
 	if err != nil {
 		return fmt.Errorf("check existing version: %w", err)
@@ -547,7 +548,7 @@ func (s *remoteSyncer) pullVersion(ctx context.Context, mapID uuid.UUID, v postg
 		return fmt.Errorf("build version archive: %w", err)
 	}
 
-	if err := s.st.RecordSyncedMapVersion(ctx, mapID, v.Version, v.CreatedBy, v.CreatedAt, (*postgres.MapVersionBounds)(bounds)); err != nil {
+	if err := s.st.RecordSyncedMapVersion(ctx, mapID, v.Version, v.CreatedBy, v.CreatedAt, (*domain.MapVersionBounds)(bounds)); err != nil {
 		return fmt.Errorf("record version: %w", err)
 	}
 

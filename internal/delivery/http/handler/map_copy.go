@@ -14,6 +14,7 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/access"
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
@@ -65,7 +66,7 @@ type mapCopyPlan struct {
 
 // planMapCopy reads the optional body and decides what of src the acting user's
 // copy gets.
-func planMapCopy(w http.ResponseWriter, r *http.Request, st *postgres.Store, src postgres.MapRecord) (plan mapCopyPlan, ok bool) {
+func planMapCopy(w http.ResponseWriter, r *http.Request, st *postgres.Store, src domain.MapRecord) (plan mapCopyPlan, ok bool) {
 	var req mapCopyRequest
 
 	body := http.MaxBytesReader(w, r.Body, httputil.MaxJSONBodySize)
@@ -82,7 +83,7 @@ func planMapCopy(w http.ResponseWriter, r *http.Request, st *postgres.Store, src
 
 	versions, err := viewableMapVersions(r.Context(), st, src)
 	if err != nil {
-		writeStoreError(w, err, postgres.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to list map versions")
+		writeStoreError(w, err, domain.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to list map versions")
 		return mapCopyPlan{}, false
 	}
 
@@ -116,7 +117,7 @@ func MapCopyHandler(st *postgres.Store, dataRoot string, perms tilearchive.Archi
 			return
 		}
 
-		if !RequirePermission(w, r, st, func(p postgres.Permissions) bool { return p.CanCreate }) {
+		if !RequirePermission(w, r, st, func(p domain.Permissions) bool { return p.CanCreate }) {
 			return
 		}
 
@@ -142,7 +143,7 @@ func MapCopyHandler(st *postgres.Store, dataRoot string, perms tilearchive.Archi
 			return
 		}
 
-		m, err := st.CopyMap(r.Context(), postgres.MapCopy{
+		m, err := st.CopyMap(r.Context(), domain.MapCopy{
 			SourceID:    id,
 			NewID:       newID,
 			Name:        plan.name,
@@ -154,9 +155,9 @@ func MapCopyHandler(st *postgres.Store, dataRoot string, perms tilearchive.Archi
 			removeCopyDir(dataRoot, newID)
 
 			switch {
-			case errors.Is(err, postgres.ErrMapNotFound):
+			case errors.Is(err, domain.ErrMapNotFound):
 				http.Error(w, "map not found", http.StatusNotFound)
-			case errors.Is(err, postgres.ErrMapCopyStale):
+			case errors.Is(err, domain.ErrMapCopyStale):
 				http.Error(w, "the map changed while it was being copied; try again", http.StatusConflict)
 			default:
 				slog.Error("failed to copy map", "map_id", id, "copy_id", newID, "error", err)

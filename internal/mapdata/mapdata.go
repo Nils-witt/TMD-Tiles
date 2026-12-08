@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
 )
@@ -37,12 +38,12 @@ var (
 )
 
 // Delete deletes map id's rows, then its files. If the rows are already gone
-// (postgres.ErrMapNotFound), the files are still removed, cleaning up after a run
+// (domain.ErrMapNotFound), the files are still removed, cleaning up after a run
 // that failed in between, and the error is still returned. Any other row
 // failure leaves the files alone.
 func Delete(ctx context.Context, st MapDeleter, dataRoot string, id uuid.UUID) error {
 	err := st.DeleteMap(ctx, id)
-	if err != nil && !errors.Is(err, postgres.ErrMapNotFound) {
+	if err != nil && !errors.Is(err, domain.ErrMapNotFound) {
 		return err
 	}
 

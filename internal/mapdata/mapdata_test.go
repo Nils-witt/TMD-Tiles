@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/mapdata"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
 )
@@ -76,7 +76,7 @@ func TestDelete(t *testing.T) {
 		wantGone     bool
 	}{
 		{"rows and files go", nil, false, nil, false, true},
-		{"files of a map whose rows are already gone go too", postgres.ErrMapNotFound, false, postgres.ErrMapNotFound, false, true},
+		{"files of a map whose rows are already gone go too", domain.ErrMapNotFound, false, domain.ErrMapNotFound, false, true},
 		{"files stay when the rows can't be deleted", errDown, false, errDown, false, false},
 		{"leftover files are reported", nil, true, nil, true, true},
 	}
@@ -125,7 +125,7 @@ func TestDeleteVersion(t *testing.T) {
 	}{
 		{"rows, tiles and archive go", nil, false, false, nil, false, true},
 		{"a version without an archive", nil, true, false, nil, false, true},
-		{"files stay when the rows can't be deleted", postgres.ErrMapVersionCurrent, false, false, postgres.ErrMapVersionCurrent, false, false},
+		{"files stay when the rows can't be deleted", domain.ErrMapVersionCurrent, false, false, domain.ErrMapVersionCurrent, false, false},
 		{"leftover files are reported", nil, false, true, nil, true, true},
 	}
 

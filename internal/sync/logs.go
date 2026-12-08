@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 const maxLogEntriesPerRemote = 200
@@ -17,11 +17,11 @@ const maxLogEntriesPerRemote = 200
 // the admin UI. Every entry is also logged.
 type LogStore struct {
 	mu      sync.Mutex
-	entries map[uuid.UUID][]postgres.SyncLogEntry
+	entries map[uuid.UUID][]domain.SyncLogEntry
 }
 
 func newLogStore() *LogStore {
-	return &LogStore{entries: make(map[uuid.UUID][]postgres.SyncLogEntry)}
+	return &LogStore{entries: make(map[uuid.UUID][]domain.SyncLogEntry)}
 }
 
 func (s *LogStore) logf(remoteID uuid.UUID, format string, args ...any) {
@@ -45,9 +45,9 @@ func (s *LogStore) record(remoteID uuid.UUID, level, msg string) {
 	defer s.mu.Unlock()
 
 	existing := s.entries[remoteID]
-	entries := make([]postgres.SyncLogEntry, len(existing), len(existing)+1)
+	entries := make([]domain.SyncLogEntry, len(existing), len(existing)+1)
 	copy(entries, existing)
-	entries = append(entries, postgres.SyncLogEntry{Time: time.Now(), Level: level, Message: msg})
+	entries = append(entries, domain.SyncLogEntry{Time: time.Now(), Level: level, Message: msg})
 
 	if len(entries) > maxLogEntriesPerRemote {
 		entries = entries[len(entries)-maxLogEntriesPerRemote:]
@@ -57,12 +57,12 @@ func (s *LogStore) record(remoteID uuid.UUID, level, msg string) {
 }
 
 // Logs never returns nil, so no activity encodes to [] rather than null.
-func (s *LogStore) Logs(remoteID uuid.UUID) []postgres.SyncLogEntry {
+func (s *LogStore) Logs(remoteID uuid.UUID) []domain.SyncLogEntry {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	entries := s.entries[remoteID]
-	out := make([]postgres.SyncLogEntry, len(entries))
+	out := make([]domain.SyncLogEntry, len(entries))
 	copy(out, entries)
 
 	return out

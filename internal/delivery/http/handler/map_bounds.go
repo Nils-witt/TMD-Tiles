@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/google/uuid"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
@@ -26,7 +27,7 @@ type tileBounds struct {
 	CenterLat float64 `json:"centerLat"`
 }
 
-func newTileBounds(b postgres.MapVersionBounds) tileBounds {
+func newTileBounds(b domain.MapVersionBounds) tileBounds {
 	return tileBounds{
 		MinZoom:   b.MinZoom,
 		MaxZoom:   b.MaxZoom,
@@ -62,7 +63,7 @@ func MapVersionBoundsHandler(st *postgres.Store, dataRoot string) http.HandlerFu
 		}
 
 		bounds, err := EnsureMapVersionBounds(r.Context(), st, dataRoot, id, version)
-		if errors.Is(err, postgres.ErrMapVersionNotFound) {
+		if errors.Is(err, domain.ErrMapVersionNotFound) {
 			http.Error(w, "version not found", http.StatusNotFound)
 			return
 		}
@@ -77,9 +78,9 @@ func MapVersionBoundsHandler(st *postgres.Store, dataRoot string) http.HandlerFu
 }
 
 // EnsureMapVersionBounds computes and stores missing bounds from disk, so each
-// version is scanned at most once. It returns postgres.ErrMapVersionNotFound or
+// version is scanned at most once. It returns domain.ErrMapVersionNotFound or
 // tilearchive.ErrNoTiles.
-func EnsureMapVersionBounds(ctx context.Context, st *postgres.Store, dataRoot string, id uuid.UUID, version string) (*postgres.MapVersionBounds, error) {
+func EnsureMapVersionBounds(ctx context.Context, st *postgres.Store, dataRoot string, id uuid.UUID, version string) (*domain.MapVersionBounds, error) {
 	bounds, err := st.GetMapVersionBounds(ctx, id, version)
 	if err != nil || bounds != nil {
 		return bounds, err
@@ -90,7 +91,7 @@ func EnsureMapVersionBounds(ctx context.Context, st *postgres.Store, dataRoot st
 		return nil, err
 	}
 
-	computed := (*postgres.MapVersionBounds)(b)
+	computed := (*domain.MapVersionBounds)(b)
 
 	// Failing to store only means the next request scans disk again.
 	if err := st.SetMapVersionBounds(ctx, id, version, *computed); err != nil {
@@ -124,8 +125,8 @@ func BackfillMapVersionBounds(ctx context.Context, st *postgres.Store, dataRoot 
 			continue
 		}
 
-		err = st.SetMapVersionBounds(ctx, ref.MapUUID, ref.Version, postgres.MapVersionBounds(*b))
-		if err != nil && !errors.Is(err, postgres.ErrMapVersionNotFound) {
+		err = st.SetMapVersionBounds(ctx, ref.MapUUID, ref.Version, domain.MapVersionBounds(*b))
+		if err != nil && !errors.Is(err, domain.ErrMapVersionNotFound) {
 			slog.Error("failed to backfill map version bounds", "map_id", ref.MapUUID, "version", ref.Version, "error", err)
 		}
 	}

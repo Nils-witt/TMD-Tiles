@@ -6,6 +6,7 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/access"
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
@@ -76,11 +77,11 @@ func MapAliasGetHandler(st *postgres.Store) http.HandlerFunc {
 
 		version, err := st.GetMapVersionAlias(r.Context(), id, alias)
 		if err != nil {
-			writeStoreError(w, err, postgres.ErrMapVersionAliasNotFound, http.StatusNotFound, "alias not found", "failed to get alias")
+			writeStoreError(w, err, domain.ErrMapVersionAliasNotFound, http.StatusNotFound, "alias not found", "failed to get alias")
 			return
 		}
 
-		httputil.WriteJSON(w, http.StatusOK, postgres.MapVersionAlias{Alias: alias, Version: version})
+		httputil.WriteJSON(w, http.StatusOK, domain.MapVersionAlias{Alias: alias, Version: version})
 	}
 }
 
@@ -117,7 +118,7 @@ func MapAliasSetHandler(st *postgres.Store) http.HandlerFunc {
 
 		a, err := st.SetMapVersionAlias(r.Context(), id, alias, req.Version, auth.UsernameFromContext(r.Context()))
 		if err != nil {
-			writeStoreError(w, err, postgres.ErrMapVersionAliasInvalid, http.StatusBadRequest, "map or version does not exist", "failed to set alias")
+			writeStoreError(w, err, domain.ErrMapVersionAliasInvalid, http.StatusBadRequest, "map or version does not exist", "failed to set alias")
 			return
 		}
 

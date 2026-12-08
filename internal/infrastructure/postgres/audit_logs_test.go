@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/events"
 )
 
@@ -13,7 +14,7 @@ import (
 func userAuditActions(t *testing.T, s *Store, username string) []string {
 	t.Helper()
 
-	entries, err := s.ListAuditLogs(t.Context(), AuditLogFilter{EntityType: events.EntityUser, EntityID: username})
+	entries, err := s.ListAuditLogs(t.Context(), domain.AuditLogFilter{EntityType: events.EntityUser, EntityID: username})
 	if err != nil {
 		t.Fatalf("ListAuditLogs: %v", err)
 	}
@@ -50,7 +51,7 @@ func TestDeleteAuditLogsBefore(t *testing.T) {
 	}
 
 	for id, want := range map[string]int{oldID: 0, newID: 1} {
-		entries, err := s.ListAuditLogs(t.Context(), AuditLogFilter{EntityType: events.EntityGroup, EntityID: id})
+		entries, err := s.ListAuditLogs(t.Context(), domain.AuditLogFilter{EntityType: events.EntityGroup, EntityID: id})
 		if err != nil {
 			t.Fatalf("ListAuditLogs: %v", err)
 		}

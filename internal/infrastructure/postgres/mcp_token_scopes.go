@@ -2,13 +2,10 @@ package postgres
 
 import (
 	"context"
-	"errors"
 	"fmt"
-)
 
-// ErrMCPTokenNotFound reports an MCP token that is revoked, unknown, or
-// already reaches every map.
-var ErrMCPTokenNotFound = errors.New("mcp token not found")
+	"nilswitt.dev/tmd-tiles/internal/domain"
+)
 
 // AddMCPTokenScope grants the active MCP token tokenID scope as well, unless it
 // holds skipIf. It writes tmd-kit's mcp_token_scopes directly: the kit issues a
@@ -37,7 +34,7 @@ func (s *Store) AddMCPTokenScope(ctx context.Context, tokenID, scope, skipIf str
 		}
 
 		if !held {
-			return ErrMCPTokenNotFound
+			return domain.ErrMCPTokenNotFound
 		}
 	}
 

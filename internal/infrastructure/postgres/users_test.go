@@ -3,13 +3,15 @@ package postgres
 import (
 	"slices"
 	"testing"
+
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 func TestListUsernames(t *testing.T) {
 	t.Parallel()
 
 	s := newTestStore(t)
-	a, b := mustCreateUser(t, s, Permissions{IsAdmin: true}), mustCreateUser(t, s, Permissions{})
+	a, b := mustCreateUser(t, s, domain.Permissions{IsAdmin: true}), mustCreateUser(t, s, domain.Permissions{})
 
 	got, err := s.ListUsernames(t.Context())
 	if err != nil {
@@ -29,7 +31,7 @@ func TestOwnsAnyMap(t *testing.T) {
 	t.Parallel()
 
 	s := newTestStore(t)
-	owner, other := mustCreateUser(t, s, Permissions{}), mustCreateUser(t, s, Permissions{})
+	owner, other := mustCreateUser(t, s, domain.Permissions{}), mustCreateUser(t, s, domain.Permissions{})
 	mustCreateMap(t, s, owner)
 
 	for username, want := range map[string]bool{owner: true, other: false, "no-such-user": false} {

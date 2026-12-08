@@ -6,25 +6,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
-// GroupMapPermissionRecord is a per-map grant every member of the group
-// inherits.
-type GroupMapPermissionRecord struct {
-	GroupID             uuid.UUID `json:"groupId" db:"group_id"`
-	CanView             bool      `json:"canView" db:"can_view"`
-	CanEdit             bool      `json:"canEdit" db:"can_edit"`
-	CanDelete           bool      `json:"canDelete" db:"can_delete"`
-	CanEditGeoObjects   bool      `json:"canEditGeoObjects" db:"can_edit_geo_objects"`
-	CanDeleteGeoObjects bool      `json:"canDeleteGeoObjects" db:"can_delete_geo_objects"`
-	CanViewAllVersions  bool      `json:"canViewAllVersions" db:"can_view_all_versions"`
-	GrantedAt           time.Time `json:"grantedAt" db:"granted_at"`
-	GrantedBy           string    `json:"grantedBy" db:"granted_by"`
-}
-
 // ListGroupMapPermissions returns mapID's group grants, oldest first.
-func (s *Store) ListGroupMapPermissions(ctx context.Context, mapID uuid.UUID) ([]GroupMapPermissionRecord, error) {
-	perms, err := queryAll[GroupMapPermissionRecord](ctx, s.db, `
+func (s *Store) ListGroupMapPermissions(ctx context.Context, mapID uuid.UUID) ([]domain.GroupMapPermissionRecord, error) {
+	perms, err := queryAll[domain.GroupMapPermissionRecord](ctx, s.db, `
 		SELECT group_id, can_view, can_edit, can_delete, can_edit_geo_objects, can_delete_geo_objects,
 			can_view_all_versions, granted_at, granted_by
 		FROM group_map_permissions WHERE map_uuid = $1 ORDER BY granted_at ASC
@@ -39,7 +26,7 @@ func (s *Store) ListGroupMapPermissions(ctx context.Context, mapID uuid.UUID) ([
 // SetGroupMapPermission creates or replaces groupID's grant on mapID, returning
 // ErrMapPermissionInvalid for an unknown map or group. It clears the whole
 // per-map permission cache, as UpdateGroup does.
-func (s *Store) SetGroupMapPermission(ctx context.Context, mapID, groupID uuid.UUID, mp MapPermission, grantedBy string) (GroupMapPermissionRecord, error) {
+func (s *Store) SetGroupMapPermission(ctx context.Context, mapID, groupID uuid.UUID, mp domain.MapPermission, grantedBy string) (domain.GroupMapPermissionRecord, error) {
 	var grantedAt time.Time
 
 	err := s.db.QueryRow(ctx, `
@@ -54,15 +41,15 @@ func (s *Store) SetGroupMapPermission(ctx context.Context, mapID, groupID uuid.U
 		Scan(&grantedAt)
 	if err != nil {
 		if isPgErrCode(err, "23503") {
-			return GroupMapPermissionRecord{}, ErrMapPermissionInvalid
+			return domain.GroupMapPermissionRecord{}, domain.ErrMapPermissionInvalid
 		}
 
-		return GroupMapPermissionRecord{}, fmt.Errorf("set group map permission: %w", err)
+		return domain.GroupMapPermissionRecord{}, fmt.Errorf("set group map permission: %w", err)
 	}
 
 	s.mapPermCache.clear()
 
-	return GroupMapPermissionRecord{
+	return domain.GroupMapPermissionRecord{
 		GroupID:             groupID,
 		CanView:             mp.CanView,
 		CanEdit:             mp.CanEdit,

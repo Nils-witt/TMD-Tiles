@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"nilswitt.dev/tmd-tiles/internal/auth"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
@@ -46,28 +47,28 @@ func AuditLogsCollectionHandler(st *postgres.Store) http.HandlerFunc {
 }
 
 // auditLogFilterFromQuery answers 400 for an invalid timestamp or limit/offset.
-func auditLogFilterFromQuery(w http.ResponseWriter, r *http.Request) (filter postgres.AuditLogFilter, ok bool) {
+func auditLogFilterFromQuery(w http.ResponseWriter, r *http.Request) (filter domain.AuditLogFilter, ok bool) {
 	since, ok := httputil.QueryTimeParam(w, r, "since")
 	if !ok {
-		return postgres.AuditLogFilter{}, false
+		return domain.AuditLogFilter{}, false
 	}
 
 	until, ok := httputil.QueryTimeParam(w, r, "until")
 	if !ok {
-		return postgres.AuditLogFilter{}, false
+		return domain.AuditLogFilter{}, false
 	}
 
 	limit, ok := httputil.QueryIntParam(w, r, "limit")
 	if !ok {
-		return postgres.AuditLogFilter{}, false
+		return domain.AuditLogFilter{}, false
 	}
 
 	offset, ok := httputil.QueryIntParam(w, r, "offset")
 	if !ok {
-		return postgres.AuditLogFilter{}, false
+		return domain.AuditLogFilter{}, false
 	}
 
-	return postgres.AuditLogFilter{
+	return domain.AuditLogFilter{
 		Actor:      r.URL.Query().Get("actor"),
 		Action:     r.URL.Query().Get("action"),
 		EntityType: r.URL.Query().Get("entityType"),

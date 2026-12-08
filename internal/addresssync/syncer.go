@@ -13,8 +13,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/events"
-	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 const (
@@ -28,10 +28,10 @@ const (
 
 // Store is the part of *postgres.Store the Syncer uses.
 type Store interface {
-	GetMap(ctx context.Context, id uuid.UUID) (postgres.MapRecord, error)
-	ListAddressSyncMaps(ctx context.Context) ([]postgres.MapRecord, error)
-	ListGeoObjects(ctx context.Context, mapID uuid.UUID, version string, filter postgres.GeoObjectFilter) ([]postgres.GeoObjectRecord, error)
-	SetAddressSyncState(ctx context.Context, state postgres.AddressSyncState) error
+	GetMap(ctx context.Context, id uuid.UUID) (domain.MapRecord, error)
+	ListAddressSyncMaps(ctx context.Context) ([]domain.MapRecord, error)
+	ListGeoObjects(ctx context.Context, mapID uuid.UUID, version string, filter domain.GeoObjectFilter) ([]domain.GeoObjectRecord, error)
+	SetAddressSyncState(ctx context.Context, state domain.AddressSyncState) error
 	DeleteAddressSyncState(ctx context.Context, mapID uuid.UUID) error
 	PublishEvent(ev events.Event)
 }
@@ -265,7 +265,7 @@ func (s *Syncer) ReconcileAll(ctx context.Context) error {
 // gone. The outcome is recorded as the map's AddressSyncState.
 func (s *Syncer) ReconcileMap(ctx context.Context, mapID uuid.UUID) {
 	m, err := s.cfg.Store.GetMap(ctx, mapID)
-	if err != nil && !errors.Is(err, postgres.ErrMapNotFound) {
+	if err != nil && !errors.Is(err, domain.ErrMapNotFound) {
 		slog.Error("address sync failed", "map_id", mapID, "error", err)
 		return
 	}
@@ -291,7 +291,7 @@ func (s *Syncer) ReconcileMap(ctx context.Context, mapID uuid.UUID) {
 	}
 
 	// A deleted map's state went with it.
-	if errors.Is(err, postgres.ErrMapNotFound) {
+	if errors.Is(err, domain.ErrMapNotFound) {
 		return
 	}
 
@@ -316,17 +316,17 @@ func (s *Syncer) deletePushed(ctx context.Context, objects []GeoObject) error {
 
 // reconcileEnabled pushes m's current version, given what the address
 // server already holds for it.
-func (s *Syncer) reconcileEnabled(ctx context.Context, m postgres.MapRecord, remote []GeoObject) {
+func (s *Syncer) reconcileEnabled(ctx context.Context, m domain.MapRecord, remote []GeoObject) {
 	result, err := s.push(ctx, m, remote)
 	if err != nil {
 		s.recordFailure(ctx, m.UUID, true, err)
 		return
 	}
 
-	state := postgres.AddressSyncState{
+	state := domain.AddressSyncState{
 		MapUUID:    m.UUID,
 		LastSyncAt: time.Now(),
-		Status:     postgres.AddressSyncStatusOK,
+		Status:     domain.AddressSyncStatusOK,
 		Message:    skippedMessage(result.skipped),
 		Synced:     result.synced,
 		Skipped:    len(result.skipped),
@@ -342,13 +342,13 @@ type pushResult struct {
 	skipped                   []string
 }
 
-func (s *Syncer) push(ctx context.Context, m postgres.MapRecord, remote []GeoObject) (pushResult, error) {
-	var objects []postgres.GeoObjectRecord
+func (s *Syncer) push(ctx context.Context, m domain.MapRecord, remote []GeoObject) (pushResult, error) {
+	var objects []domain.GeoObjectRecord
 
 	if m.CurrentVersion != "" {
 		var err error
 
-		objects, err = s.cfg.Store.ListGeoObjects(ctx, m.UUID, m.CurrentVersion, postgres.GeoObjectFilter{})
+		objects, err = s.cfg.Store.ListGeoObjects(ctx, m.UUID, m.CurrentVersion, domain.GeoObjectFilter{})
 		if err != nil {
 			return pushResult{}, err
 		}
@@ -398,15 +398,15 @@ func (s *Syncer) recordFailure(ctx context.Context, mapID uuid.UUID, enabled boo
 		return
 	}
 
-	s.recordState(ctx, postgres.AddressSyncState{
+	s.recordState(ctx, domain.AddressSyncState{
 		MapUUID:    mapID,
 		LastSyncAt: time.Now(),
-		Status:     postgres.AddressSyncStatusError,
+		Status:     domain.AddressSyncStatusError,
 		Message:    err.Error(),
 	})
 }
 
-func (s *Syncer) recordState(ctx context.Context, state postgres.AddressSyncState) {
+func (s *Syncer) recordState(ctx context.Context, state domain.AddressSyncState) {
 	if err := s.cfg.Store.SetAddressSyncState(ctx, state); err != nil {
 		slog.Error("address sync failed to record state", "map_id", state.MapUUID, "error", err)
 		return
@@ -423,7 +423,7 @@ func (s *Syncer) recordState(ctx context.Context, state postgres.AddressSyncStat
 }
 
 // describe names obj for a skipped-objects message.
-func describe(obj postgres.GeoObjectRecord) string {
+func describe(obj domain.GeoObjectRecord) string {
 	name := obj.Name
 	if name == "" {
 		name = obj.UUID.String()
@@ -466,7 +466,7 @@ func newAddressResolver(remote Remote) *addressResolver {
 
 // resolve returns false when obj's street can't be matched unambiguously. A
 // house number that isn't found leaves houseNumberID nil.
-func (r *addressResolver) resolve(ctx context.Context, obj postgres.GeoObjectRecord) (streetID uuid.UUID, houseNumberID *uuid.UUID, ok bool, err error) {
+func (r *addressResolver) resolve(ctx context.Context, obj domain.GeoObjectRecord) (streetID uuid.UUID, houseNumberID *uuid.UUID, ok bool, err error) {
 	if strings.TrimSpace(obj.Street) == "" {
 		return uuid.Nil, nil, false, nil
 	}
@@ -484,7 +484,7 @@ func (r *addressResolver) resolve(ctx context.Context, obj postgres.GeoObjectRec
 	return street.ID, houseNumberID, true, nil
 }
 
-func (r *addressResolver) street(ctx context.Context, obj postgres.GeoObjectRecord) (*Street, error) {
+func (r *addressResolver) street(ctx context.Context, obj domain.GeoObjectRecord) (*Street, error) {
 	key := strings.ToLower(strings.Join([]string{obj.Street, obj.City, obj.CityDistrict}, "\x00"))
 	if street, ok := r.streets[key]; ok {
 		return street, nil

@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 	"nilswitt.dev/tmd-kit/tokens"
 
-	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 const (
@@ -33,12 +33,12 @@ func (fakeStore) FindUserByOIDCSubject(_ context.Context, subject string) (strin
 	case subjectBroken:
 		return "", errStoreDown
 	default:
-		return "", postgres.ErrUserNotFound
+		return "", domain.ErrUserNotFound
 	}
 }
 
-func (fakeStore) GetPermissions(_ context.Context, username string) (postgres.Permissions, error) {
-	return postgres.Permissions{CanCreate: username == "creator"}, nil
+func (fakeStore) GetPermissions(_ context.Context, username string) (domain.Permissions, error) {
+	return domain.Permissions{CanCreate: username == "creator"}, nil
 }
 
 var visibleMap = uuid.MustParse("019a0000-0000-7000-8000-000000000001")

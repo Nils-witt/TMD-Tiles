@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
@@ -26,7 +27,7 @@ var ErrRemoteNotRunning = errors.New("sync remote is not currently running")
 type runningWorker struct {
 	cancel  context.CancelFunc
 	trigger chan struct{}
-	config  postgres.SyncRemote
+	config  domain.SyncRemote
 	done    chan struct{} // closed when the worker goroutine returns
 }
 
@@ -64,7 +65,7 @@ func NewManager(st *postgres.Store, dataRoot string, perms tilearchive.ArchivePe
 }
 
 // Logs returns id's recent sync activity, oldest first.
-func (m *Manager) Logs(id uuid.UUID) []postgres.SyncLogEntry {
+func (m *Manager) Logs(id uuid.UUID) []domain.SyncLogEntry {
 	return m.logs.Logs(id)
 }
 
@@ -118,7 +119,7 @@ func (m *Manager) reconcile(ctx context.Context) {
 		}
 	}
 
-	desired := make(map[uuid.UUID]postgres.SyncRemote, len(remotes))
+	desired := make(map[uuid.UUID]domain.SyncRemote, len(remotes))
 
 	for _, r := range remotes {
 		if r.Enabled {
@@ -130,7 +131,7 @@ func (m *Manager) reconcile(ctx context.Context) {
 
 	var stopped []*runningWorker
 
-	restart := make(map[uuid.UUID]postgres.SyncRemote)
+	restart := make(map[uuid.UUID]domain.SyncRemote)
 
 	for id, w := range m.workers {
 		r, ok := desired[id]
@@ -178,7 +179,7 @@ func (m *Manager) reconcile(ctx context.Context) {
 }
 
 // configChanged ignores the map selection, which every sync pass reads fresh.
-func configChanged(running, current postgres.SyncRemote) bool {
+func configChanged(running, current domain.SyncRemote) bool {
 	return running.BaseURL != current.BaseURL ||
 		running.PollIntervalSec != current.PollIntervalSec ||
 		running.SyncAllMaps != current.SyncAllMaps ||
@@ -189,7 +190,7 @@ func configChanged(running, current postgres.SyncRemote) bool {
 // startWorkerLocked must be called with m.mu held. The worker's context is
 // independent of the reconcile's, which may be a request's; only cancel ends
 // it.
-func (m *Manager) startWorkerLocked(remote postgres.SyncRemote) {
+func (m *Manager) startWorkerLocked(remote domain.SyncRemote) {
 	// Remotes added before base URLs were checked keep running; editing one
 	// enforces the rule.
 	if err := httputil.ValidateBaseURL(remote.BaseURL, false); err != nil {
@@ -238,7 +239,7 @@ func (m *Manager) Stop() {
 // ListRemoteMaps lists the maps id's remote shows this server, for the
 // selective-sync picker. It uses a fresh Client, so it works for a remote
 // without a running worker.
-func (m *Manager) ListRemoteMaps(ctx context.Context, id uuid.UUID) ([]postgres.MapRecord, error) {
+func (m *Manager) ListRemoteMaps(ctx context.Context, id uuid.UUID) ([]domain.MapRecord, error) {
 	remote, err := m.st.GetSyncRemote(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("get sync remote: %w", err)

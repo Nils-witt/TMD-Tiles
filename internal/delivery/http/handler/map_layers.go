@@ -10,6 +10,7 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/access"
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
@@ -63,7 +64,7 @@ func resolveLayerPath(w http.ResponseWriter, r *http.Request, st *postgres.Store
 	}
 
 	name := r.PathValue("name")
-	if !postgres.ValidLayerName(name) {
+	if !domain.ValidLayerName(name) {
 		http.Error(w, "invalid layer name", http.StatusBadRequest)
 		return layerPath{}, false
 	}
@@ -144,7 +145,7 @@ func MapLayerGetHandler(st *postgres.Store) http.HandlerFunc {
 
 		rec, err := st.GetMapLayer(r.Context(), p.mapID, p.version, p.name)
 		if err != nil {
-			writeStoreError(w, err, postgres.ErrMapLayerNotFound, http.StatusNotFound, "layer not found", "failed to get layer")
+			writeStoreError(w, err, domain.ErrMapLayerNotFound, http.StatusNotFound, "layer not found", "failed to get layer")
 			return
 		}
 
@@ -172,7 +173,7 @@ func MapLayerPutHandler(st *postgres.Store) http.HandlerFunc {
 		var color *string
 
 		if raw := r.URL.Query().Get("color"); raw != "" {
-			c, err := postgres.NormalizeLayerColor(raw)
+			c, err := domain.NormalizeLayerColor(raw)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
@@ -188,7 +189,7 @@ func MapLayerPutHandler(st *postgres.Store) http.HandlerFunc {
 
 		info, err := st.SetMapLayer(r.Context(), p.mapID, p.version, p.name, data, color, auth.UsernameFromContext(r.Context()))
 		if err != nil {
-			writeStoreError(w, err, postgres.ErrMapLayerInvalid, http.StatusNotFound, "version not found", "failed to save layer")
+			writeStoreError(w, err, domain.ErrMapLayerInvalid, http.StatusNotFound, "version not found", "failed to save layer")
 			return
 		}
 
@@ -217,7 +218,7 @@ func MapLayerColorPutHandler(st *postgres.Store) http.HandlerFunc {
 
 		info, err := st.SetMapLayerColor(r.Context(), p.mapID, p.version, p.name, color, auth.UsernameFromContext(r.Context()))
 		if err != nil {
-			writeStoreError(w, err, postgres.ErrMapLayerNotFound, http.StatusNotFound, "layer not found", "failed to save layer color")
+			writeStoreError(w, err, domain.ErrMapLayerNotFound, http.StatusNotFound, "layer not found", "failed to save layer color")
 			return
 		}
 
@@ -228,7 +229,7 @@ func MapLayerColorPutHandler(st *postgres.Store) http.HandlerFunc {
 }
 
 func readLayerColorBody(w http.ResponseWriter, r *http.Request) (color *string, ok bool) {
-	return readColorBody(w, r, maxLayerColorBodySize, postgres.NormalizeLayerColor)
+	return readColorBody(w, r, maxLayerColorBodySize, domain.NormalizeLayerColor)
 }
 
 // readLayerBody answers 413 for a too large body and 400 for one that isn't
@@ -264,7 +265,7 @@ func MapLayerDeleteHandler(st *postgres.Store) http.HandlerFunc {
 		}
 
 		if err := st.DeleteMapLayer(r.Context(), p.mapID, p.version, p.name); err != nil {
-			writeStoreError(w, err, postgres.ErrMapLayerNotFound, http.StatusNotFound, "layer not found", "failed to delete layer")
+			writeStoreError(w, err, domain.ErrMapLayerNotFound, http.StatusNotFound, "layer not found", "failed to delete layer")
 			return
 		}
 

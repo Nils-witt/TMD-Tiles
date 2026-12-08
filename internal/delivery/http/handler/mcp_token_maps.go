@@ -10,6 +10,7 @@ import (
 
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/kittokens"
 )
@@ -27,7 +28,7 @@ func addCreatedMapToMCPToken(r *http.Request, st *postgres.Store, mapID uuid.UUI
 	scope := kittokens.MapScope(mapID)
 
 	err := st.AddMCPTokenScope(r.Context(), token.ID, scope, kittokens.ScopeAllMaps)
-	if errors.Is(err, postgres.ErrMCPTokenNotFound) {
+	if errors.Is(err, domain.ErrMCPTokenNotFound) {
 		return
 	}
 

@@ -14,7 +14,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 func testKeyPair(t *testing.T) *rsa.PrivateKey {
@@ -82,7 +82,7 @@ func TestClientListMaps(t *testing.T) {
 	t.Parallel()
 
 	mapID := uuid.New()
-	want := []postgres.MapRecord{{UUID: mapID, Name: "test-map", Description: "a test map", CurrentVersion: "3"}}
+	want := []domain.MapRecord{{UUID: mapID, Name: "test-map", Description: "a test map", CurrentVersion: "3"}}
 
 	key := testKeyPair(t)
 	keyID := uuid.New()

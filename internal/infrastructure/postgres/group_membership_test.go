@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 func TestDiffIDs(t *testing.T) {
@@ -40,8 +41,8 @@ func TestSyncGroupMembershipByOIDCClaimsAudited(t *testing.T) {
 	t.Parallel()
 
 	s := newTestStore(t)
-	username := mustCreateUser(t, s, Permissions{})
-	_, adminClaim := mustCreateClaimGroup(t, s, Permissions{IsAdmin: true})
+	username := mustCreateUser(t, s, domain.Permissions{})
+	_, adminClaim := mustCreateClaimGroup(t, s, domain.Permissions{IsAdmin: true})
 	otherClaim := uniqueName("other")
 
 	mustSyncGroups(t, s, username, adminClaim)

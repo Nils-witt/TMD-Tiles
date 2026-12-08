@@ -12,6 +12,7 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/access"
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
@@ -74,9 +75,9 @@ func UploadMapVersionHandler(st *postgres.Store, dataRoot string, perms tilearch
 		}
 		defer func() { _ = os.Remove(stagingArchive) }()
 
-		m, err := st.IncrementMapVersion(r.Context(), id, auth.UsernameFromContext(r.Context()), (*postgres.MapVersionBounds)(bounds))
+		m, err := st.IncrementMapVersion(r.Context(), id, auth.UsernameFromContext(r.Context()), (*domain.MapVersionBounds)(bounds))
 		if err != nil {
-			writeStoreError(w, err, postgres.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to record new version")
+			writeStoreError(w, err, domain.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to record new version")
 			return
 		}
 

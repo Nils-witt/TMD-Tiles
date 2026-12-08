@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 // FindUserByOIDCSubject returns the account linked to subject, or
@@ -20,7 +21,7 @@ func (s *Store) FindUserByOIDCSubject(ctx context.Context, subject string) (stri
 
 	err := s.db.QueryRow(ctx, `SELECT username FROM users WHERE oidc_subject = $1`, subject).Scan(&username)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", ErrUserNotFound
+		return "", domain.ErrUserNotFound
 	}
 
 	if err != nil {
@@ -34,7 +35,7 @@ func (s *Store) FindUserByOIDCSubject(ctx context.Context, subject string) (stri
 // permissions. If preferredUsername is taken, a random suffix is appended
 // once. If a concurrent first login linked the subject first, that account is
 // returned.
-func (s *Store) CreateOIDCUser(ctx context.Context, preferredUsername, issuer, subject string) (UserRecord, error) {
+func (s *Store) CreateOIDCUser(ctx context.Context, preferredUsername, issuer, subject string) (domain.UserRecord, error) {
 	u, err := s.insertOIDCUser(ctx, preferredUsername, issuer, subject)
 	if err == nil {
 		return u, nil
@@ -45,12 +46,12 @@ func (s *Store) CreateOIDCUser(ctx context.Context, preferredUsername, issuer, s
 	}
 
 	if !isPgErrCode(err, "23505") {
-		return UserRecord{}, fmt.Errorf("create oidc user: %w", err)
+		return domain.UserRecord{}, fmt.Errorf("create oidc user: %w", err)
 	}
 
 	suffix, err := randomUsernameSuffix()
 	if err != nil {
-		return UserRecord{}, err
+		return domain.UserRecord{}, err
 	}
 
 	u, err = s.insertOIDCUser(ctx, preferredUsername+"-"+suffix, issuer, subject)
@@ -59,7 +60,7 @@ func (s *Store) CreateOIDCUser(ctx context.Context, preferredUsername, issuer, s
 	}
 
 	if err != nil {
-		return UserRecord{}, fmt.Errorf("create oidc user: %w", err)
+		return domain.UserRecord{}, fmt.Errorf("create oidc user: %w", err)
 	}
 
 	return u, nil
@@ -75,10 +76,10 @@ func isOIDCSubjectConflict(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == oidcSubjectIndex
 }
 
-func (s *Store) userByOIDCSubject(ctx context.Context, subject string) (UserRecord, error) {
-	u, err := queryOne[UserRecord](ctx, s.db, `SELECT `+userColumns+` FROM users WHERE oidc_subject = $1`, subject)
+func (s *Store) userByOIDCSubject(ctx context.Context, subject string) (domain.UserRecord, error) {
+	u, err := queryOne[domain.UserRecord](ctx, s.db, `SELECT `+userColumns+` FROM users WHERE oidc_subject = $1`, subject)
 	if err != nil {
-		return UserRecord{}, fmt.Errorf("create oidc user: load existing account: %w", err)
+		return domain.UserRecord{}, fmt.Errorf("create oidc user: load existing account: %w", err)
 	}
 
 	return u, nil
@@ -86,10 +87,10 @@ func (s *Store) userByOIDCSubject(ctx context.Context, subject string) (UserReco
 
 // insertOIDCUser records the provisioning in the audit log once the account
 // exists.
-func (s *Store) insertOIDCUser(ctx context.Context, username, issuer, subject string) (UserRecord, error) {
-	u, err := insertUser(ctx, s.db, UserRecord{Username: username, OIDCIssuer: issuer, OIDCSubject: subject})
+func (s *Store) insertOIDCUser(ctx context.Context, username, issuer, subject string) (domain.UserRecord, error) {
+	u, err := insertUser(ctx, s.db, domain.UserRecord{Username: username, OIDCIssuer: issuer, OIDCSubject: subject})
 	if err != nil {
-		return UserRecord{}, err
+		return domain.UserRecord{}, err
 	}
 
 	slog.InfoContext(ctx, "provisioned oidc account", "user", u.Username, "oidc_issuer", issuer)

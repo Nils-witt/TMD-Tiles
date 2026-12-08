@@ -5,22 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
-
-// ErrAPIKeyScopeInvalid reports a scope naming a map that doesn't exist.
-var ErrAPIKeyScopeInvalid = errors.New("map does not exist")
-
-// APIKeyScopeRecord is one map in an API key's scope. Empty Versions means
-// every version.
-type APIKeyScopeRecord struct {
-	MapUUID   uuid.UUID `json:"mapUuid" db:"map_uuid"`
-	Versions  []string  `json:"versions,omitempty" db:"versions"`
-	GrantedAt time.Time `json:"grantedAt" db:"granted_at"`
-}
 
 // apiKeyScopeEntry is only cached for keys whose scoped flag is true.
 type apiKeyScopeEntry struct {
@@ -32,8 +21,8 @@ type apiKeyScopeEntry struct {
 // versions (empty: every version), and marks the key as scoped. It returns
 // ErrAPIKeyNotFound for a revoked or foreign key and ErrAPIKeyScopeInvalid for
 // an unknown map.
-func (s *Store) SetAPIKeyScope(ctx context.Context, username string, apiKeyID, mapUUID uuid.UUID, versions []string) (APIKeyScopeRecord, error) {
-	rec := APIKeyScopeRecord{MapUUID: mapUUID, Versions: versions}
+func (s *Store) SetAPIKeyScope(ctx context.Context, username string, apiKeyID, mapUUID uuid.UUID, versions []string) (domain.APIKeyScopeRecord, error) {
+	rec := domain.APIKeyScopeRecord{MapUUID: mapUUID, Versions: versions}
 
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
@@ -44,7 +33,7 @@ func (s *Store) SetAPIKeyScope(ctx context.Context, username string, apiKeyID, m
 		}
 
 		if tag.RowsAffected() == 0 {
-			return ErrAPIKeyNotFound
+			return domain.ErrAPIKeyNotFound
 		}
 
 		return tx.QueryRow(ctx, `
@@ -55,15 +44,15 @@ func (s *Store) SetAPIKeyScope(ctx context.Context, username string, apiKeyID, m
 		`, apiKeyID, mapUUID, versions).Scan(&rec.GrantedAt)
 	})
 	if err != nil {
-		if errors.Is(err, ErrAPIKeyNotFound) {
-			return APIKeyScopeRecord{}, ErrAPIKeyNotFound
+		if errors.Is(err, domain.ErrAPIKeyNotFound) {
+			return domain.APIKeyScopeRecord{}, domain.ErrAPIKeyNotFound
 		}
 
 		if isPgErrCode(err, "23503") {
-			return APIKeyScopeRecord{}, ErrAPIKeyScopeInvalid
+			return domain.APIKeyScopeRecord{}, domain.ErrAPIKeyScopeInvalid
 		}
 
-		return APIKeyScopeRecord{}, fmt.Errorf("set api key scope: %w", err)
+		return domain.APIKeyScopeRecord{}, fmt.Errorf("set api key scope: %w", err)
 	}
 
 	s.apiKeyCache.invalidate(apiKeyID)
@@ -86,7 +75,7 @@ func (s *Store) DeleteAPIKeyScope(ctx context.Context, username string, apiKeyID
 	}
 
 	if tag.RowsAffected() == 0 {
-		return ErrAPIKeyNotFound
+		return domain.ErrAPIKeyNotFound
 	}
 
 	s.apiKeyScopeCache.invalidate(apiKeyScopeKey{apiKeyID: apiKeyID, mapUUID: mapUUID})
@@ -107,7 +96,7 @@ func (s *Store) ClearAPIKeyScope(ctx context.Context, username string, apiKeyID 
 		}
 
 		if tag.RowsAffected() == 0 {
-			return ErrAPIKeyNotFound
+			return domain.ErrAPIKeyNotFound
 		}
 
 		_, err = tx.Exec(ctx, `DELETE FROM api_key_scopes WHERE api_key_id = $1`, apiKeyID)
@@ -126,8 +115,8 @@ func (s *Store) ClearAPIKeyScope(ctx context.Context, username string, apiKeyID 
 }
 
 // ListAPIKeyScopes returns an empty slice for a foreign key.
-func (s *Store) ListAPIKeyScopes(ctx context.Context, username string, apiKeyID uuid.UUID) ([]APIKeyScopeRecord, error) {
-	scopes, err := queryAll[APIKeyScopeRecord](ctx, s.db, `
+func (s *Store) ListAPIKeyScopes(ctx context.Context, username string, apiKeyID uuid.UUID) ([]domain.APIKeyScopeRecord, error) {
+	scopes, err := queryAll[domain.APIKeyScopeRecord](ctx, s.db, `
 		SELECT s.map_uuid, s.versions, s.granted_at
 		FROM api_key_scopes s
 		JOIN api_keys k ON k.id = s.api_key_id

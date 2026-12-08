@@ -3,6 +3,8 @@ package postgres
 import (
 	"context"
 	"testing"
+
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 func TestEnsureOIDCAdminGroup(t *testing.T) {
@@ -30,7 +32,7 @@ func TestEnsureOIDCAdminGroup(t *testing.T) {
 		t.Error("second EnsureOIDCAdminGroup reported a change, want idempotent")
 	}
 
-	member := mustCreateUser(t, s, Permissions{})
+	member := mustCreateUser(t, s, domain.Permissions{})
 	if err := s.SyncGroupMembershipByOIDCClaims(ctx, member, []string{claim}); err != nil {
 		t.Fatalf("SyncGroupMembershipByOIDCClaims: %v", err)
 	}

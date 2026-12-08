@@ -7,6 +7,7 @@ import (
 
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
@@ -23,8 +24,8 @@ type userRequest struct {
 	IsAdmin             bool `json:"isAdmin"`
 }
 
-func (req userRequest) permissions() postgres.Permissions {
-	return postgres.Permissions{
+func (req userRequest) permissions() domain.Permissions {
+	return domain.Permissions{
 		CanCreate:           req.CanCreate,
 		CanEdit:             req.CanEdit,
 		CanDelete:           req.CanDelete,
@@ -36,48 +37,48 @@ func (req userRequest) permissions() postgres.Permissions {
 	}
 }
 
-func userFilterFromQuery(w http.ResponseWriter, r *http.Request) (filter postgres.UserFilter, ok bool) {
+func userFilterFromQuery(w http.ResponseWriter, r *http.Request) (filter domain.UserFilter, ok bool) {
 	isAdmin, ok := httputil.QueryBoolParam(w, r, "isAdmin")
 	if !ok {
-		return postgres.UserFilter{}, false
+		return domain.UserFilter{}, false
 	}
 
 	canCreate, ok := httputil.QueryBoolParam(w, r, "canCreate")
 	if !ok {
-		return postgres.UserFilter{}, false
+		return domain.UserFilter{}, false
 	}
 
 	canEdit, ok := httputil.QueryBoolParam(w, r, "canEdit")
 	if !ok {
-		return postgres.UserFilter{}, false
+		return domain.UserFilter{}, false
 	}
 
 	canDelete, ok := httputil.QueryBoolParam(w, r, "canDelete")
 	if !ok {
-		return postgres.UserFilter{}, false
+		return domain.UserFilter{}, false
 	}
 
 	canEditGeoObjects, ok := httputil.QueryBoolParam(w, r, "canEditGeoObjects")
 	if !ok {
-		return postgres.UserFilter{}, false
+		return domain.UserFilter{}, false
 	}
 
 	canDeleteGeoObjects, ok := httputil.QueryBoolParam(w, r, "canDeleteGeoObjects")
 	if !ok {
-		return postgres.UserFilter{}, false
+		return domain.UserFilter{}, false
 	}
 
 	canViewAll, ok := httputil.QueryBoolParam(w, r, "canViewAll")
 	if !ok {
-		return postgres.UserFilter{}, false
+		return domain.UserFilter{}, false
 	}
 
 	canViewAllVersions, ok := httputil.QueryBoolParam(w, r, "canViewAllVersions")
 	if !ok {
-		return postgres.UserFilter{}, false
+		return domain.UserFilter{}, false
 	}
 
-	return postgres.UserFilter{
+	return domain.UserFilter{
 		Search:              r.URL.Query().Get("search"),
 		IsAdmin:             isAdmin,
 		CanCreate:           canCreate,
@@ -150,7 +151,7 @@ func UserUpdateHandler(st *postgres.Store) http.HandlerFunc {
 
 		u, err := st.UpdateUser(r.Context(), username, req.permissions())
 		if err != nil {
-			writeStoreError(w, err, postgres.ErrUserNotFound, http.StatusNotFound, "user not found", "failed to update user")
+			writeStoreError(w, err, domain.ErrUserNotFound, http.StatusNotFound, "user not found", "failed to update user")
 			return
 		}
 
@@ -172,12 +173,12 @@ func UserDeleteHandler(st *postgres.Store) http.HandlerFunc {
 		}
 
 		if err := st.DeleteUser(r.Context(), username); err != nil {
-			if errors.Is(err, postgres.ErrUserOwnsMaps) {
+			if errors.Is(err, domain.ErrUserOwnsMaps) {
 				http.Error(w, "user still owns one or more maps; transfer ownership first", http.StatusConflict)
 				return
 			}
 
-			writeStoreError(w, err, postgres.ErrUserNotFound, http.StatusNotFound, "user not found", "failed to delete user")
+			writeStoreError(w, err, domain.ErrUserNotFound, http.StatusNotFound, "user not found", "failed to delete user")
 
 			return
 		}

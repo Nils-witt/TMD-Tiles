@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 // Action is a change to a map or its contents. Each is allowed by one global
@@ -38,7 +38,7 @@ const (
 	ActionDeleteGeoObjects
 )
 
-func (a Action) allowedBy(perms postgres.Permissions) bool {
+func (a Action) allowedBy(perms domain.Permissions) bool {
 	switch a {
 	case ActionEditMap:
 		return perms.CanEdit
@@ -55,7 +55,7 @@ func (a Action) allowedBy(perms postgres.Permissions) bool {
 	return false
 }
 
-func (a Action) allowedOn(mp postgres.MapPermission) bool {
+func (a Action) allowedOn(mp domain.MapPermission) bool {
 	switch a {
 	case ActionEditMap, ActionUploadVersion:
 		return mp.CanEdit
@@ -115,16 +115,16 @@ func (pol Policy) ScopeAllowsVersion(ctx context.Context, p Principal, mapID uui
 // FilterMapsByScope narrows maps to those p's credential may reach (see
 // ScopeAllowsMap), reusing maps' backing array. A user's own access token
 // keeps them all.
-func (pol Policy) FilterMapsByScope(ctx context.Context, p Principal, maps []postgres.MapRecord) ([]postgres.MapRecord, error) {
+func (pol Policy) FilterMapsByScope(ctx context.Context, p Principal, maps []domain.MapRecord) ([]domain.MapRecord, error) {
 	if p.MCPGrants != nil {
-		maps = slices.DeleteFunc(maps, func(m postgres.MapRecord) bool { return !p.MCPGrants.MapAllowed(m.UUID) })
+		maps = slices.DeleteFunc(maps, func(m domain.MapRecord) bool { return !p.MCPGrants.MapAllowed(m.UUID) })
 	}
 
 	if !p.APIKeyID.Valid {
 		return maps, nil
 	}
 
-	filtered := make([]postgres.MapRecord, 0, len(maps))
+	filtered := make([]domain.MapRecord, 0, len(maps))
 
 	for _, m := range maps {
 		allowed, err := pol.st.APIKeyCanAccessMap(ctx, p.APIKeyID.UUID, m.UUID)
@@ -207,7 +207,7 @@ func (pol Policy) CanAdminMap(ctx context.Context, p Principal, mapID uuid.UUID)
 // Ownership can be transferred, so the owner isn't always the creator.
 func (pol Policy) isMapOwner(ctx context.Context, mapID uuid.UUID, username string) (bool, error) {
 	m, err := pol.st.GetMap(ctx, mapID)
-	if errors.Is(err, postgres.ErrMapNotFound) {
+	if errors.Is(err, domain.ErrMapNotFound) {
 		return false, nil
 	}
 
@@ -220,7 +220,7 @@ func (pol Policy) isMapOwner(ctx context.Context, mapID uuid.UUID, username stri
 
 // CanViewMap reports whether p may see m: p's user may (see UserCanViewMap)
 // and p's credential reaches m (see ScopeAllowsMap).
-func (pol Policy) CanViewMap(ctx context.Context, p Principal, m postgres.MapRecord) (bool, error) {
+func (pol Policy) CanViewMap(ctx context.Context, p Principal, m domain.MapRecord) (bool, error) {
 	visible, err := pol.UserCanViewMap(ctx, p.Username, m)
 	if err != nil || !visible {
 		return false, err
@@ -233,9 +233,9 @@ func (pol Policy) CanViewMap(ctx context.Context, p Principal, m postgres.MapRec
 // scope of the credential they authenticated with. Maps are private by
 // default: a user can see one because it's visible to everyone, because they
 // own it, because their global permissions grant visibility of every map
-// (see postgres.Permissions.GrantsMapVisibility), or because they hold any
-// per-map grant on it (see postgres.MapPermission.GrantsVisibility).
-func (pol Policy) UserCanViewMap(ctx context.Context, username string, m postgres.MapRecord) (bool, error) {
+// (see domain.Permissions.GrantsMapVisibility), or because they hold any
+// per-map grant on it (see domain.MapPermission.GrantsVisibility).
+func (pol Policy) UserCanViewMap(ctx context.Context, username string, m domain.MapRecord) (bool, error) {
 	if m.VisibleToAll || m.Owner == username {
 		return true, nil
 	}
@@ -261,7 +261,7 @@ func (pol Policy) UserCanViewMap(ctx context.Context, username string, m postgre
 // doesn't exist.
 func (pol Policy) UserCanViewMapID(ctx context.Context, username string, id uuid.UUID) (bool, error) {
 	m, err := pol.st.GetMap(ctx, id)
-	if errors.Is(err, postgres.ErrMapNotFound) {
+	if errors.Is(err, domain.ErrMapNotFound) {
 		return false, nil
 	}
 
@@ -275,8 +275,8 @@ func (pol Policy) UserCanViewMapID(ctx context.Context, username string, id uuid
 // CanViewAllVersions reports whether p may see every version of mapID rather
 // than just its current one: the map's owner may, and so may anyone whose
 // global permissions or per-map grant cover all versions (see
-// postgres.Permissions.GrantsAllVersions and
-// postgres.MapPermission.GrantsAllVersions). Everyone else who can see the map,
+// domain.Permissions.GrantsAllVersions and
+// domain.MapPermission.GrantsAllVersions). Everyone else who can see the map,
 // anonymous callers included, only gets the current version. p's
 // credential's version scope isn't consulted (see ScopeAllowsVersion).
 func (pol Policy) CanViewAllVersions(ctx context.Context, p Principal, mapID uuid.UUID) (bool, error) {
@@ -310,7 +310,7 @@ func (pol Policy) CanViewAllVersions(ctx context.Context, p Principal, mapID uui
 // see the map: its current version is open to everyone who can, any other
 // one only to those who may see all versions (see CanViewAllVersions). The
 // current version costs a single cached lookup, which matters on the
-// tile-serving path. It returns an error matching postgres.ErrMapNotFound if
+// tile-serving path. It returns an error matching domain.ErrMapNotFound if
 // mapID doesn't exist.
 func (pol Policy) CanViewVersion(ctx context.Context, p Principal, mapID uuid.UUID, version string) (bool, error) {
 	current, err := pol.st.GetCurrentVersion(ctx, mapID)
@@ -330,14 +330,14 @@ func (pol Policy) CanViewVersion(ctx context.Context, p Principal, mapID uuid.UU
 // current version, and in either case, if p's API key carries a version
 // whitelist for m, only those (see postgres.Store.APIKeyScopedVersions). It
 // reuses versions' backing array.
-func (pol Policy) ViewableVersions(ctx context.Context, p Principal, m postgres.MapRecord, versions []postgres.MapVersionRecord) ([]postgres.MapVersionRecord, error) {
+func (pol Policy) ViewableVersions(ctx context.Context, p Principal, m domain.MapRecord, versions []domain.MapVersionRecord) ([]domain.MapVersionRecord, error) {
 	all, err := pol.CanViewAllVersions(ctx, p, m.UUID)
 	if err != nil {
 		return nil, fmt.Errorf("check version permissions: %w", err)
 	}
 
 	if !all {
-		versions = slices.DeleteFunc(versions, func(v postgres.MapVersionRecord) bool {
+		versions = slices.DeleteFunc(versions, func(v domain.MapVersionRecord) bool {
 			return v.Version != m.CurrentVersion
 		})
 	}
@@ -352,7 +352,7 @@ func (pol Policy) ViewableVersions(ctx context.Context, p Principal, m postgres.
 	}
 
 	if restricted {
-		versions = slices.DeleteFunc(versions, func(v postgres.MapVersionRecord) bool {
+		versions = slices.DeleteFunc(versions, func(v domain.MapVersionRecord) bool {
 			return !slices.Contains(whitelist, v.Version)
 		})
 	}

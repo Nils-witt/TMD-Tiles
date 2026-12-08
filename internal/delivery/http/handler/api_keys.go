@@ -10,6 +10,7 @@ import (
 
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 
@@ -88,17 +89,17 @@ func APIKeyCreateHandler(st *postgres.Store) http.HandlerFunc {
 
 		rec, err := st.CreateAPIKey(r.Context(), username, req.Name, auth.UsernameFromContext(r.Context()), req.PublicKeyPEM, id)
 		if err != nil {
-			if errors.Is(err, postgres.ErrInvalidPublicKeyPEM) {
+			if errors.Is(err, domain.ErrInvalidPublicKeyPEM) {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
 
-			if errors.Is(err, postgres.ErrAPIKeyIDExists) {
+			if errors.Is(err, domain.ErrAPIKeyIDExists) {
 				http.Error(w, err.Error(), http.StatusConflict)
 				return
 			}
 
-			writeStoreError(w, err, postgres.ErrUserNotFound, http.StatusNotFound, "user not found", "failed to create api key")
+			writeStoreError(w, err, domain.ErrUserNotFound, http.StatusNotFound, "user not found", "failed to create api key")
 
 			return
 		}
@@ -121,7 +122,7 @@ func APIKeyDeleteHandler(st *postgres.Store) http.HandlerFunc {
 		}
 
 		if err := st.RevokeAPIKey(r.Context(), username, id); err != nil {
-			writeStoreError(w, err, postgres.ErrAPIKeyNotFound, http.StatusNotFound, "api key not found", "failed to revoke api key")
+			writeStoreError(w, err, domain.ErrAPIKeyNotFound, http.StatusNotFound, "api key not found", "failed to revoke api key")
 			return
 		}
 
@@ -168,7 +169,7 @@ func APIKeyScopesClearHandler(st *postgres.Store) http.HandlerFunc {
 		}
 
 		if err := st.ClearAPIKeyScope(r.Context(), username, id); err != nil {
-			writeStoreError(w, err, postgres.ErrAPIKeyNotFound, http.StatusNotFound, "api key not found", "failed to clear api key scope")
+			writeStoreError(w, err, domain.ErrAPIKeyNotFound, http.StatusNotFound, "api key not found", "failed to clear api key scope")
 			return
 		}
 
@@ -201,12 +202,12 @@ func APIKeyScopeSetHandler(st *postgres.Store) http.HandlerFunc {
 
 		scope, err := st.SetAPIKeyScope(r.Context(), username, id, mapID, req.Versions)
 		if err != nil {
-			if errors.Is(err, postgres.ErrAPIKeyScopeInvalid) {
+			if errors.Is(err, domain.ErrAPIKeyScopeInvalid) {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
 
-			writeStoreError(w, err, postgres.ErrAPIKeyNotFound, http.StatusNotFound, "api key not found", "failed to set api key scope")
+			writeStoreError(w, err, domain.ErrAPIKeyNotFound, http.StatusNotFound, "api key not found", "failed to set api key scope")
 
 			return
 		}
@@ -234,7 +235,7 @@ func APIKeyScopeDeleteHandler(st *postgres.Store) http.HandlerFunc {
 		}
 
 		if err := st.DeleteAPIKeyScope(r.Context(), username, id, mapID); err != nil {
-			writeStoreError(w, err, postgres.ErrAPIKeyNotFound, http.StatusNotFound, "api key not found", "failed to delete api key scope")
+			writeStoreError(w, err, domain.ErrAPIKeyNotFound, http.StatusNotFound, "api key not found", "failed to delete api key scope")
 			return
 		}
 

@@ -7,6 +7,7 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/access"
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
@@ -28,7 +29,7 @@ func resolveGeoObjectGroupPath(w http.ResponseWriter, r *http.Request, st *postg
 	}
 
 	name := r.PathValue("name")
-	if !postgres.ValidGeoObjectGroupName(name) {
+	if !domain.ValidGeoObjectGroupName(name) {
 		http.Error(w, "invalid group name", http.StatusBadRequest)
 		return geoObjectGroupPath{}, false
 	}
@@ -105,7 +106,7 @@ func GeoObjectGroupPutHandler(st *postgres.Store) http.HandlerFunc {
 		var color *string
 
 		if raw := r.URL.Query().Get("color"); raw != "" {
-			c, err := postgres.NormalizeGeoObjectGroupColor(raw)
+			c, err := domain.NormalizeGeoObjectGroupColor(raw)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
@@ -116,7 +117,7 @@ func GeoObjectGroupPutHandler(st *postgres.Store) http.HandlerFunc {
 
 		info, err := st.SetGeoObjectGroup(r.Context(), p.mapID, p.version, p.name, color, auth.UsernameFromContext(r.Context()))
 		if err != nil {
-			writeStoreError(w, err, postgres.ErrGeoObjectGroupInvalid, http.StatusNotFound, "version not found", "failed to save geo object group")
+			writeStoreError(w, err, domain.ErrGeoObjectGroupInvalid, http.StatusNotFound, "version not found", "failed to save geo object group")
 			return
 		}
 
@@ -145,7 +146,7 @@ func GeoObjectGroupColorPutHandler(st *postgres.Store) http.HandlerFunc {
 
 		info, err := st.SetGeoObjectGroupColor(r.Context(), p.mapID, p.version, p.name, color, auth.UsernameFromContext(r.Context()))
 		if err != nil {
-			writeStoreError(w, err, postgres.ErrGeoObjectGroupNotFound, http.StatusNotFound, "geo object group not found", "failed to save geo object group color")
+			writeStoreError(w, err, domain.ErrGeoObjectGroupNotFound, http.StatusNotFound, "geo object group not found", "failed to save geo object group color")
 			return
 		}
 
@@ -156,7 +157,7 @@ func GeoObjectGroupColorPutHandler(st *postgres.Store) http.HandlerFunc {
 }
 
 func readGeoObjectGroupColorBody(w http.ResponseWriter, r *http.Request) (color *string, ok bool) {
-	return readColorBody(w, r, maxGeoObjectGroupColorBodySize, postgres.NormalizeGeoObjectGroupColor)
+	return readColorBody(w, r, maxGeoObjectGroupColorBodySize, domain.NormalizeGeoObjectGroupColor)
 }
 
 // GeoObjectGroupDeleteHandler serves DELETE
@@ -184,7 +185,7 @@ func GeoObjectGroupDeleteHandler(st *postgres.Store) http.HandlerFunc {
 		}
 
 		if err := st.DeleteGeoObjectGroup(r.Context(), p.mapID, p.version, p.name); err != nil {
-			writeStoreError(w, err, postgres.ErrGeoObjectGroupNotFound, http.StatusNotFound, "geo object group not found", "failed to delete geo object group")
+			writeStoreError(w, err, domain.ErrGeoObjectGroupNotFound, http.StatusNotFound, "geo object group not found", "failed to delete geo object group")
 			return
 		}
 

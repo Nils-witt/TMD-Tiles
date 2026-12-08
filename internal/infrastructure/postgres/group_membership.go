@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 // SyncGroupMembershipByOIDCClaims sets username's groups to exactly those
@@ -172,7 +173,7 @@ func (s *Store) getOrCreateGroupByOIDCClaim(ctx context.Context, claimValue stri
 		return id, nil
 	}
 
-	if !errors.Is(err, ErrGroupNotFound) {
+	if !errors.Is(err, domain.ErrGroupNotFound) {
 		return uuid.UUID{}, err
 	}
 
@@ -210,7 +211,7 @@ func (s *Store) findGroupByOIDCClaim(ctx context.Context, claimValue string) (uu
 
 	err := s.db.QueryRow(ctx, `SELECT id FROM groups WHERE oidc_group_claim = $1`, claimValue).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return uuid.UUID{}, ErrGroupNotFound
+		return uuid.UUID{}, domain.ErrGroupNotFound
 	}
 
 	if err != nil {
@@ -223,7 +224,7 @@ func (s *Store) findGroupByOIDCClaim(ctx context.Context, claimValue string) (uu
 func (s *Store) insertOIDCGroup(ctx context.Context, claimValue, name string) (uuid.UUID, error) {
 	const actor = "oidc-sync"
 
-	g, err := insertGroup(ctx, s.db, GroupRecord{
+	g, err := insertGroup(ctx, s.db, domain.GroupRecord{
 		ID:             uuid.Must(uuid.NewV7()),
 		Name:           name,
 		OIDCGroupClaim: claimValue,

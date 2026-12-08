@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/events"
 )
 
@@ -36,10 +37,10 @@ type apiKeyScopeKey struct {
 // Store is the PostgreSQL persistence layer.
 type Store struct {
 	db                  *pgxpool.Pool
-	mapCache            *ttlCache[uuid.UUID, MapRecord]
+	mapCache            *ttlCache[uuid.UUID, domain.MapRecord]
 	currentVersionCache *ttlCache[uuid.UUID, string]
-	permsCache          *ttlCache[string, Permissions]
-	mapPermCache        *ttlCache[mapPermKey, MapPermission]
+	permsCache          *ttlCache[string, domain.Permissions]
+	mapPermCache        *ttlCache[mapPermKey, domain.MapPermission]
 	mapAliasCache       *ttlCache[mapAliasKey, string]
 	apiKeyCache         *ttlCache[uuid.UUID, apiKeySigningKey]
 	apiKeyScopeCache    *ttlCache[apiKeyScopeKey, apiKeyScopeEntry]
@@ -75,10 +76,10 @@ func NewStore(ctx context.Context, dsn string) (*Store, error) {
 
 	return &Store{
 		db:                  db,
-		mapCache:            newTTLCache[uuid.UUID, MapRecord](cacheTTL),
+		mapCache:            newTTLCache[uuid.UUID, domain.MapRecord](cacheTTL),
 		currentVersionCache: newTTLCache[uuid.UUID, string](mapVersionTTL),
-		permsCache:          newTTLCache[string, Permissions](cacheTTL),
-		mapPermCache:        newTTLCache[mapPermKey, MapPermission](cacheTTL),
+		permsCache:          newTTLCache[string, domain.Permissions](cacheTTL),
+		mapPermCache:        newTTLCache[mapPermKey, domain.MapPermission](cacheTTL),
 		mapAliasCache:       newTTLCache[mapAliasKey, string](cacheTTL),
 		apiKeyCache:         newTTLCache[uuid.UUID, apiKeySigningKey](cacheTTL),
 		apiKeyScopeCache:    newTTLCache[apiKeyScopeKey, apiKeyScopeEntry](cacheTTL),
@@ -187,43 +188,15 @@ func (c *conds) where() string {
 	return " WHERE " + strings.Join(c.list, " AND ")
 }
 
-// Permissions are a user's global capabilities. The geo object flags don't
-// extend to the map itself, its versions or aliases.
-type Permissions struct {
-	CanCreate           bool `json:"canCreate"`
-	CanEdit             bool `json:"canEdit"`
-	CanDelete           bool `json:"canDelete"`
-	CanEditGeoObjects   bool `json:"canEditGeoObjects"`
-	CanDeleteGeoObjects bool `json:"canDeleteGeoObjects"`
-	CanViewAll          bool `json:"canViewAll"`
-	// Without CanViewAllVersions (or a flag in GrantsAllVersions), viewers only
-	// get a map's current version.
-	CanViewAllVersions bool `json:"canViewAllVersions"`
-	IsAdmin            bool `json:"isAdmin"`
-}
-
-// GrantsMapVisibility reports whether p makes every map visible regardless of
-// its settings or grants: every flag implies view.
-func (p Permissions) GrantsMapVisibility() bool {
-	return p.IsAdmin || p.CanEdit || p.CanDelete || p.CanEditGeoObjects || p.CanDeleteGeoObjects || p.CanViewAll || p.CanViewAllVersions
-}
-
-// GrantsAllVersions holds for admins and anyone who can modify maps or geo
-// objects, who act on other versions anyway. CanViewAll only covers the current
-// version.
-func (p Permissions) GrantsAllVersions() bool {
-	return p.IsAdmin || p.CanEdit || p.CanDelete || p.CanEditGeoObjects || p.CanDeleteGeoObjects || p.CanViewAllVersions
-}
-
 // GetPermissions ORs username's global permissions with those of their groups.
 // Results are cached, since every authenticated request needs them. For an
 // unknown username bool_or over zero rows is NULL, which fails the Scan.
-func (s *Store) GetPermissions(ctx context.Context, username string) (Permissions, error) {
+func (s *Store) GetPermissions(ctx context.Context, username string) (domain.Permissions, error) {
 	if p, ok := s.permsCache.get(username); ok {
 		return p, nil
 	}
 
-	var p Permissions
+	var p domain.Permissions
 
 	err := s.db.QueryRow(ctx, `
 		SELECT
@@ -241,7 +214,7 @@ func (s *Store) GetPermissions(ctx context.Context, username string) (Permission
 		) combined
 	`, username).Scan(&p.CanCreate, &p.CanEdit, &p.CanDelete, &p.CanEditGeoObjects, &p.CanDeleteGeoObjects, &p.CanViewAll, &p.CanViewAllVersions, &p.IsAdmin)
 	if err != nil {
-		return Permissions{}, fmt.Errorf("get permissions for %q: %w", username, err)
+		return domain.Permissions{}, fmt.Errorf("get permissions for %q: %w", username, err)
 	}
 
 	s.permsCache.set(username, p)

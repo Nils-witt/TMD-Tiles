@@ -7,6 +7,7 @@ import (
 
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
@@ -25,8 +26,8 @@ type groupRequest struct {
 	OIDCGroupClaim      string `json:"oidcGroupClaim"`
 }
 
-func (req groupRequest) permissions() postgres.Permissions {
-	return postgres.Permissions{
+func (req groupRequest) permissions() domain.Permissions {
+	return domain.Permissions{
 		CanCreate:           req.CanCreate,
 		CanEdit:             req.CanEdit,
 		CanDelete:           req.CanDelete,
@@ -38,8 +39,8 @@ func (req groupRequest) permissions() postgres.Permissions {
 	}
 }
 
-func groupFilterFromQuery(r *http.Request) postgres.GroupFilter {
-	return postgres.GroupFilter{Search: r.URL.Query().Get("search")}
+func groupFilterFromQuery(r *http.Request) domain.GroupFilter {
+	return domain.GroupFilter{Search: r.URL.Query().Get("search")}
 }
 
 // GroupsListHandler serves GET /groups (admin-only): every group with what it
@@ -85,7 +86,7 @@ func GroupGetHandler(st *postgres.Store) http.HandlerFunc {
 
 		g, err := st.GetGroup(r.Context(), id)
 		if err != nil {
-			writeStoreError(w, err, postgres.ErrGroupNotFound, http.StatusNotFound, "group not found", "failed to get group")
+			writeStoreError(w, err, domain.ErrGroupNotFound, http.StatusNotFound, "group not found", "failed to get group")
 			return
 		}
 
@@ -108,7 +109,7 @@ func GroupCreateHandler(st *postgres.Store) http.HandlerFunc {
 
 		g, err := st.CreateGroup(r.Context(), req.Name, req.permissions(), req.OIDCGroupClaim, auth.UsernameFromContext(r.Context()))
 		if err != nil {
-			writeStoreError(w, err, postgres.ErrGroupExists, http.StatusConflict, "group already exists", "failed to create group")
+			writeStoreError(w, err, domain.ErrGroupExists, http.StatusConflict, "group already exists", "failed to create group")
 			return
 		}
 
@@ -138,12 +139,12 @@ func GroupUpdateHandler(st *postgres.Store) http.HandlerFunc {
 
 		g, err := st.UpdateGroup(r.Context(), id, req.Name, req.permissions(), req.OIDCGroupClaim, auth.UsernameFromContext(r.Context()))
 		if err != nil {
-			if errors.Is(err, postgres.ErrGroupExists) {
+			if errors.Is(err, domain.ErrGroupExists) {
 				http.Error(w, "group already exists", http.StatusConflict)
 				return
 			}
 
-			writeStoreError(w, err, postgres.ErrGroupNotFound, http.StatusNotFound, "group not found", "failed to update group")
+			writeStoreError(w, err, domain.ErrGroupNotFound, http.StatusNotFound, "group not found", "failed to update group")
 
 			return
 		}
@@ -165,7 +166,7 @@ func GroupDeleteHandler(st *postgres.Store) http.HandlerFunc {
 		}
 
 		if err := st.DeleteGroup(r.Context(), id); err != nil {
-			writeStoreError(w, err, postgres.ErrGroupNotFound, http.StatusNotFound, "group not found", "failed to delete group")
+			writeStoreError(w, err, domain.ErrGroupNotFound, http.StatusNotFound, "group not found", "failed to delete group")
 			return
 		}
 

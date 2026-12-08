@@ -2,59 +2,18 @@ package postgres
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
-
-// ErrMapPermissionInvalid reports a map or username that doesn't exist.
-var ErrMapPermissionInvalid = errors.New("map or username does not exist")
-
-// MapPermission is a per-map grant. It only adds to the global Permissions,
-// never takes away. Every grant implies view. The geo object grants don't
-// extend to the map itself, its versions or aliases. CanView only covers the
-// current version; CanViewAllVersions extends it to all.
-type MapPermission struct {
-	CanView             bool
-	CanEdit             bool
-	CanDelete           bool
-	CanEditGeoObjects   bool
-	CanDeleteGeoObjects bool
-	CanViewAllVersions  bool
-}
-
-// GrantsVisibility reports whether mp, on its own, is enough to make its
-// map visible to its holder: any of the six grants implies view.
-func (mp MapPermission) GrantsVisibility() bool {
-	return mp.CanView || mp.GrantsAllVersions()
-}
-
-// GrantsAllVersions also counts the edit and delete grants, since they act on
-// versions other than the current one.
-func (mp MapPermission) GrantsAllVersions() bool {
-	return mp.CanEdit || mp.CanDelete || mp.CanEditGeoObjects || mp.CanDeleteGeoObjects || mp.CanViewAllVersions
-}
-
-// MapPermissionRecord is a persisted per-map grant.
-type MapPermissionRecord struct {
-	Username            string    `json:"username" db:"username"`
-	CanView             bool      `json:"canView" db:"can_view"`
-	CanEdit             bool      `json:"canEdit" db:"can_edit"`
-	CanDelete           bool      `json:"canDelete" db:"can_delete"`
-	CanEditGeoObjects   bool      `json:"canEditGeoObjects" db:"can_edit_geo_objects"`
-	CanDeleteGeoObjects bool      `json:"canDeleteGeoObjects" db:"can_delete_geo_objects"`
-	CanViewAllVersions  bool      `json:"canViewAllVersions" db:"can_view_all_versions"`
-	GrantedAt           time.Time `json:"grantedAt" db:"granted_at"`
-	GrantedBy           string    `json:"grantedBy" db:"granted_by"`
-}
 
 // GetMapPermission ORs username's grant on mapID with those of their groups, or
 // returns the zero value. Results are cached, since this is on the tile-serving
 // hot path.
-func (s *Store) GetMapPermission(ctx context.Context, mapID uuid.UUID, username string) (MapPermission, error) {
+func (s *Store) GetMapPermission(ctx context.Context, mapID uuid.UUID, username string) (domain.MapPermission, error) {
 	key := mapPermKey{mapID: mapID, username: username}
 	if mp, ok := s.mapPermCache.get(key); ok {
 		return mp, nil
@@ -80,10 +39,10 @@ func (s *Store) GetMapPermission(ctx context.Context, mapID uuid.UUID, username 
 		) combined
 	`, mapID, username).Scan(&canView, &canEdit, &canDelete, &canEditGeo, &canDeleteGeo, &canViewAllVersions)
 	if err != nil {
-		return MapPermission{}, fmt.Errorf("get map permission: %w", err)
+		return domain.MapPermission{}, fmt.Errorf("get map permission: %w", err)
 	}
 
-	mp := MapPermission{
+	mp := domain.MapPermission{
 		CanView:             isTrue(canView),
 		CanEdit:             isTrue(canEdit),
 		CanDelete:           isTrue(canDelete),
@@ -97,15 +56,8 @@ func (s *Store) GetMapPermission(ctx context.Context, mapID uuid.UUID, username 
 	return mp, nil
 }
 
-// MapPermissionEntry pairs a grant with its map, for auditing grants across
-// every map.
-type MapPermissionEntry struct {
-	Map        MapRecord           `json:"map"`
-	Permission MapPermissionRecord `json:"permission"`
-}
-
 // ListAllMapPermissions returns every per-map grant, oldest first.
-func (s *Store) ListAllMapPermissions(ctx context.Context) ([]MapPermissionEntry, error) {
+func (s *Store) ListAllMapPermissions(ctx context.Context) ([]domain.MapPermissionEntry, error) {
 	rows, err := s.db.Query(ctx, `
 		SELECT
 			m.uuid, m.name, m.description, m.current_version, m.visible_to_all, m.anonymous_allowed, m.created_at, m.updated_at, m.created_by, m.updated_by, owner_user.username,
@@ -119,8 +71,8 @@ func (s *Store) ListAllMapPermissions(ctx context.Context) ([]MapPermissionEntry
 		return nil, fmt.Errorf("list all map permissions: %w", err)
 	}
 
-	entries, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (MapPermissionEntry, error) {
-		var e MapPermissionEntry
+	entries, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.MapPermissionEntry, error) {
+		var e domain.MapPermissionEntry
 
 		err := row.Scan(
 			&e.Map.UUID, &e.Map.Name, &e.Map.Description, &e.Map.CurrentVersion, &e.Map.VisibleToAll, &e.Map.AnonymousAllowed, &e.Map.CreatedAt, &e.Map.UpdatedAt, &e.Map.CreatedBy, &e.Map.UpdatedBy, &e.Map.Owner,
@@ -137,8 +89,8 @@ func (s *Store) ListAllMapPermissions(ctx context.Context) ([]MapPermissionEntry
 }
 
 // ListMapPermissions returns mapID's per-user grants, oldest first.
-func (s *Store) ListMapPermissions(ctx context.Context, mapID uuid.UUID) ([]MapPermissionRecord, error) {
-	perms, err := queryAll[MapPermissionRecord](ctx, s.db, `
+func (s *Store) ListMapPermissions(ctx context.Context, mapID uuid.UUID) ([]domain.MapPermissionRecord, error) {
+	perms, err := queryAll[domain.MapPermissionRecord](ctx, s.db, `
 		SELECT username, can_view, can_edit, can_delete, can_edit_geo_objects, can_delete_geo_objects,
 			can_view_all_versions, granted_at, granted_by
 		FROM map_permissions WHERE map_uuid = $1 ORDER BY granted_at ASC
@@ -152,7 +104,7 @@ func (s *Store) ListMapPermissions(ctx context.Context, mapID uuid.UUID) ([]MapP
 
 // SetMapPermission creates or replaces username's grant on mapID, returning
 // ErrMapPermissionInvalid for an unknown map or user.
-func (s *Store) SetMapPermission(ctx context.Context, mapID uuid.UUID, username string, mp MapPermission, grantedBy string) (MapPermissionRecord, error) {
+func (s *Store) SetMapPermission(ctx context.Context, mapID uuid.UUID, username string, mp domain.MapPermission, grantedBy string) (domain.MapPermissionRecord, error) {
 	var grantedAt time.Time
 
 	err := s.db.QueryRow(ctx, `
@@ -167,15 +119,15 @@ func (s *Store) SetMapPermission(ctx context.Context, mapID uuid.UUID, username 
 		Scan(&grantedAt)
 	if err != nil {
 		if isPgErrCode(err, "23503") {
-			return MapPermissionRecord{}, ErrMapPermissionInvalid
+			return domain.MapPermissionRecord{}, domain.ErrMapPermissionInvalid
 		}
 
-		return MapPermissionRecord{}, fmt.Errorf("set map permission: %w", err)
+		return domain.MapPermissionRecord{}, fmt.Errorf("set map permission: %w", err)
 	}
 
 	s.mapPermCache.invalidate(mapPermKey{mapID: mapID, username: username})
 
-	return MapPermissionRecord{
+	return domain.MapPermissionRecord{
 		Username:            username,
 		CanView:             mp.CanView,
 		CanEdit:             mp.CanEdit,

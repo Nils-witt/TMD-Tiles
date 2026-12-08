@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
 )
@@ -23,7 +24,7 @@ type remoteWorker struct {
 	st         *postgres.Store
 	dataRoot   string
 	perms      tilearchive.ArchivePerms
-	remote     postgres.SyncRemote
+	remote     domain.SyncRemote
 	privateKey *rsa.PrivateKey
 	serverUUID uuid.UUID
 	logs       *LogStore
@@ -81,7 +82,7 @@ func (w *remoteWorker) runOnce(ctx context.Context) {
 		client:   w.newClient(),
 		remote:   w.remote,
 		// Manager.reconcile made sure this account exists.
-		actor: postgres.SyncUsername,
+		actor: domain.SyncUsername,
 		logs:  w.logs,
 	}
 

@@ -14,7 +14,7 @@ import (
 	"nilswitt.dev/tmd-kit/servicebus"
 	"nilswitt.dev/tmd-tiles/internal/addresssync"
 	"nilswitt.dev/tmd-tiles/internal/config"
-	"nilswitt.dev/tmd-tiles/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 const (
@@ -110,7 +110,7 @@ func (w *addressWatcher) observe(a servicebus.Announcement) {
 		return
 	}
 
-	if err := httputil.ValidateBaseURL(a.URL, w.allowHTTP); err != nil {
+	if err := domain.ValidateBaseURL(a.URL, w.allowHTTP); err != nil {
 		slog.Warn("ignored an address server announcement", "url", a.URL, "error", err, "hint", "set ADDRESS_SERVER_ALLOW_HTTP for an http:// URL")
 		return
 	}

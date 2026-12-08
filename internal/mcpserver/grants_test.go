@@ -4,18 +4,18 @@ import (
 	"strings"
 	"testing"
 
-	"nilswitt.dev/tmd-tiles/internal/kittokens"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
-// As the store hands grants out (see kittokens.Access), write and delete
+// As the store hands grants out (see domain.MCPAccess), write and delete
 // come with read.
 var (
-	readOnlyAccess = kittokens.Access{Read: true}
-	writeAccess    = kittokens.Access{Read: true, Write: true}
-	deleteAccess   = kittokens.Access{Read: true, Delete: true}
+	readOnlyAccess = domain.MCPAccess{Read: true}
+	writeAccess    = domain.MCPAccess{Read: true, Write: true}
+	deleteAccess   = domain.MCPAccess{Read: true, Delete: true}
 )
 
-func fullAccessWithout(revoke func(*kittokens.Grants)) kittokens.Grants {
+func fullAccessWithout(revoke func(*domain.MCPGrants)) domain.MCPGrants {
 	g := fullAccess
 	revoke(&g)
 
@@ -25,53 +25,53 @@ func fullAccessWithout(revoke func(*kittokens.Grants)) kittokens.Grants {
 func TestToolGrants(t *testing.T) {
 	t.Parallel()
 
-	noMapsRead := func(g *kittokens.Grants) { g.Maps = kittokens.Access{} }
-	noMapsWrite := func(g *kittokens.Grants) { g.Maps = deleteAccess }
-	noMapsDelete := func(g *kittokens.Grants) { g.Maps = writeAccess }
-	noLayersRead := func(g *kittokens.Grants) { g.Layers = kittokens.Access{} }
-	noLayersWrite := func(g *kittokens.Grants) { g.Layers = deleteAccess }
-	noLayersDelete := func(g *kittokens.Grants) { g.Layers = writeAccess }
-	noGeoRead := func(g *kittokens.Grants) { g.GeoObjects = kittokens.Access{} }
-	noGeoWrite := func(g *kittokens.Grants) { g.GeoObjects = deleteAccess }
-	noGeoDelete := func(g *kittokens.Grants) { g.GeoObjects = writeAccess }
-	noCreate := func(g *kittokens.Grants) { g.CreateMaps = false }
+	noMapsRead := func(g *domain.MCPGrants) { g.Maps = domain.MCPAccess{} }
+	noMapsWrite := func(g *domain.MCPGrants) { g.Maps = deleteAccess }
+	noMapsDelete := func(g *domain.MCPGrants) { g.Maps = writeAccess }
+	noLayersRead := func(g *domain.MCPGrants) { g.Layers = domain.MCPAccess{} }
+	noLayersWrite := func(g *domain.MCPGrants) { g.Layers = deleteAccess }
+	noLayersDelete := func(g *domain.MCPGrants) { g.Layers = writeAccess }
+	noGeoRead := func(g *domain.MCPGrants) { g.GeoObjects = domain.MCPAccess{} }
+	noGeoWrite := func(g *domain.MCPGrants) { g.GeoObjects = deleteAccess }
+	noGeoDelete := func(g *domain.MCPGrants) { g.GeoObjects = writeAccess }
+	noCreate := func(g *domain.MCPGrants) { g.CreateMaps = false }
 
 	tests := []struct {
 		tool    string
-		enough  kittokens.Grants
-		revoke  func(*kittokens.Grants)
+		enough  domain.MCPGrants
+		revoke  func(*domain.MCPGrants)
 		missing requirement
 	}{
-		{toolListMaps, kittokens.Grants{Maps: readOnlyAccess}, noMapsRead, needMapsRead},
-		{toolCreateMap, kittokens.Grants{CreateMaps: true}, noCreate, needCreateMaps},
-		{toolGetMap, kittokens.Grants{Maps: readOnlyAccess}, noMapsRead, needMapsRead},
-		{toolUpdateMap, kittokens.Grants{Maps: writeAccess}, noMapsWrite, needMapsWrite},
-		{toolDeleteMap, kittokens.Grants{Maps: deleteAccess}, noMapsDelete, needMapsDelete},
-		{toolCopyMap, kittokens.Grants{Maps: readOnlyAccess, CreateMaps: true}, noCreate, needCreateMaps},
-		{toolCopyMap, kittokens.Grants{Maps: readOnlyAccess, CreateMaps: true}, noMapsRead, needMapsRead},
-		{toolGetMapOwner, kittokens.Grants{Maps: readOnlyAccess}, noMapsRead, needMapsRead},
-		{toolSetMapOwner, kittokens.Grants{Maps: writeAccess}, noMapsWrite, needMapsWrite},
-		{toolListMapVersions, kittokens.Grants{Maps: readOnlyAccess}, noMapsRead, needMapsRead},
-		{toolGetMapVersionBounds, kittokens.Grants{Maps: readOnlyAccess}, noMapsRead, needMapsRead},
-		{toolDeleteMapVersion, kittokens.Grants{Maps: deleteAccess}, noMapsDelete, needMapsDelete},
-		{toolListMapAliases, kittokens.Grants{Maps: readOnlyAccess}, noMapsRead, needMapsRead},
-		{toolGetMapAlias, kittokens.Grants{Maps: readOnlyAccess}, noMapsRead, needMapsRead},
-		{toolSetMapAlias, kittokens.Grants{Maps: writeAccess}, noMapsWrite, needMapsWrite},
-		{toolDeleteMapAlias, kittokens.Grants{Maps: deleteAccess}, noMapsDelete, needMapsDelete},
-		{toolListLayers, kittokens.Grants{Layers: readOnlyAccess}, noLayersRead, needLayersRead},
-		{toolGetLayer, kittokens.Grants{Layers: readOnlyAccess}, noLayersRead, needLayersRead},
-		{toolPutLayer, kittokens.Grants{Layers: writeAccess}, noLayersWrite, needLayersWrite},
-		{toolSetLayerColor, kittokens.Grants{Layers: writeAccess}, noLayersWrite, needLayersWrite},
-		{toolDeleteLayer, kittokens.Grants{Layers: deleteAccess}, noLayersDelete, needLayersDelete},
-		{toolListGeoObjects, kittokens.Grants{GeoObjects: readOnlyAccess}, noGeoRead, needGeoObjectsRead},
-		{toolCreateGeoObject, kittokens.Grants{GeoObjects: writeAccess}, noGeoWrite, needGeoObjectsWrite},
-		{toolGetGeoObject, kittokens.Grants{GeoObjects: readOnlyAccess}, noGeoRead, needGeoObjectsRead},
-		{toolUpdateGeoObject, kittokens.Grants{GeoObjects: writeAccess}, noGeoWrite, needGeoObjectsWrite},
-		{toolDeleteGeoObject, kittokens.Grants{GeoObjects: deleteAccess}, noGeoDelete, needGeoObjectsDelete},
-		{toolListGeoObjectGroups, kittokens.Grants{GeoObjects: readOnlyAccess}, noGeoRead, needGeoObjectsRead},
-		{toolPutGeoObjectGroup, kittokens.Grants{GeoObjects: writeAccess}, noGeoWrite, needGeoObjectsWrite},
-		{toolSetGeoObjectGroupColor, kittokens.Grants{GeoObjects: writeAccess}, noGeoWrite, needGeoObjectsWrite},
-		{toolDeleteGeoObjectGroup, kittokens.Grants{GeoObjects: deleteAccess}, noGeoDelete, needGeoObjectsDelete},
+		{toolListMaps, domain.MCPGrants{Maps: readOnlyAccess}, noMapsRead, needMapsRead},
+		{toolCreateMap, domain.MCPGrants{CreateMaps: true}, noCreate, needCreateMaps},
+		{toolGetMap, domain.MCPGrants{Maps: readOnlyAccess}, noMapsRead, needMapsRead},
+		{toolUpdateMap, domain.MCPGrants{Maps: writeAccess}, noMapsWrite, needMapsWrite},
+		{toolDeleteMap, domain.MCPGrants{Maps: deleteAccess}, noMapsDelete, needMapsDelete},
+		{toolCopyMap, domain.MCPGrants{Maps: readOnlyAccess, CreateMaps: true}, noCreate, needCreateMaps},
+		{toolCopyMap, domain.MCPGrants{Maps: readOnlyAccess, CreateMaps: true}, noMapsRead, needMapsRead},
+		{toolGetMapOwner, domain.MCPGrants{Maps: readOnlyAccess}, noMapsRead, needMapsRead},
+		{toolSetMapOwner, domain.MCPGrants{Maps: writeAccess}, noMapsWrite, needMapsWrite},
+		{toolListMapVersions, domain.MCPGrants{Maps: readOnlyAccess}, noMapsRead, needMapsRead},
+		{toolGetMapVersionBounds, domain.MCPGrants{Maps: readOnlyAccess}, noMapsRead, needMapsRead},
+		{toolDeleteMapVersion, domain.MCPGrants{Maps: deleteAccess}, noMapsDelete, needMapsDelete},
+		{toolListMapAliases, domain.MCPGrants{Maps: readOnlyAccess}, noMapsRead, needMapsRead},
+		{toolGetMapAlias, domain.MCPGrants{Maps: readOnlyAccess}, noMapsRead, needMapsRead},
+		{toolSetMapAlias, domain.MCPGrants{Maps: writeAccess}, noMapsWrite, needMapsWrite},
+		{toolDeleteMapAlias, domain.MCPGrants{Maps: deleteAccess}, noMapsDelete, needMapsDelete},
+		{toolListLayers, domain.MCPGrants{Layers: readOnlyAccess}, noLayersRead, needLayersRead},
+		{toolGetLayer, domain.MCPGrants{Layers: readOnlyAccess}, noLayersRead, needLayersRead},
+		{toolPutLayer, domain.MCPGrants{Layers: writeAccess}, noLayersWrite, needLayersWrite},
+		{toolSetLayerColor, domain.MCPGrants{Layers: writeAccess}, noLayersWrite, needLayersWrite},
+		{toolDeleteLayer, domain.MCPGrants{Layers: deleteAccess}, noLayersDelete, needLayersDelete},
+		{toolListGeoObjects, domain.MCPGrants{GeoObjects: readOnlyAccess}, noGeoRead, needGeoObjectsRead},
+		{toolCreateGeoObject, domain.MCPGrants{GeoObjects: writeAccess}, noGeoWrite, needGeoObjectsWrite},
+		{toolGetGeoObject, domain.MCPGrants{GeoObjects: readOnlyAccess}, noGeoRead, needGeoObjectsRead},
+		{toolUpdateGeoObject, domain.MCPGrants{GeoObjects: writeAccess}, noGeoWrite, needGeoObjectsWrite},
+		{toolDeleteGeoObject, domain.MCPGrants{GeoObjects: deleteAccess}, noGeoDelete, needGeoObjectsDelete},
+		{toolListGeoObjectGroups, domain.MCPGrants{GeoObjects: readOnlyAccess}, noGeoRead, needGeoObjectsRead},
+		{toolPutGeoObjectGroup, domain.MCPGrants{GeoObjects: writeAccess}, noGeoWrite, needGeoObjectsWrite},
+		{toolSetGeoObjectGroupColor, domain.MCPGrants{GeoObjects: writeAccess}, noGeoWrite, needGeoObjectsWrite},
+		{toolDeleteGeoObjectGroup, domain.MCPGrants{GeoObjects: deleteAccess}, noGeoDelete, needGeoObjectsDelete},
 	}
 
 	for _, tt := range tests {
@@ -102,7 +102,7 @@ func TestToolGrantsCoverEveryTool(t *testing.T) {
 
 	// Every tool needs at least one grant: a token without any can't call
 	// a single one.
-	session := connect(t, echoHandlers(), kittokens.Grants{})
+	session := connect(t, echoHandlers(), domain.MCPGrants{})
 
 	for _, tool := range res.Tools {
 		t.Run(tool.Name, func(t *testing.T) {

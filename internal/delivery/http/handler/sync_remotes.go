@@ -10,7 +10,6 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
 	"nilswitt.dev/tmd-tiles/internal/domain"
-	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
@@ -100,7 +99,7 @@ func SyncRemoteCreateHandler(st *postgres.Store, mgr syncManager, allowHTTP bool
 			return
 		}
 
-		auditlog.Record(r, st, auditlog.Admin(events.EntitySyncRemote, "create", sr.ID.String(), fmt.Sprintf("name=%q baseUrl=%q", sr.Name, sr.BaseURL)))
+		auditlog.Record(r, st, auditlog.Admin(domain.EntitySyncRemote, "create", sr.ID.String(), fmt.Sprintf("name=%q baseUrl=%q", sr.Name, sr.BaseURL)))
 
 		mgr.Reconcile(r.Context())
 
@@ -114,7 +113,7 @@ func validateSyncRemoteRequest(w http.ResponseWriter, req syncRemoteRequest, all
 		return false
 	}
 
-	if err := httputil.ValidateBaseURL(req.BaseURL, allowHTTP); err != nil {
+	if err := domain.ValidateBaseURL(req.BaseURL, allowHTTP); err != nil {
 		hint := ""
 		if !allowHTTP {
 			hint = " (plain http needs SYNC_ALLOW_HTTP)"
@@ -209,7 +208,7 @@ func SyncRemoteUpdateHandler(st *postgres.Store, allowHTTP bool) http.HandlerFun
 			}
 		}
 
-		auditlog.Record(r, st, auditlog.Admin(events.EntitySyncRemote, "update", sr.ID.String(), fmt.Sprintf("name=%q baseUrl=%q enabled=%v", sr.Name, sr.BaseURL, sr.Enabled)))
+		auditlog.Record(r, st, auditlog.Admin(domain.EntitySyncRemote, "update", sr.ID.String(), fmt.Sprintf("name=%q baseUrl=%q enabled=%v", sr.Name, sr.BaseURL, sr.Enabled)))
 
 		httputil.WriteJSON(w, http.StatusOK, sr)
 	}
@@ -230,7 +229,7 @@ func SyncRemoteDeleteHandler(st *postgres.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.Record(r, st, auditlog.Admin(events.EntitySyncRemote, "delete", id.String(), ""))
+		auditlog.Record(r, st, auditlog.Admin(domain.EntitySyncRemote, "delete", id.String(), ""))
 
 		w.WriteHeader(http.StatusNoContent)
 	}
@@ -249,7 +248,7 @@ func SyncRemoteTriggerHandler(st *postgres.Store, mgr syncManager) http.HandlerF
 			return
 		}
 
-		auditlog.Record(r, st, auditlog.Admin(events.EntitySyncRemote, "trigger", id.String(), ""))
+		auditlog.Record(r, st, auditlog.Admin(domain.EntitySyncRemote, "trigger", id.String(), ""))
 
 		w.WriteHeader(http.StatusAccepted)
 	}

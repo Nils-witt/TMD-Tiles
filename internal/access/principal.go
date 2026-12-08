@@ -6,7 +6,7 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-tiles/internal/auth"
-	"nilswitt.dev/tmd-tiles/internal/kittokens"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 // Principal is who a request acts as: a user, plus the credential that
@@ -22,8 +22,8 @@ type Principal struct {
 	APIKeyID uuid.NullUUID
 
 	// MCPGrants is set when an MCP token authenticated the request: its
-	// scopes, including the maps it reaches (see kittokens.Grants.MapAllowed).
-	MCPGrants *kittokens.Grants
+	// scopes, including the maps it reaches (see domain.MCPGrants.MapAllowed).
+	MCPGrants *domain.MCPGrants
 }
 
 // PrincipalFromContext returns the Principal the auth middleware stored in
@@ -36,7 +36,7 @@ func PrincipalFromContext(ctx context.Context) Principal {
 	}
 
 	if token, ok := auth.MCPTokenFromContext(ctx); ok {
-		g := kittokens.GrantsOf(token.Scopes)
+		g := domain.MCPGrantsOf(token.Scopes)
 		p.MCPGrants = &g
 	}
 

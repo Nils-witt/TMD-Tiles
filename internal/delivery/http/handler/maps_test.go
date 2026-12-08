@@ -19,7 +19,6 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/access/accesstest"
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/domain"
-	"nilswitt.dev/tmd-tiles/internal/kittokens"
 )
 
 func TestValidMapDescription(t *testing.T) {
@@ -102,7 +101,7 @@ func mcpTokenContext(ctx context.Context, scopes ...string) context.Context {
 func TestRequireMapAdminRefusesUnlistedMapForMCPToken(t *testing.T) {
 	t.Parallel()
 
-	ctx := mcpTokenContext(t.Context(), kittokens.MapScope(uuid.New()))
+	ctx := mcpTokenContext(t.Context(), domain.MapScope(uuid.New()))
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequestWithContext(ctx, http.MethodPut, "/maps/x/owner", http.NoBody)
 
@@ -260,7 +259,7 @@ func TestRequireMapPermission(t *testing.T) {
 		{"admin's api key with the map in scope", viaAPIKey(userAdmin, keyScoped), nil, editMap, mapPrivate, allowed},
 		{"admin's api key without the map in scope", viaAPIKey(userAdmin, keyNoMaps), nil, editMap, mapPrivate, http.StatusForbidden},
 		{"admin's mcp token without the map", viaMCP(userAdmin), nil, editMap, mapPrivate, http.StatusForbidden},
-		{"admin's mcp token for all maps", viaMCP(userAdmin, kittokens.ScopeAllMaps), nil, editMap, mapPrivate, allowed},
+		{"admin's mcp token for all maps", viaMCP(userAdmin, domain.ScopeAllMaps), nil, editMap, mapPrivate, allowed},
 		{"owner deletes", login(userOwner), nil, deleteMap, mapPrivate, allowed},
 		{"global can_edit can't delete", login(userEditor), nil, deleteMap, mapPrivate, http.StatusForbidden},
 		{"global can_create uploads", login(userCreator), nil, uploadVersion, mapPrivate, allowed},

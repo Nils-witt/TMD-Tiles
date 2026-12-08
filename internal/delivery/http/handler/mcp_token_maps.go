@@ -12,7 +12,6 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
 	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
-	"nilswitt.dev/tmd-tiles/internal/kittokens"
 )
 
 // addCreatedMapToMCPToken lets an MCP token limited to a list of maps reach
@@ -21,13 +20,13 @@ import (
 // exists already.
 func addCreatedMapToMCPToken(r *http.Request, st *postgres.Store, mapID uuid.UUID) {
 	token, ok := auth.MCPTokenFromContext(r.Context())
-	if !ok || slices.Contains(token.Scopes, kittokens.ScopeAllMaps) {
+	if !ok || slices.Contains(token.Scopes, domain.ScopeAllMaps) {
 		return
 	}
 
-	scope := kittokens.MapScope(mapID)
+	scope := domain.MapScope(mapID)
 
-	err := st.AddMCPTokenScope(r.Context(), token.ID, scope, kittokens.ScopeAllMaps)
+	err := st.AddMCPTokenScope(r.Context(), token.ID, scope, domain.ScopeAllMaps)
 	if errors.Is(err, domain.ErrMCPTokenNotFound) {
 		return
 	}

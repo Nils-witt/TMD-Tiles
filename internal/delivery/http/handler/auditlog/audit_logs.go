@@ -8,7 +8,6 @@ import (
 
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/domain"
-	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
@@ -22,7 +21,7 @@ func Record(r *http.Request, st *postgres.Store, c Change) {
 	if err := st.RecordAuditLog(r.Context(), actor, c.action, c.entity, c.entityID, c.detail); err != nil {
 		slog.Error("failed to record audit log", "actor", actor, "action", c.action, "entity_type", c.entity, "entity_id", c.entityID, "error", err)
 	} else {
-		st.PublishEvent(events.Event{Type: events.TypeChange, Entity: events.EntityAuditLog, Action: events.ActionCreate})
+		st.PublishEvent(domain.Event{Type: domain.TypeChange, Entity: domain.EntityAuditLog, Action: domain.ActionCreate})
 	}
 
 	st.PublishEvent(c.event())

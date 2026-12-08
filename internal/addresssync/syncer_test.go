@@ -197,7 +197,7 @@ func TestRunPushesOnEvents(t *testing.T) {
 	waitFor(t, func() bool { _, ok := f.stateOf(); return ok })
 
 	obj := f.addObject("1", "Hydrant", testStreet, "")
-	f.syncer.cfg.Hub.Publish(events.Event{Entity: events.EntityGeoObject, Action: events.ActionCreate, ID: obj.UUID.String(), MapID: f.mapID.String()})
+	f.syncer.cfg.Hub.Publish(domain.Event{Entity: domain.EntityGeoObject, Action: domain.ActionCreate, ID: obj.UUID.String(), MapID: f.mapID.String()})
 
 	waitFor(t, func() bool {
 		_, ok := f.remote.snapshot()[ExternalID(f.serverID, f.mapID, obj.UUID)]

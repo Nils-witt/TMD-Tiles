@@ -13,6 +13,7 @@ import (
 
 	"nilswitt.dev/tmd-tiles/internal/access"
 	"nilswitt.dev/tmd-tiles/internal/auth"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
@@ -62,23 +63,23 @@ func (a storeEventAccess) isGroupMember(ctx context.Context, groupID uuid.UUID, 
 
 // mayReceive fails closed: a missed notice only delays a refresh, while a wrong
 // one leaks the entity's existence.
-func mayReceive(ctx context.Context, access eventAccess, username string, ev events.Event) bool {
+func mayReceive(ctx context.Context, access eventAccess, username string, ev domain.Event) bool {
 	// Resync notices never pass through this filter.
-	if ev.Type != events.TypeChange {
+	if ev.Type != domain.TypeChange {
 		return false
 	}
 
 	switch ev.Entity {
-	case events.EntityUser, events.EntityGroup, events.EntityAPIKey, events.EntityAPIKeyScope,
-		events.EntitySyncRemote, events.EntityAuditLog:
+	case domain.EntityUser, domain.EntityGroup, domain.EntityAPIKey, domain.EntityAPIKeyScope,
+		domain.EntitySyncRemote, domain.EntityAuditLog:
 		return isAdminOf(ctx, access, username)
-	case events.EntityMCPToken, events.EntityAPIToken:
+	case domain.EntityMCPToken, domain.EntityAPIToken:
 		return ev.Username == username || isAdminOf(ctx, access, username)
 	}
 
 	// A deleted map's visibility can't be evaluated, and clients need its id to
 	// drop it.
-	if ev.Entity == events.EntityMap && ev.Action == events.ActionDelete {
+	if ev.Entity == domain.EntityMap && ev.Action == domain.ActionDelete {
 		return true
 	}
 
@@ -99,7 +100,7 @@ func mayReceive(ctx context.Context, access eventAccess, username string, ev eve
 
 // isPermissionTarget lets users hear of a revocation, directly or through a
 // group, even once they can't view the map.
-func isPermissionTarget(ctx context.Context, access eventAccess, username string, ev events.Event) bool {
+func isPermissionTarget(ctx context.Context, access eventAccess, username string, ev domain.Event) bool {
 	if ev.Username != "" {
 		return ev.Username == username
 	}
@@ -120,7 +121,7 @@ func isAdminOf(ctx context.Context, access eventAccess, username string) bool {
 	return err == nil && admin
 }
 
-// WebSocketHandler serves GET /ws, pushing an events.Event for every change the
+// WebSocketHandler serves GET /ws, pushing an domain.Event for every change the
 // caller may see and {"type":"resync"} when it fell behind. The auth middleware
 // also takes the token as ?token=, the only way a browser WebSocket can
 // authenticate. Authentication happens once at the upgrade, so clients
@@ -165,7 +166,7 @@ func serveWebSocket(access eventAccess, hub *events.Hub, allowedOrigins []string
 		ctx := c.CloseRead(r.Context())
 		username := auth.UsernameFromContext(ctx)
 
-		sub := hub.SubscribeUser(username, func(ctx context.Context, ev events.Event) bool {
+		sub := hub.SubscribeUser(username, func(ctx context.Context, ev domain.Event) bool {
 			return mayReceive(ctx, access, username, ev)
 		})
 		defer sub.Close()

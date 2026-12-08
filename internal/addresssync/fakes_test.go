@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-tiles/internal/domain"
-	"nilswitt.dev/tmd-tiles/internal/events"
 )
 
 // fakeStore holds maps and the current version's geo objects in memory.
@@ -18,7 +17,7 @@ type fakeStore struct {
 	maps    map[uuid.UUID]domain.MapRecord
 	objects map[uuid.UUID][]domain.GeoObjectRecord
 	states  map[uuid.UUID]domain.AddressSyncState
-	events  []events.Event
+	events  []domain.Event
 }
 
 func newFakeStore() *fakeStore {
@@ -89,7 +88,7 @@ func (f *fakeStore) DeleteAddressSyncState(_ context.Context, mapID uuid.UUID) e
 	return nil
 }
 
-func (f *fakeStore) PublishEvent(ev events.Event) {
+func (f *fakeStore) PublishEvent(ev domain.Event) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 

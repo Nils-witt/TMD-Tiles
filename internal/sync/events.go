@@ -7,17 +7,16 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-tiles/internal/domain"
-	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 // publishSynced must only be called when something changed: syncs poll on a
 // timer, so unconditional notices would make every client refetch each tick.
 func publishSynced(st *postgres.Store, entity string, mapID uuid.UUID, version string) {
-	st.PublishEvent(events.Event{
-		Type:    events.TypeChange,
+	st.PublishEvent(domain.Event{
+		Type:    domain.TypeChange,
 		Entity:  entity,
-		Action:  events.ActionSync,
+		Action:  domain.ActionSync,
 		ID:      mapID.String(),
 		MapID:   mapID.String(),
 		Version: version,
@@ -56,7 +55,7 @@ func (c *mapChange) publish(ctx context.Context) {
 	}
 
 	if c.isNew || c.pulled || (c.known && !sameMapState(c.before, after)) {
-		publishSynced(c.st, events.EntityMap, c.id, "")
+		publishSynced(c.st, domain.EntityMap, c.id, "")
 	}
 }
 

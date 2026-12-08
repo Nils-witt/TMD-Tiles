@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"nilswitt.dev/tmd-tiles/internal/domain"
-	"nilswitt.dev/tmd-tiles/internal/events"
 )
 
 const (
@@ -58,14 +57,14 @@ const oidcSyncActor = "oidc-sync"
 // and notifies admins' clients, like auditlog.Record does for handlers. A
 // failure to persist is logged, not returned: the change already took effect.
 func (s *Store) recordAccountChange(ctx context.Context, actor, action, username, detail string) {
-	if err := s.RecordAuditLog(ctx, actor, action, events.EntityUser, username, detail); err != nil {
+	if err := s.RecordAuditLog(ctx, actor, action, domain.EntityUser, username, detail); err != nil {
 		slog.ErrorContext(ctx, "failed to record audit log",
-			"actor", actor, "action", action, "entity_type", events.EntityUser, "entity_id", username, "error", err)
+			"actor", actor, "action", action, "entity_type", domain.EntityUser, "entity_id", username, "error", err)
 	} else {
-		s.PublishEvent(events.Event{Type: events.TypeChange, Entity: events.EntityAuditLog, Action: events.ActionCreate})
+		s.PublishEvent(domain.Event{Type: domain.TypeChange, Entity: domain.EntityAuditLog, Action: domain.ActionCreate})
 	}
 
-	s.PublishEvent(events.Event{Type: events.TypeChange, Entity: events.EntityUser, Action: action, ID: username})
+	s.PublishEvent(domain.Event{Type: domain.TypeChange, Entity: domain.EntityUser, Action: action, ID: username})
 }
 
 // DeleteAuditLogsBefore deletes the entries that occurred before cutoff and

@@ -19,7 +19,7 @@ import (
 	"nilswitt.dev/tmd-kit/oidcauth"
 	"nilswitt.dev/tmd-kit/servicebus"
 
-	"nilswitt.dev/tmd-tiles/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
 )
 
@@ -253,7 +253,7 @@ func (d Discovery) validate() error {
 		return errors.New("SERVICE_URL is required with SERVICE_DISCOVERY_SECRET")
 	}
 
-	if err := httputil.ValidateBaseURL(d.URL, true); err != nil {
+	if err := domain.ValidateBaseURL(d.URL, true); err != nil {
 		return fmt.Errorf("SERVICE_URL: %w", err)
 	}
 
@@ -275,7 +275,7 @@ func (a AddressServer) validate() error {
 		return errors.New("ADDRESS_SERVER_TOKEN is required with ADDRESS_SERVER_URL")
 	}
 
-	if err := httputil.ValidateBaseURL(a.URL, a.AllowHTTP); err != nil {
+	if err := domain.ValidateBaseURL(a.URL, a.AllowHTTP); err != nil {
 		return fmt.Errorf("ADDRESS_SERVER_URL: %w", err)
 	}
 

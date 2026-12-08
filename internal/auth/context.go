@@ -86,7 +86,7 @@ type MCPToken struct {
 	ID       string
 	Username string
 	// Scopes are those of its grants its owner holds now (see
-	// kittokens.GrantsOf).
+	// domain.MCPGrantsOf).
 	Scopes []string
 }
 

@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-tiles/internal/domain"
-	"nilswitt.dev/tmd-tiles/internal/httputil"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
 )
@@ -193,7 +192,7 @@ func configChanged(running, current domain.SyncRemote) bool {
 func (m *Manager) startWorkerLocked(remote domain.SyncRemote) {
 	// Remotes added before base URLs were checked keep running; editing one
 	// enforces the rule.
-	if err := httputil.ValidateBaseURL(remote.BaseURL, false); err != nil {
+	if err := domain.ValidateBaseURL(remote.BaseURL, false); err != nil {
 		slog.Warn("sync remote base url is insecure or invalid; edit it to use https",
 			"sync_remote_id", remote.ID, "base_url", remote.BaseURL, "error", err)
 	}

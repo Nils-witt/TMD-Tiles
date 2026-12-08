@@ -33,7 +33,7 @@ type Store interface {
 	ListGeoObjects(ctx context.Context, mapID uuid.UUID, version string, filter domain.GeoObjectFilter) ([]domain.GeoObjectRecord, error)
 	SetAddressSyncState(ctx context.Context, state domain.AddressSyncState) error
 	DeleteAddressSyncState(ctx context.Context, mapID uuid.UUID) error
-	PublishEvent(ev events.Event)
+	PublishEvent(ev domain.Event)
 }
 
 // Remote is the part of the address server's API the Syncer uses; *Client
@@ -86,7 +86,7 @@ func NewSyncer(cfg SyncerConfig) *Syncer {
 // Run reconciles every map once, then follows change events and the
 // interval until ctx is done or the hub closes.
 func (s *Syncer) Run(ctx context.Context) {
-	sub := s.cfg.Hub.Subscribe(func(_ context.Context, ev events.Event) bool { return isRelevant(ev) })
+	sub := s.cfg.Hub.Subscribe(func(_ context.Context, ev domain.Event) bool { return isRelevant(ev) })
 	defer sub.Close()
 
 	go s.listen(ctx, sub)
@@ -120,16 +120,16 @@ func (s *Syncer) Run(ctx context.Context) {
 // objects, and the map itself (renamed, switched on or off, current version
 // changed, deleted, copied or synced). The syncer's own state notices are
 // left out so they don't trigger another run.
-func isRelevant(ev events.Event) bool {
-	if ev.Type == events.TypeResync {
+func isRelevant(ev domain.Event) bool {
+	if ev.Type == domain.TypeResync {
 		return true
 	}
 
 	switch ev.Entity {
-	case events.EntityGeoObject:
+	case domain.EntityGeoObject:
 		return true
-	case events.EntityMap:
-		return ev.Action != events.ActionAddressSync
+	case domain.EntityMap:
+		return ev.Action != domain.ActionAddressSync
 	default:
 		return false
 	}
@@ -142,7 +142,7 @@ func (s *Syncer) listen(ctx context.Context, sub *events.Subscription) {
 			return
 		}
 
-		if ev.Type == events.TypeResync {
+		if ev.Type == domain.TypeResync {
 			s.markAll()
 			continue
 		}
@@ -159,8 +159,8 @@ func (s *Syncer) listen(ctx context.Context, sub *events.Subscription) {
 // affectsPush filters out geo object changes on maps that aren't pushed.
 // Map changes always count, since switching sync off has to remove what was
 // pushed. GetMap is cached, so this is cheap.
-func (s *Syncer) affectsPush(ctx context.Context, ev events.Event, mapID uuid.UUID) bool {
-	if ev.Entity != events.EntityGeoObject {
+func (s *Syncer) affectsPush(ctx context.Context, ev domain.Event, mapID uuid.UUID) bool {
+	if ev.Entity != domain.EntityGeoObject {
 		return true
 	}
 
@@ -413,10 +413,10 @@ func (s *Syncer) recordState(ctx context.Context, state domain.AddressSyncState)
 	}
 
 	id := state.MapUUID.String()
-	s.cfg.Store.PublishEvent(events.Event{
-		Type:   events.TypeChange,
-		Entity: events.EntityMap,
-		Action: events.ActionAddressSync,
+	s.cfg.Store.PublishEvent(domain.Event{
+		Type:   domain.TypeChange,
+		Entity: domain.EntityMap,
+		Action: domain.ActionAddressSync,
 		ID:     id,
 		MapID:  id,
 	})

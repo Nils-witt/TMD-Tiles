@@ -3,7 +3,7 @@ package auditlog
 import (
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-tiles/internal/events"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 // Change describes a successful mutation once for both its audit log entry,
@@ -18,9 +18,9 @@ type Change struct {
 	id, mapID, version, username, groupID string
 }
 
-func (c Change) event() events.Event {
-	return events.Event{
-		Type:     events.TypeChange,
+func (c Change) event() domain.Event {
+	return domain.Event{
+		Type:     domain.TypeChange,
 		Entity:   c.entity,
 		Action:   c.action,
 		ID:       c.id,
@@ -44,32 +44,32 @@ func withDetail(prefix, detail string) string {
 func Map(action string, mapID uuid.UUID, detail string) Change {
 	id := mapID.String()
 
-	return Change{entity: events.EntityMap, action: action, entityID: id, detail: detail, id: id, mapID: id}
+	return Change{entity: domain.EntityMap, action: action, entityID: id, detail: detail, id: id, mapID: id}
 }
 
 // MapOwner is the transfer of map mapID to owner.
 func MapOwner(action string, mapID uuid.UUID, owner string) Change {
 	id := mapID.String()
 
-	return Change{entity: events.EntityMapOwner, action: action, entityID: id, detail: "owner=" + owner, id: id, mapID: id}
+	return Change{entity: domain.EntityMapOwner, action: action, entityID: id, detail: "owner=" + owner, id: id, mapID: id}
 }
 
 // MapVersion is a change to version of map mapID.
 func MapVersion(action string, mapID uuid.UUID, version string) Change {
 	m := mapID.String()
 
-	return Change{entity: events.EntityMapVersion, action: action, entityID: m + ":" + version, id: version, mapID: m, version: version}
+	return Change{entity: domain.EntityMapVersion, action: action, entityID: m + ":" + version, id: version, mapID: m, version: version}
 }
 
 // MapLayer is a change to the GeoJSON layer name of version of map mapID.
 func MapLayer(action string, mapID uuid.UUID, version, name, detail string) Change {
-	return versionChild(events.EntityMapVersionLayer, action, mapID, version, name, detail)
+	return versionChild(domain.EntityMapVersionLayer, action, mapID, version, name, detail)
 }
 
 // GeoObjectGroup is a change to the geo object group name of version of map
 // mapID.
 func GeoObjectGroup(action string, mapID uuid.UUID, version, name, detail string) Change {
-	return versionChild(events.EntityGeoObjectGroup, action, mapID, version, name, detail)
+	return versionChild(domain.EntityGeoObjectGroup, action, mapID, version, name, detail)
 }
 
 func versionChild(entity, action string, mapID uuid.UUID, version, name, detail string) Change {
@@ -85,7 +85,7 @@ func versionChild(entity, action string, mapID uuid.UUID, version, name, detail 
 func MapAlias(action string, mapID uuid.UUID, alias, detail string) Change {
 	m := mapID.String()
 
-	return Change{entity: events.EntityMapAlias, action: action, entityID: m + ":" + alias, detail: detail, id: alias, mapID: m}
+	return Change{entity: domain.EntityMapAlias, action: action, entityID: m + ":" + alias, detail: detail, id: alias, mapID: m}
 }
 
 // MapPermission is a change to username's grant on map mapID. Its event reaches
@@ -94,7 +94,7 @@ func MapPermission(action string, mapID uuid.UUID, username, detail string) Chan
 	m := mapID.String()
 
 	return Change{
-		entity: events.EntityMapPermission, action: action, entityID: m + ":" + username, detail: detail,
+		entity: domain.EntityMapPermission, action: action, entityID: m + ":" + username, detail: detail,
 		id: username, mapID: m, username: username,
 	}
 }
@@ -105,7 +105,7 @@ func GroupMapPermission(action string, mapID, groupID uuid.UUID, detail string) 
 	m, g := mapID.String(), groupID.String()
 
 	return Change{
-		entity: events.EntityGroupMapPermission, action: action, entityID: m + ":" + g, detail: detail,
+		entity: domain.EntityGroupMapPermission, action: action, entityID: m + ":" + g, detail: detail,
 		id: g, mapID: m, groupID: g,
 	}
 }
@@ -115,7 +115,7 @@ func GeoObject(action string, mapID uuid.UUID, version string, objectID uuid.UUI
 	m, id := mapID.String(), objectID.String()
 
 	return Change{
-		entity: events.EntityGeoObject, action: action, entityID: id, detail: withDetail("map="+m+" version="+version, detail),
+		entity: domain.EntityGeoObject, action: action, entityID: id, detail: withDetail("map="+m+" version="+version, detail),
 		id: id, mapID: m, version: version,
 	}
 }
@@ -124,7 +124,7 @@ func GeoObject(action string, mapID uuid.UUID, version string, objectID uuid.UUI
 // Its event reaches the owner.
 func MCPToken(action, tokenID, owner, detail string) Change {
 	return Change{
-		entity: events.EntityMCPToken, action: action, entityID: tokenID, detail: withDetail("owner="+owner, detail),
+		entity: domain.EntityMCPToken, action: action, entityID: tokenID, detail: withDetail("owner="+owner, detail),
 		id: tokenID, username: owner,
 	}
 }
@@ -133,7 +133,7 @@ func MCPToken(action, tokenID, owner, detail string) Change {
 // Its event reaches the owner.
 func APIToken(action, tokenID, owner, detail string) Change {
 	return Change{
-		entity: events.EntityAPIToken, action: action, entityID: tokenID, detail: withDetail("owner="+owner, detail),
+		entity: domain.EntityAPIToken, action: action, entityID: tokenID, detail: withDetail("owner="+owner, detail),
 		id: tokenID, username: owner,
 	}
 }

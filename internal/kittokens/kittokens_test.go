@@ -51,7 +51,7 @@ func TestAuthorizerHeld(t *testing.T) {
 	t.Parallel()
 
 	a := NewAuthorizer(fakeStore{}, onlyVisibleMap)
-	granted := []string{ScopeMapsRead, ScopeCreateMaps, MapScope(visibleMap)}
+	granted := []string{domain.ScopeMapsRead, domain.ScopeCreateMaps, domain.MapScope(visibleMap)}
 
 	tests := []struct {
 		name    string
@@ -60,7 +60,7 @@ func TestAuthorizerHeld(t *testing.T) {
 		wantErr error
 	}{
 		{name: "creator holds all", owner: subjectCreator, want: granted},
-		{name: "viewer loses maps:create", owner: subjectViewer, want: []string{ScopeMapsRead, MapScope(visibleMap)}},
+		{name: "viewer loses maps:create", owner: subjectViewer, want: []string{domain.ScopeMapsRead, domain.MapScope(visibleMap)}},
 		{name: "unknown owner is unauthenticated", owner: "sub-gone", wantErr: tokens.ErrUnauthenticated},
 		{name: "store failure", owner: subjectBroken, wantErr: errStoreDown},
 	}
@@ -87,9 +87,9 @@ func TestAuthorizerCheckGrant(t *testing.T) {
 		scope   string
 		wantErr error
 	}{
-		{name: "area scope", scope: ScopeLayersWrite},
-		{name: "visible map", scope: MapScope(visibleMap)},
-		{name: "hidden map", scope: MapScope(uuid.New()), wantErr: tokens.ErrInvalid},
+		{name: "area scope", scope: domain.ScopeLayersWrite},
+		{name: "visible map", scope: domain.MapScope(visibleMap)},
+		{name: "hidden map", scope: domain.MapScope(uuid.New()), wantErr: tokens.ErrInvalid},
 		{name: "no uuid", scope: "map:nope", wantErr: tokens.ErrInvalid},
 	}
 
@@ -109,7 +109,7 @@ func TestAuthorizerCheckGrantsBoundsMaps(t *testing.T) {
 
 	scopes := make([]string, 0, MaxMapScopes+1)
 	for range MaxMapScopes + 1 {
-		scopes = append(scopes, MapScope(uuid.New()))
+		scopes = append(scopes, domain.MapScope(uuid.New()))
 	}
 
 	a := NewAuthorizer(fakeStore{}, onlyVisibleMap)
@@ -120,35 +120,5 @@ func TestAuthorizerCheckGrantsBoundsMaps(t *testing.T) {
 
 	if err := a.CheckGrants(t.Context(), subjectViewer, scopes); !errors.Is(err, tokens.ErrInvalid) {
 		t.Errorf("%d maps: %v, want ErrInvalid", len(scopes), err)
-	}
-}
-
-func TestGrantsOf(t *testing.T) {
-	t.Parallel()
-
-	listed := uuid.New()
-
-	tests := []struct {
-		name   string
-		scopes []string
-		want   func(Grants) bool
-	}{
-		{name: "nothing", want: func(g Grants) bool { return !g.Maps.Read && !g.CreateMaps && !g.MapAllowed(listed) }},
-		{name: "write implies read", scopes: []string{ScopeLayersWrite}, want: func(g Grants) bool { return g.Layers == Access{Read: true, Write: true} }},
-		{name: "delete implies read", scopes: []string{ScopeGeoObjectsDelete}, want: func(g Grants) bool { return g.GeoObjects == Access{Read: true, Delete: true} }},
-		{name: "listed map", scopes: []string{MapScope(listed)}, want: func(g Grants) bool { return g.MapAllowed(listed) && !g.MapAllowed(uuid.New()) }},
-		{name: "all maps", scopes: []string{ScopeAllMaps}, want: func(g Grants) bool { return g.MapAllowed(uuid.New()) }},
-		{name: "create maps", scopes: []string{ScopeCreateMaps}, want: func(g Grants) bool { return g.CreateMaps && !g.Maps.Read }},
-		{name: "malformed map ignored", scopes: []string{"map:nope"}, want: func(g Grants) bool { return len(g.MapIDs) == 0 }},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			if g := GrantsOf(tt.scopes); !tt.want(g) {
-				t.Errorf("GrantsOf(%v) = %+v", tt.scopes, g)
-			}
-		})
 	}
 }

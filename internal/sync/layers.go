@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-tiles/internal/domain"
-	"nilswitt.dev/tmd-tiles/internal/events"
 )
 
 // syncMapLayers always runs, unlike geo objects. A remote predating layers
@@ -54,7 +53,7 @@ func (s *remoteSyncer) syncLayersForVersion(ctx context.Context, mapID uuid.UUID
 
 	// One notice per version, even if a later layer fails.
 	if len(toUpsert) > 0 || len(toDelete) > 0 {
-		defer publishSynced(s.st, events.EntityMapVersionLayer, mapID, version)
+		defer publishSynced(s.st, domain.EntityMapVersionLayer, mapID, version)
 	}
 
 	for _, info := range toUpsert {

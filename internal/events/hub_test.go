@@ -5,11 +5,13 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 const testTimeout = 2 * time.Second
 
-func next(t *testing.T, s *Subscription) Event {
+func next(t *testing.T, s *Subscription) domain.Event {
 	t.Helper()
 
 	ctx, cancel := context.WithTimeout(context.Background(), testTimeout)
@@ -32,12 +34,12 @@ func TestHubFansOutToEverySubscriber(t *testing.T) {
 	defer a.Close()
 	defer b.Close()
 
-	h.Publish(Event{Entity: EntityMap, Action: "update", ID: "m1"})
+	h.Publish(domain.Event{Entity: domain.EntityMap, Action: "update", ID: "m1"})
 
 	for _, s := range []*Subscription{a, b} {
 		ev := next(t, s)
-		if ev.Type != TypeChange || ev.Entity != EntityMap || ev.ID != "m1" {
-			t.Errorf("got %+v, want a %s %s event for m1", ev, TypeChange, EntityMap)
+		if ev.Type != domain.TypeChange || ev.Entity != domain.EntityMap || ev.ID != "m1" {
+			t.Errorf("got %+v, want a %s %s event for m1", ev, domain.TypeChange, domain.EntityMap)
 		}
 	}
 }
@@ -46,12 +48,12 @@ func TestSubscriptionFilterSkipsRejectedEvents(t *testing.T) {
 	t.Parallel()
 
 	h := NewHub()
-	s := h.Subscribe(func(_ context.Context, ev Event) bool { return ev.ID == "wanted" })
+	s := h.Subscribe(func(_ context.Context, ev domain.Event) bool { return ev.ID == "wanted" })
 
 	defer s.Close()
 
-	h.Publish(Event{ID: "other"})
-	h.Publish(Event{ID: "wanted"})
+	h.Publish(domain.Event{ID: "other"})
+	h.Publish(domain.Event{ID: "wanted"})
 
 	if ev := next(t, s); ev.ID != "wanted" {
 		t.Errorf("got %+v, want the wanted event", ev)
@@ -67,15 +69,15 @@ func TestSlowSubscriberGetsResync(t *testing.T) {
 	defer s.Close()
 
 	for range subscriberBuffer + 1 {
-		h.Publish(Event{ID: "x"})
+		h.Publish(domain.Event{ID: "x"})
 	}
 
-	if ev := next(t, s); ev.Type != TypeResync {
+	if ev := next(t, s); ev.Type != domain.TypeResync {
 		t.Fatalf("got %+v, want a resync", ev)
 	}
 
 	// The queued events were discarded, so the next publish is what arrives.
-	h.Publish(Event{ID: "after"})
+	h.Publish(domain.Event{ID: "after"})
 
 	if ev := next(t, s); ev.ID != "after" {
 		t.Errorf("got %+v, want the post-resync event", ev)
@@ -90,7 +92,7 @@ func TestClosedSubscriptionStopsReceiving(t *testing.T) {
 	s.Close()
 	s.Close() // idempotent
 
-	h.Publish(Event{ID: "x"})
+	h.Publish(domain.Event{ID: "x"})
 
 	if _, err := s.Next(context.Background()); !errors.Is(err, ErrClosed) {
 		t.Errorf("Next error = %v, want ErrClosed", err)
@@ -164,7 +166,7 @@ func TestDisconnectUserClosesOnlyThatUsersSubscriptions(t *testing.T) {
 		t.Error("DisconnectUser(\"\") closed anonymous subscriptions")
 	}
 
-	h.Publish(Event{Entity: EntityMap})
+	h.Publish(domain.Event{Entity: domain.EntityMap})
 
 	if _, err := bob.Next(t.Context()); err != nil {
 		t.Errorf("bob's subscription: %v", err)

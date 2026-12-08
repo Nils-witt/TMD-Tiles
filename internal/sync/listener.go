@@ -9,7 +9,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-tiles/internal/events"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 // The retry bounds match the frontend's RealtimeConnection.ts, so both ends of
@@ -23,11 +23,11 @@ const (
 // remote already withholds them from an API key, but this keeps a future
 // broadening there from causing spurious syncs.
 var syncedEntities = map[string]bool{
-	events.EntityMap:             true,
-	events.EntityMapVersion:      true,
-	events.EntityMapVersionLayer: true,
-	events.EntityMapAlias:        true,
-	events.EntityGeoObject:       true,
+	domain.EntityMap:             true,
+	domain.EntityMapVersion:      true,
+	domain.EntityMapVersionLayer: true,
+	domain.EntityMapAlias:        true,
+	domain.EntityGeoObject:       true,
 }
 
 // runListener sends to trigger whenever the remote's /ws reports a change this
@@ -76,12 +76,12 @@ func runListener(ctx context.Context, client *Client, remoteID uuid.UUID, remote
 // cancellation.
 func readEvents(ctx context.Context, conn *websocket.Conn, trigger chan<- struct{}) {
 	for {
-		var ev events.Event
+		var ev domain.Event
 		if err := wsjson.Read(ctx, conn, &ev); err != nil {
 			return
 		}
 
-		if ev.Type == events.TypeResync || (ev.Type == events.TypeChange && syncedEntities[ev.Entity]) {
+		if ev.Type == domain.TypeResync || (ev.Type == domain.TypeChange && syncedEntities[ev.Entity]) {
 			select {
 			case trigger <- struct{}{}:
 			default:

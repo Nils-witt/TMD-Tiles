@@ -332,7 +332,7 @@ func TestAPITokenSelfServiceLifecycle(t *testing.T) {
 		}
 	}
 
-	logged, err := env.st.ListAuditLogs(t.Context(), domain.AuditLogFilter{EntityType: events.EntityAPIToken, EntityID: created.ID})
+	logged, err := env.st.ListAuditLogs(t.Context(), domain.AuditLogFilter{EntityType: domain.EntityAPIToken, EntityID: created.ID})
 	if err != nil {
 		t.Fatalf("ListAuditLogs: %v", err)
 	}
@@ -400,7 +400,7 @@ func TestMCPTokenLifecycle(t *testing.T) {
 		}
 	}
 
-	scope := kittokens.MapScope(m.UUID)
+	scope := domain.MapScope(m.UUID)
 	created := env.mustCreateToken(t, mcpTokensPath, env.user.login, `{"name":"agent","scopes":["maps:read","`+scope+`"]}`)
 
 	if !strings.HasPrefix(created.Token, "tmd_tiles_mcp_") || len(created.Scopes) != 2 {
@@ -434,7 +434,7 @@ func TestDeletedUserTokensStayRevoked(t *testing.T) {
 	env := newTokenEnv(t)
 
 	mcpToken, _, err := env.services.MCP.Issue(t.Context(), mcptoken.Spec{
-		Owner: env.user.subject, Name: "agent", CreatedBy: env.user.subject, Scopes: []string{kittokens.ScopeMapsRead},
+		Owner: env.user.subject, Name: "agent", CreatedBy: env.user.subject, Scopes: []string{domain.ScopeMapsRead},
 	})
 	if err != nil {
 		t.Fatalf("issue mcp token: %v", err)

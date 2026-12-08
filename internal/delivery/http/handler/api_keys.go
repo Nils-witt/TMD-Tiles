@@ -11,7 +11,6 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
 	"nilswitt.dev/tmd-tiles/internal/domain"
-	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
@@ -104,7 +103,7 @@ func APIKeyCreateHandler(st *postgres.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.Record(r, st, auditlog.Admin(events.EntityAPIKey, "create", rec.ID.String(), fmt.Sprintf("owner=%s name=%q", username, req.Name)))
+		auditlog.Record(r, st, auditlog.Admin(domain.EntityAPIKey, "create", rec.ID.String(), fmt.Sprintf("owner=%s name=%q", username, req.Name)))
 
 		httputil.WriteJSON(w, http.StatusCreated, rec)
 	}
@@ -126,7 +125,7 @@ func APIKeyDeleteHandler(st *postgres.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.Record(r, st, auditlog.Admin(events.EntityAPIKey, "revoke", id.String(), "owner="+username))
+		auditlog.Record(r, st, auditlog.Admin(domain.EntityAPIKey, "revoke", id.String(), "owner="+username))
 
 		w.WriteHeader(http.StatusNoContent)
 	}
@@ -173,7 +172,7 @@ func APIKeyScopesClearHandler(st *postgres.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.Record(r, st, auditlog.Admin(events.EntityAPIKeyScope, "revoke", id.String(), "owner="+username+" cleared all scopes"))
+		auditlog.Record(r, st, auditlog.Admin(domain.EntityAPIKeyScope, "revoke", id.String(), "owner="+username+" cleared all scopes"))
 
 		w.WriteHeader(http.StatusNoContent)
 	}
@@ -212,7 +211,7 @@ func APIKeyScopeSetHandler(st *postgres.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.Record(r, st, auditlog.Admin(events.EntityAPIKeyScope, "grant", id.String()+":"+mapID.String(), fmt.Sprintf("owner=%s versions=%v", username, req.Versions)))
+		auditlog.Record(r, st, auditlog.Admin(domain.EntityAPIKeyScope, "grant", id.String()+":"+mapID.String(), fmt.Sprintf("owner=%s versions=%v", username, req.Versions)))
 
 		httputil.WriteJSON(w, http.StatusOK, scope)
 	}
@@ -239,7 +238,7 @@ func APIKeyScopeDeleteHandler(st *postgres.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.Record(r, st, auditlog.Admin(events.EntityAPIKeyScope, "revoke", id.String()+":"+mapID.String(), "owner="+username))
+		auditlog.Record(r, st, auditlog.Admin(domain.EntityAPIKeyScope, "revoke", id.String()+":"+mapID.String(), "owner="+username))
 
 		w.WriteHeader(http.StatusNoContent)
 	}

@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"nilswitt.dev/tmd-tiles/internal/auth"
-	"nilswitt.dev/tmd-tiles/internal/kittokens"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 // errNotAuthenticated can't happen on /mcp itself, since
@@ -15,22 +15,22 @@ var errNotAuthenticated = errors.New("not authenticated")
 
 type requirement struct {
 	name    string
-	granted func(kittokens.Grants) bool
+	granted func(domain.MCPGrants) bool
 }
 
-// Read relies on kittokens.GrantsOf having set it wherever write or delete
+// Read relies on domain.MCPGrantsOf having set it wherever write or delete
 // is.
 var (
-	needMapsRead         = requirement{"read access to maps", func(g kittokens.Grants) bool { return g.Maps.Read }}
-	needMapsWrite        = requirement{"write access to maps", func(g kittokens.Grants) bool { return g.Maps.Write }}
-	needMapsDelete       = requirement{"delete access to maps", func(g kittokens.Grants) bool { return g.Maps.Delete }}
-	needLayersRead       = requirement{"read access to layers", func(g kittokens.Grants) bool { return g.Layers.Read }}
-	needLayersWrite      = requirement{"write access to layers", func(g kittokens.Grants) bool { return g.Layers.Write }}
-	needLayersDelete     = requirement{"delete access to layers", func(g kittokens.Grants) bool { return g.Layers.Delete }}
-	needGeoObjectsRead   = requirement{"read access to geo objects", func(g kittokens.Grants) bool { return g.GeoObjects.Read }}
-	needGeoObjectsWrite  = requirement{"write access to geo objects", func(g kittokens.Grants) bool { return g.GeoObjects.Write }}
-	needGeoObjectsDelete = requirement{"delete access to geo objects", func(g kittokens.Grants) bool { return g.GeoObjects.Delete }}
-	needCreateMaps       = requirement{"permission to create maps", func(g kittokens.Grants) bool { return g.CreateMaps }}
+	needMapsRead         = requirement{"read access to maps", func(g domain.MCPGrants) bool { return g.Maps.Read }}
+	needMapsWrite        = requirement{"write access to maps", func(g domain.MCPGrants) bool { return g.Maps.Write }}
+	needMapsDelete       = requirement{"delete access to maps", func(g domain.MCPGrants) bool { return g.Maps.Delete }}
+	needLayersRead       = requirement{"read access to layers", func(g domain.MCPGrants) bool { return g.Layers.Read }}
+	needLayersWrite      = requirement{"write access to layers", func(g domain.MCPGrants) bool { return g.Layers.Write }}
+	needLayersDelete     = requirement{"delete access to layers", func(g domain.MCPGrants) bool { return g.Layers.Delete }}
+	needGeoObjectsRead   = requirement{"read access to geo objects", func(g domain.MCPGrants) bool { return g.GeoObjects.Read }}
+	needGeoObjectsWrite  = requirement{"write access to geo objects", func(g domain.MCPGrants) bool { return g.GeoObjects.Write }}
+	needGeoObjectsDelete = requirement{"delete access to geo objects", func(g domain.MCPGrants) bool { return g.GeoObjects.Delete }}
+	needCreateMaps       = requirement{"permission to create maps", func(g domain.MCPGrants) bool { return g.CreateMaps }}
 )
 
 // checkGrants leaves map reach to the REST handlers (see
@@ -42,7 +42,7 @@ func checkGrants(ctx context.Context, needs []requirement) error {
 		return errNotAuthenticated
 	}
 
-	grants := kittokens.GrantsOf(token.Scopes)
+	grants := domain.MCPGrantsOf(token.Scopes)
 
 	for _, need := range needs {
 		if !need.granted(grants) {

@@ -13,7 +13,7 @@ import (
 	"nilswitt.dev/tmd-kit/tokens/mcptoken"
 
 	"nilswitt.dev/tmd-tiles/internal/auth"
-	"nilswitt.dev/tmd-tiles/internal/kittokens"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 const (
@@ -23,10 +23,10 @@ const (
 	argName  = "name"
 )
 
-var fullAccess = kittokens.Grants{
-	Maps:       kittokens.Access{Read: true, Write: true, Delete: true},
-	Layers:     kittokens.Access{Read: true, Write: true, Delete: true},
-	GeoObjects: kittokens.Access{Read: true, Write: true, Delete: true},
+var fullAccess = domain.MCPGrants{
+	Maps:       domain.MCPAccess{Read: true, Write: true, Delete: true},
+	Layers:     domain.MCPAccess{Read: true, Write: true, Delete: true},
+	GeoObjects: domain.MCPAccess{Read: true, Write: true, Delete: true},
 	CreateMaps: true,
 	AllMaps:    true,
 }
@@ -73,7 +73,7 @@ func echoHandlers() Handlers {
 	}
 }
 
-func connect(t *testing.T, h Handlers, grants kittokens.Grants) *mcp.ClientSession {
+func connect(t *testing.T, h Handlers, grants domain.MCPGrants) *mcp.ClientSession {
 	t.Helper()
 
 	return connectAs(t, h, func(ctx context.Context) context.Context {
@@ -81,8 +81,8 @@ func connect(t *testing.T, h Handlers, grants kittokens.Grants) *mcp.ClientSessi
 	})
 }
 
-// scopesOf returns the scopes kittokens.GrantsOf reads as g.
-func scopesOf(g kittokens.Grants) []string {
+// scopesOf returns the scopes domain.MCPGrantsOf reads as g.
+func scopesOf(g domain.MCPGrants) []string {
 	var scopes []string
 
 	add := func(on bool, scope string) {
@@ -91,20 +91,20 @@ func scopesOf(g kittokens.Grants) []string {
 		}
 	}
 
-	add(g.Maps.Read, kittokens.ScopeMapsRead)
-	add(g.Maps.Write, kittokens.ScopeMapsWrite)
-	add(g.Maps.Delete, kittokens.ScopeMapsDelete)
-	add(g.Layers.Read, kittokens.ScopeLayersRead)
-	add(g.Layers.Write, kittokens.ScopeLayersWrite)
-	add(g.Layers.Delete, kittokens.ScopeLayersDelete)
-	add(g.GeoObjects.Read, kittokens.ScopeGeoObjectsRead)
-	add(g.GeoObjects.Write, kittokens.ScopeGeoObjectsWrite)
-	add(g.GeoObjects.Delete, kittokens.ScopeGeoObjectsDelete)
-	add(g.CreateMaps, kittokens.ScopeCreateMaps)
-	add(g.AllMaps, kittokens.ScopeAllMaps)
+	add(g.Maps.Read, domain.ScopeMapsRead)
+	add(g.Maps.Write, domain.ScopeMapsWrite)
+	add(g.Maps.Delete, domain.ScopeMapsDelete)
+	add(g.Layers.Read, domain.ScopeLayersRead)
+	add(g.Layers.Write, domain.ScopeLayersWrite)
+	add(g.Layers.Delete, domain.ScopeLayersDelete)
+	add(g.GeoObjects.Read, domain.ScopeGeoObjectsRead)
+	add(g.GeoObjects.Write, domain.ScopeGeoObjectsWrite)
+	add(g.GeoObjects.Delete, domain.ScopeGeoObjectsDelete)
+	add(g.CreateMaps, domain.ScopeCreateMaps)
+	add(g.AllMaps, domain.ScopeAllMaps)
 
 	for _, id := range g.MapIDs {
-		scopes = append(scopes, kittokens.MapScope(id))
+		scopes = append(scopes, domain.MapScope(id))
 	}
 
 	return scopes
@@ -162,7 +162,7 @@ func TestNewHandlerListsAllTools(t *testing.T) {
 
 	// Even a token without any grant sees every tool; calling one it lacks
 	// the grants for fails instead (see TestToolGrants).
-	session := connect(t, echoHandlers(), kittokens.Grants{})
+	session := connect(t, echoHandlers(), domain.MCPGrants{})
 
 	res, err := session.ListTools(t.Context(), nil)
 	if err != nil {

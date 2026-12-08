@@ -8,7 +8,6 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
 	"nilswitt.dev/tmd-tiles/internal/domain"
-	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
@@ -155,7 +154,7 @@ func UserUpdateHandler(st *postgres.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.Record(r, st, auditlog.Admin(events.EntityUser, "update", u.Username, fmt.Sprintf("isAdmin=%v", u.IsAdmin)))
+		auditlog.Record(r, st, auditlog.Admin(domain.EntityUser, "update", u.Username, fmt.Sprintf("isAdmin=%v", u.IsAdmin)))
 
 		httputil.WriteJSON(w, http.StatusOK, u)
 	}
@@ -183,7 +182,7 @@ func UserDeleteHandler(st *postgres.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.Record(r, st, auditlog.Admin(events.EntityUser, "delete", username, ""))
+		auditlog.Record(r, st, auditlog.Admin(domain.EntityUser, "delete", username, ""))
 
 		w.WriteHeader(http.StatusNoContent)
 	}

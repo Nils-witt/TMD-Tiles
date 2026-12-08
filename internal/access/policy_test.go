@@ -12,7 +12,6 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/access/accesstest"
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/domain"
-	"nilswitt.dev/tmd-tiles/internal/kittokens"
 )
 
 const (
@@ -93,7 +92,7 @@ func withKey(username string, key uuid.UUID) access.Principal {
 	return access.Principal{Username: username, APIKeyID: uuid.NullUUID{UUID: key, Valid: true}}
 }
 
-func withToken(username string, grants kittokens.Grants) access.Principal {
+func withToken(username string, grants domain.MCPGrants) access.Principal {
 	return access.Principal{Username: username, MCPGrants: &grants}
 }
 
@@ -119,10 +118,10 @@ func TestPolicy_ScopeAllows(t *testing.T) {
 		wantErr     bool
 	}{
 		{"login token", user(userAlice), false, mapMissing, "1", true, true, false},
-		{"mcp token with the map listed", withToken(userAlice, kittokens.Grants{MapIDs: []uuid.UUID{mapPrivate}}), false, mapPrivate, "1", true, true, false},
-		{"mcp token without the map listed", withToken(userAlice, kittokens.Grants{MapIDs: []uuid.UUID{mapPublic}}), false, mapPrivate, "1", false, false, false},
-		{"mcp token for all maps", withToken(userAlice, kittokens.Grants{AllMaps: true}), false, mapPrivate, "1", true, true, false},
-		{"mcp token refuses before any lookup", withToken(userAlice, kittokens.Grants{}), true, mapPrivate, "1", false, false, false},
+		{"mcp token with the map listed", withToken(userAlice, domain.MCPGrants{MapIDs: []uuid.UUID{mapPrivate}}), false, mapPrivate, "1", true, true, false},
+		{"mcp token without the map listed", withToken(userAlice, domain.MCPGrants{MapIDs: []uuid.UUID{mapPublic}}), false, mapPrivate, "1", false, false, false},
+		{"mcp token for all maps", withToken(userAlice, domain.MCPGrants{AllMaps: true}), false, mapPrivate, "1", true, true, false},
+		{"mcp token refuses before any lookup", withToken(userAlice, domain.MCPGrants{}), true, mapPrivate, "1", false, false, false},
 		{"api key, map in scope with every version", withKey(userAlice, keyScoped), false, mapPublic, "7", true, true, false},
 		{"api key, listed version", withKey(userAlice, keyScoped), false, mapPrivate, "1", true, true, false},
 		{"api key, unlisted version", withKey(userAlice, keyScoped), false, mapPrivate, "2", true, false, false},
@@ -159,9 +158,9 @@ func TestPolicy_FilterMapsByScope(t *testing.T) {
 		wantErr bool
 	}{
 		{"login token keeps all", user(userAlice), false, []domain.MapRecord{public, missing}, false},
-		{"mcp token keeps its listed maps", withToken(userAlice, kittokens.Grants{MapIDs: []uuid.UUID{mapMissing}}), false, []domain.MapRecord{missing}, false},
-		{"mcp token without maps keeps none", withToken(userAlice, kittokens.Grants{}), false, []domain.MapRecord{}, false},
-		{"mcp token for all maps keeps all", withToken(userAlice, kittokens.Grants{AllMaps: true}), false, []domain.MapRecord{public, missing}, false},
+		{"mcp token keeps its listed maps", withToken(userAlice, domain.MCPGrants{MapIDs: []uuid.UUID{mapMissing}}), false, []domain.MapRecord{missing}, false},
+		{"mcp token without maps keeps none", withToken(userAlice, domain.MCPGrants{}), false, []domain.MapRecord{}, false},
+		{"mcp token for all maps keeps all", withToken(userAlice, domain.MCPGrants{AllMaps: true}), false, []domain.MapRecord{public, missing}, false},
 		{"scoped api key keeps the maps in its scope", withKey(userAlice, keyScoped), false, []domain.MapRecord{public}, false},
 		{"api key scoped to no map keeps none", withKey(userAlice, keyNoMaps), false, []domain.MapRecord{}, false},
 		{"unscoped api key keeps all", withKey(userAlice, uuid.New()), false, []domain.MapRecord{public, missing}, false},
@@ -209,7 +208,7 @@ func TestPolicy_CanActOnMap(t *testing.T) {
 		{caseUnknownUser, user(userGhost), false, mapPrivate, access.ActionEditMap, false, true},
 		{caseLookupFails, user(userAdmin), true, mapPrivate, access.ActionEditMap, false, true},
 		{"admin's api key without the map in scope", withKey(userAdmin, keyNoMaps), false, mapPrivate, access.ActionEditMap, false, false},
-		{"admin's mcp token without the map", withToken(userAdmin, kittokens.Grants{}), false, mapPrivate, access.ActionEditMap, false, false},
+		{"admin's mcp token without the map", withToken(userAdmin, domain.MCPGrants{}), false, mapPrivate, access.ActionEditMap, false, false},
 	}
 
 	for _, tt := range tests {
@@ -241,7 +240,7 @@ func TestPolicy_CanAdminMap(t *testing.T) {
 		{"nobody, missing map", user(userNobody), false, mapMissing, false, false},
 		{caseUnknownUser, user(userGhost), false, mapPrivate, false, true},
 		{caseLookupFails, user(userAlice), true, mapPrivate, false, true},
-		{"mcp token without the map refuses before any lookup", withToken(userAdmin, kittokens.Grants{}), true, mapPrivate, false, false},
+		{"mcp token without the map refuses before any lookup", withToken(userAdmin, domain.MCPGrants{}), true, mapPrivate, false, false},
 		{"admin's api key with the map in scope", withKey(userAdmin, keyScoped), false, mapPrivate, true, false},
 		{"admin's api key without the map in scope", withKey(userAdmin, keyNoMaps), false, mapPrivate, false, false},
 		{"owner's api key without the map in scope", withKey(userAlice, keyNoMaps), false, mapPrivate, false, false},
@@ -283,7 +282,7 @@ func TestPolicy_CanViewMap(t *testing.T) {
 		{"nobody", user(userNobody), false, private, false, false, false},
 		{caseUnknownUser, user(userGhost), false, private, false, false, true},
 		{"api key without the map in scope", withKey(userAlice, keyNoMaps), false, public, false, true, false},
-		{"mcp token without the map", withToken(userAdmin, kittokens.Grants{}), false, public, false, true, false},
+		{"mcp token without the map", withToken(userAdmin, domain.MCPGrants{}), false, public, false, true, false},
 	}
 
 	for _, tt := range tests {

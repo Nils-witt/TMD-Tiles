@@ -10,7 +10,7 @@ import (
 
 	"nilswitt.dev/tmd-tiles/internal/access"
 	"nilswitt.dev/tmd-tiles/internal/auth"
-	"nilswitt.dev/tmd-tiles/internal/kittokens"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 func TestPrincipalFromContext(t *testing.T) {
@@ -18,7 +18,7 @@ func TestPrincipalFromContext(t *testing.T) {
 
 	keyID := uuid.New()
 	listed := uuid.New()
-	token := mcptoken.Token{ID: "t1", Scopes: []string{kittokens.MapScope(listed)}}
+	token := mcptoken.Token{ID: "t1", Scopes: []string{domain.MapScope(listed)}}
 
 	tests := []struct {
 		name      string

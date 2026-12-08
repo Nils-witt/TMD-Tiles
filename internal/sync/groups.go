@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-tiles/internal/domain"
-	"nilswitt.dev/tmd-tiles/internal/events"
 )
 
 // syncMapGeoObjectGroups only runs with SyncGeoObjects, since groups only
@@ -51,7 +50,7 @@ func (s *remoteSyncer) syncGeoObjectGroupsForVersion(ctx context.Context, mapID 
 
 	// One notice per version, even if a later group fails.
 	if len(toUpsert) > 0 || len(toDelete) > 0 {
-		defer publishSynced(s.st, events.EntityGeoObjectGroup, mapID, version)
+		defer publishSynced(s.st, domain.EntityGeoObjectGroup, mapID, version)
 	}
 
 	for _, info := range toUpsert {

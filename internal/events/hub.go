@@ -5,6 +5,8 @@ import (
 	"errors"
 	"sync"
 	"sync/atomic"
+
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 // subscriberBuffer is how many undelivered events one subscriber may have
@@ -34,9 +36,9 @@ func NewHub() *Hub {
 }
 
 // Publish defaults an unset Type to TypeChange.
-func (h *Hub) Publish(ev Event) {
+func (h *Hub) Publish(ev domain.Event) {
 	if ev.Type == "" {
-		ev.Type = TypeChange
+		ev.Type = domain.TypeChange
 	}
 
 	h.mu.RLock()
@@ -54,18 +56,18 @@ func (h *Hub) Publish(ev Event) {
 // Subscribe registers a subscriber, which must be closed. filter runs in
 // Subscription.Next on the subscriber's goroutine, so it may do slow work such
 // as permission lookups.
-func (h *Hub) Subscribe(filter func(context.Context, Event) bool) *Subscription {
+func (h *Hub) Subscribe(filter func(context.Context, domain.Event) bool) *Subscription {
 	return h.SubscribeUser("", filter)
 }
 
 // SubscribeUser is Subscribe for a subscriber acting as username, which
 // DisconnectUser can close.
-func (h *Hub) SubscribeUser(username string, filter func(context.Context, Event) bool) *Subscription {
+func (h *Hub) SubscribeUser(username string, filter func(context.Context, domain.Event) bool) *Subscription {
 	s := &Subscription{
 		hub:      h,
 		username: username,
 		filter:   filter,
-		ch:       make(chan Event, subscriberBuffer),
+		ch:       make(chan domain.Event, subscriberBuffer),
 		done:     make(chan struct{}),
 	}
 
@@ -143,8 +145,8 @@ func (h *Hub) remove(s *Subscription) {
 type Subscription struct {
 	hub       *Hub
 	username  string
-	filter    func(context.Context, Event) bool
-	ch        chan Event
+	filter    func(context.Context, domain.Event) bool
+	ch        chan domain.Event
 	done      chan struct{}
 	resync    atomic.Bool
 	signedOut atomic.Bool
@@ -155,12 +157,12 @@ type Subscription struct {
 // Next blocks until an event, a resync notice, ctx's cancellation or ErrClosed.
 // Checking the resync flag between events is enough, since the queue can only
 // overflow while the subscriber isn't waiting here.
-func (s *Subscription) Next(ctx context.Context) (Event, error) {
+func (s *Subscription) Next(ctx context.Context) (domain.Event, error) {
 	for {
 		if s.resync.CompareAndSwap(true, false) {
 			s.drain()
 
-			return Event{Type: TypeResync}, nil
+			return domain.Event{Type: domain.TypeResync}, nil
 		}
 
 		select {
@@ -170,12 +172,12 @@ func (s *Subscription) Next(ctx context.Context) (Event, error) {
 			}
 		case <-s.done:
 			if s.signedOut.Load() {
-				return Event{}, ErrSignedOut
+				return domain.Event{}, ErrSignedOut
 			}
 
-			return Event{}, ErrClosed
+			return domain.Event{}, ErrClosed
 		case <-ctx.Done():
-			return Event{}, ctx.Err()
+			return domain.Event{}, ctx.Err()
 		}
 	}
 }

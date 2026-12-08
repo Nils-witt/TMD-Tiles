@@ -12,7 +12,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-tiles/internal/events"
+	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
 func TestRunListenerTriggersOnRelevantEvents(t *testing.T) {
@@ -21,10 +21,10 @@ func TestRunListenerTriggersOnRelevantEvents(t *testing.T) {
 	key := testKeyPair(t)
 	keyID := uuid.New()
 
-	script := []events.Event{
-		{Type: events.TypeChange, Entity: events.EntityUser, Action: "create"},          // irrelevant: not mirrored by sync
-		{Type: events.TypeChange, Entity: events.EntityMap, Action: "update", ID: "m1"}, // relevant
-		{Type: events.TypeResync}, // relevant: treated as "sync now"
+	script := []domain.Event{
+		{Type: domain.TypeChange, Entity: domain.EntityUser, Action: "create"},          // irrelevant: not mirrored by sync
+		{Type: domain.TypeChange, Entity: domain.EntityMap, Action: "update", ID: "m1"}, // relevant
+		{Type: domain.TypeResync}, // relevant: treated as "sync now"
 	}
 
 	mux := newRemoteMux()
@@ -105,7 +105,7 @@ func TestRunListenerReconnectsAndKeepsTriggering(t *testing.T) {
 		}
 
 		// Second connection: send one relevant event, then hold open.
-		if err := wsjson.Write(r.Context(), c, events.Event{Type: events.TypeChange, Entity: events.EntityMap, Action: "update"}); err != nil {
+		if err := wsjson.Write(r.Context(), c, domain.Event{Type: domain.TypeChange, Entity: domain.EntityMap, Action: "update"}); err != nil {
 			return
 		}
 

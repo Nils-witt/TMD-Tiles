@@ -93,7 +93,7 @@ func (a Authorizer) Held(ctx context.Context, owner string, scopes []string) ([]
 	held := make([]string, 0, len(scopes))
 
 	for _, sc := range scopes {
-		if sc == ScopeCreateMaps && !perms.CanCreate && !perms.IsAdmin {
+		if sc == domain.ScopeCreateMaps && !perms.CanCreate && !perms.IsAdmin {
 			continue
 		}
 
@@ -106,7 +106,7 @@ func (a Authorizer) Held(ctx context.Context, owner string, scopes []string) ([]
 // CheckGrant refuses a "map:<id>" grant whose id is no UUID or names a map
 // the owner doesn't see, so a token can't be used to probe for maps.
 func (a Authorizer) CheckGrant(ctx context.Context, owner, scope string) error {
-	rest, isMap := cutMapScope(scope)
+	rest, isMap := domain.CutMapScope(scope)
 	if !isMap {
 		return nil
 	}
@@ -138,7 +138,7 @@ func (a Authorizer) CheckGrants(_ context.Context, _ string, scopes []string) er
 	maps := 0
 
 	for _, sc := range scopes {
-		if _, isMap := cutMapScope(sc); isMap {
+		if _, isMap := domain.CutMapScope(sc); isMap {
 			maps++
 		}
 	}

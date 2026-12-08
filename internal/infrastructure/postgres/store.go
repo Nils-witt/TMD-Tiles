@@ -94,7 +94,7 @@ func (s *Store) SetPublisher(p events.Publisher) {
 
 // PublishEvent never blocks or fails: like the audit log, notification must not
 // turn an applied change into an error.
-func (s *Store) PublishEvent(ev events.Event) {
+func (s *Store) PublishEvent(ev domain.Event) {
 	if s.publisher != nil {
 		s.publisher.Publish(ev)
 	}

@@ -12,7 +12,6 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"nilswitt.dev/tmd-tiles/internal/domain"
-	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/mapdata"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
@@ -234,7 +233,7 @@ func (s *remoteSyncer) removeVanishedMaps(ctx context.Context, remoteMaps []doma
 			return fmt.Errorf("delete vanished map %s: %w", id, err)
 		}
 
-		s.st.PublishEvent(events.Event{Type: events.TypeChange, Entity: events.EntityMap, Action: events.ActionDelete, ID: id.String(), MapID: id.String()})
+		s.st.PublishEvent(domain.Event{Type: domain.TypeChange, Entity: domain.EntityMap, Action: domain.ActionDelete, ID: id.String(), MapID: id.String()})
 	}
 
 	return nil
@@ -398,7 +397,7 @@ func (s *remoteSyncer) reconcileMapAliases(ctx context.Context, mapID uuid.UUID)
 
 	defer func() {
 		if changed {
-			publishSynced(s.st, events.EntityMapAlias, mapID, "")
+			publishSynced(s.st, domain.EntityMapAlias, mapID, "")
 		}
 	}()
 
@@ -463,7 +462,7 @@ func (s *remoteSyncer) syncGeoObjectsForVersion(ctx context.Context, mapID uuid.
 	// One notice per version, even if a later object fails: a sync can touch
 	// thousands.
 	if len(toUpsert) > 0 || len(toDelete) > 0 {
-		defer publishSynced(s.st, events.EntityGeoObject, mapID, version)
+		defer publishSynced(s.st, domain.EntityGeoObject, mapID, version)
 	}
 
 	for _, g := range toUpsert {

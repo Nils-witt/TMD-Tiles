@@ -8,7 +8,6 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
 	"nilswitt.dev/tmd-tiles/internal/domain"
-	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
@@ -113,7 +112,7 @@ func GroupCreateHandler(st *postgres.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.Record(r, st, auditlog.Admin(events.EntityGroup, "create", g.ID.String(), fmt.Sprintf("name=%s isAdmin=%v", g.Name, g.IsAdmin)))
+		auditlog.Record(r, st, auditlog.Admin(domain.EntityGroup, "create", g.ID.String(), fmt.Sprintf("name=%s isAdmin=%v", g.Name, g.IsAdmin)))
 
 		httputil.WriteJSON(w, http.StatusCreated, g)
 	}
@@ -149,7 +148,7 @@ func GroupUpdateHandler(st *postgres.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.Record(r, st, auditlog.Admin(events.EntityGroup, "update", g.ID.String(), fmt.Sprintf("name=%s isAdmin=%v", g.Name, g.IsAdmin)))
+		auditlog.Record(r, st, auditlog.Admin(domain.EntityGroup, "update", g.ID.String(), fmt.Sprintf("name=%s isAdmin=%v", g.Name, g.IsAdmin)))
 
 		httputil.WriteJSON(w, http.StatusOK, g)
 	}
@@ -170,7 +169,7 @@ func GroupDeleteHandler(st *postgres.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.Record(r, st, auditlog.Admin(events.EntityGroup, "delete", id.String(), ""))
+		auditlog.Record(r, st, auditlog.Admin(domain.EntityGroup, "delete", id.String(), ""))
 
 		w.WriteHeader(http.StatusNoContent)
 	}

@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"nilswitt.dev/tmd-tiles/internal/domain"
-	"nilswitt.dev/tmd-tiles/internal/events"
 )
 
 // userAuditActions returns the actions of username's account audit entries,
@@ -14,7 +13,7 @@ import (
 func userAuditActions(t *testing.T, s *Store, username string) []string {
 	t.Helper()
 
-	entries, err := s.ListAuditLogs(t.Context(), domain.AuditLogFilter{EntityType: events.EntityUser, EntityID: username})
+	entries, err := s.ListAuditLogs(t.Context(), domain.AuditLogFilter{EntityType: domain.EntityUser, EntityID: username})
 	if err != nil {
 		t.Fatalf("ListAuditLogs: %v", err)
 	}
@@ -34,7 +33,7 @@ func TestDeleteAuditLogsBefore(t *testing.T) {
 	oldID, newID := uniqueName("old"), uniqueName("new")
 
 	for _, id := range []string{oldID, newID} {
-		if err := s.RecordAuditLog(t.Context(), "tester", "update", events.EntityGroup, id, ""); err != nil {
+		if err := s.RecordAuditLog(t.Context(), "tester", "update", domain.EntityGroup, id, ""); err != nil {
 			t.Fatalf("RecordAuditLog: %v", err)
 		}
 	}
@@ -51,7 +50,7 @@ func TestDeleteAuditLogsBefore(t *testing.T) {
 	}
 
 	for id, want := range map[string]int{oldID: 0, newID: 1} {
-		entries, err := s.ListAuditLogs(t.Context(), domain.AuditLogFilter{EntityType: events.EntityGroup, EntityID: id})
+		entries, err := s.ListAuditLogs(t.Context(), domain.AuditLogFilter{EntityType: domain.EntityGroup, EntityID: id})
 		if err != nil {
 			t.Fatalf("ListAuditLogs: %v", err)
 		}

@@ -294,10 +294,13 @@ tmd-kit has no call for it.
 
 ## Frontend
 
-`frontend/` is a Vite + React + MUI app. `frontend/embed.go` embeds its `dist/` folder, and
+`frontend/` is a Vite + React + MUI app with React Router, on the same tooling and libraries as the TMD SPA.
+`frontend/embed.go` embeds its `dist/` folder, and
 [`internal/delivery/http/spa`](internal/delivery/http/spa) serves it. Real files are served directly, and any other path
-falls back to `index.html` so the client-side router can handle `/ui/...` deep links and `/login`. API access goes
-through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`.
+falls back to `index.html` so the client-side router can handle `/ui/...` deep links (it sends any other path to
+`/ui/`). API access goes through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`. The UI is in English
+only, with its strings written inline. Its icons come from a Material Symbols font cut down at build time to the icons
+the UI lists (`scripts/subset-icon-font.mjs`), a few kB instead of the 4 MB font.
 
 The UI signs in at the OIDC provider with oidc-client-ts (`api/oidc.ts`, `contexts/AuthProvider.tsx`): the
 authorization code flow with PKCE, as the public client `OIDC_CLIENT_ID`, with the provider, client and scopes from

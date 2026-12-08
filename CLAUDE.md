@@ -44,7 +44,7 @@ Each directory is its own Git repository with its own `main`. The TMD root does 
 
 ## What this is
 
-A Go HTTP server (module `nilswitt.dev/tmd-tiles`) that manages maps with versioned tile-pyramid uploads, geo objects and GeoJSON layers behind bearer-token auth (OIDC access tokens, API tokens, API-key JWTs), backed by Postgres (via pgx, schema by goose migrations). A Vite + React + MUI SPA in `frontend/` is embedded into the binary with `go:embed` and served at `/ui/` and `/login`; it signs in at the OIDC provider itself.
+A Go HTTP server (module `nilswitt.dev/tmd-tiles`) that manages maps with versioned tile-pyramid uploads, geo objects and GeoJSON layers behind bearer-token auth (OIDC access tokens, API tokens, API-key JWTs), backed by Postgres (via pgx, schema by goose migrations). A Vite + React + MUI SPA in `frontend/` is embedded into the binary with `go:embed` and served at `/ui/`; it signs in at the OIDC provider itself.
 
 ## Commands
 
@@ -52,11 +52,11 @@ A Go HTTP server (module `nilswitt.dev/tmd-tiles`) that manages maps with versio
 
 - Build: `go build ./cmd/tiles`
 - Run: `DATABASE_URL="postgres://user:pass@localhost:5432/db?sslmode=disable" DATA_ROOT=./data go run ./cmd/tiles` plus the required `OIDC_ISSUER` and `OIDC_CLIENT_ID` (the provider must be reachable at startup; `compose.yaml` has a matching Postgres). The server reads environment variables only, no flags: the `Config` struct in `internal/config` lists them all. It listens on `HTTP_ADDR` (default `:8080`); the UI's dev server (`npm --prefix frontend run dev`) proxies to `localhost:8085`, so set `HTTP_ADDR=:8085` alongside it.
-- Test: `go test -race -shuffle=on ./...` (`make test`). Single test: `go test ./internal/infrastructure/oidc -run TestAccessTokenAuthenticatorRejects`
+- Test: `go test -race -shuffle=on ./...` (`make test` also runs the UI's vitest tests). Single test: `go test ./internal/infrastructure/oidc -run TestAccessTokenAuthenticatorRejects`
 - DB integration tests in `internal/infrastructure/postgres` (and the router's in `internal/delivery/http`) skip unless `TEST_DATABASE_URL` points at a **throwaway** Postgres (they write data and never clean up; the migration tests create and drop databases of their own, so the user needs `CREATEDB`), e.g. `TEST_DATABASE_URL="postgres://u:p@localhost:55432/t?sslmode=disable" go test -race ./internal/infrastructure/postgres/`
 - Lint: `golangci-lint run` (v2 config in `.golangci.yaml`, the shared TMD config; `make lint` also runs oxlint on the UI). The pre-commit hook (`.githooks/pre-commit`) runs it with `go mod tidy -diff`, the format check and the short tests, and CI also runs `govulncheck`. The config is strict: `funlen` (80 statements), `nestif`, `goconst`, `wsl_v5`, `godot`, `paralleltest`, `gosec`. When a function grows past `funlen`, split it into a helper instead of suppressing the finding. Any `//nolint` must name the linter and give a reason (`nolintlint` enforces this).
 - Format: `golangci-lint fmt` (gofumpt)
-- Frontend: `npm --prefix frontend run dev | build | lint (oxlint) | format`
+- Frontend: `npm --prefix frontend run dev | build | lint (oxlint) | test (vitest) | format | format:check | preview`. The tooling and libraries are the SPA's (react-router 8, material-symbols, exact pins, vitest); the pre-commit hook also type-checks the UI and runs its tests.
 
 ## Architecture
 
@@ -81,7 +81,7 @@ The full write-up, covering startup order, the upload and sync flows, and how ch
 
 **tmd-kit.** Logging, `/health`, `/ready`, `/api/status` and the `healthcheck` subcommand, access- and logout-token verification (`oidcauth`), back-channel logouts (`logout`, `logoutbus`; `cmd/tiles/logout.go` closes the `/ws` connections of the user a logout names), static API and MCP tokens (`tokens`, `auth.Principal`), user events (`userbus`), service discovery (`servicebus`), `serverid`, `serverkey` and `buildinfo` come from `nilswitt.dev/tmd-kit`; don't add local copies.
 
-**Frontend (`frontend/src`):** `api/ApiClient.ts` plus TanStack Query hooks. `contexts/AuthProvider.tsx` and `api/oidc.ts` sign in with oidc-client-ts (callback route `/ui/callback`, post-logout `/ui/login`, tokens in `sessionStorage`, renewal with the refresh token). The SPA's CSP (`delivery/http/spa`) lets it connect to the provider's issuer and token endpoint origins, discovered at startup. `RealtimeConnection.ts` and `realtimeInvalidation.ts` turn `/ws` change events into query invalidations. Uses i18next. Layout conventions are in `frontend/README.md`: `pages/XxxPage.tsx` with its parts in a sibling `xxx-page/` folder, contexts next to their providers, all hooks in `hooks/`.
+**Frontend (`frontend/src`):** `api/ApiClient.ts` plus TanStack Query hooks. `contexts/AuthProvider.tsx` and `api/oidc.ts` sign in with oidc-client-ts (callback route `/ui/callback`, post-logout `/ui/login`, tokens in `sessionStorage`, renewal with the refresh token). The SPA's CSP (`delivery/http/spa`) lets it connect to the provider's issuer and token endpoint origins, discovered at startup. `RealtimeConnection.ts` and `realtimeInvalidation.ts` turn `/ws` change events into query invalidations. English only, written inline (no i18n library). Icons are Material Symbols through `components/symbols/SymbolIcon`, whose `name` only takes the icons listed in `components/symbols/iconNames.ts`; `scripts/subset-icon-font.mjs` (run before `dev` and `build`) cuts the font down to that list, so add an icon there first. Layout conventions are in `frontend/README.md`: `pages/XxxPage.tsx` with its parts in a sibling `xxx-page/` folder, contexts next to their providers, all hooks in `hooks/`.
 
 ## Conventions
 

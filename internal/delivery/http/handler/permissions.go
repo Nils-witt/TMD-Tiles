@@ -4,12 +4,12 @@ import (
 	"net/http"
 
 	"nilswitt.dev/tmd-tiles/internal/httputil"
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 // PermissionsCollectionHandler serves GET /permissions (admin-only): every
 // per-map grant across all maps.
-func PermissionsCollectionHandler(st *store.Store) http.HandlerFunc {
+func PermissionsCollectionHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		perms, err := st.ListAllMapPermissions(r.Context())
 		if err != nil {

@@ -14,7 +14,7 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/access"
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/events"
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 const (
@@ -34,7 +34,7 @@ type eventAccess interface {
 	isGroupMember(ctx context.Context, groupID uuid.UUID, username string) (bool, error)
 }
 
-type storeEventAccess struct{ st *store.Store }
+type storeEventAccess struct{ st *postgres.Store }
 
 func (a storeEventAccess) isAdmin(ctx context.Context, username string) (bool, error) {
 	perms, err := a.st.GetPermissions(ctx, username)
@@ -130,7 +130,7 @@ func isAdminOf(ctx context.Context, access eventAccess, username string) bool {
 // Upgrades are accepted from the same origin and allowedOrigins. Other origins
 // are safe only because the connection authenticates with a bearer token, never
 // a cookie.
-func WebSocketHandler(st *store.Store, hub *events.Hub, allowedOrigins []string) http.HandlerFunc {
+func WebSocketHandler(st *postgres.Store, hub *events.Hub, allowedOrigins []string) http.HandlerFunc {
 	return serveWebSocket(storeEventAccess{st: st}, hub, allowedOrigins)
 }
 

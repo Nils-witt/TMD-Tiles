@@ -18,8 +18,8 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/access"
 	"nilswitt.dev/tmd-tiles/internal/access/accesstest"
 	"nilswitt.dev/tmd-tiles/internal/auth"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/kittokens"
-	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 func TestValidMapDescription(t *testing.T) {
@@ -141,11 +141,11 @@ var (
 
 func authzStore() *accesstest.Store {
 	return &accesstest.Store{
-		Maps: map[uuid.UUID]store.MapRecord{
+		Maps: map[uuid.UUID]postgres.MapRecord{
 			mapPrivate: {UUID: mapPrivate, Owner: userOwner, CurrentVersion: "2"},
 			mapPublic:  {UUID: mapPublic, Owner: userOwner, CurrentVersion: "1", VisibleToAll: true},
 		},
-		Permissions: map[string]store.Permissions{
+		Permissions: map[string]postgres.Permissions{
 			userAdmin:   {IsAdmin: true},
 			userEditor:  {CanEdit: true},
 			userCreator: {CanCreate: true},
@@ -157,7 +157,7 @@ func authzStore() *accesstest.Store {
 			userGeo:     {},
 			userNobody:  {},
 		},
-		MapPermissions: map[accesstest.MapUser]store.MapPermission{
+		MapPermissions: map[accesstest.MapUser]postgres.MapPermission{
 			{MapID: mapPrivate, Username: userGranted}: {CanEdit: true},
 			{MapID: mapPrivate, Username: userViewer}:  {CanView: true},
 			{MapID: mapPrivate, Username: userGeo}:     {CanEditGeoObjects: true},

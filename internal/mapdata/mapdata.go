@@ -12,7 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
 )
 
@@ -32,17 +32,17 @@ type VersionDeleter interface {
 }
 
 var (
-	_ MapDeleter     = (*store.Store)(nil)
-	_ VersionDeleter = (*store.Store)(nil)
+	_ MapDeleter     = (*postgres.Store)(nil)
+	_ VersionDeleter = (*postgres.Store)(nil)
 )
 
 // Delete deletes map id's rows, then its files. If the rows are already gone
-// (store.ErrMapNotFound), the files are still removed, cleaning up after a run
+// (postgres.ErrMapNotFound), the files are still removed, cleaning up after a run
 // that failed in between, and the error is still returned. Any other row
 // failure leaves the files alone.
 func Delete(ctx context.Context, st MapDeleter, dataRoot string, id uuid.UUID) error {
 	err := st.DeleteMap(ctx, id)
-	if err != nil && !errors.Is(err, store.ErrMapNotFound) {
+	if err != nil && !errors.Is(err, postgres.ErrMapNotFound) {
 		return err
 	}
 
@@ -54,7 +54,7 @@ func Delete(ctx context.Context, st MapDeleter, dataRoot string, id uuid.UUID) e
 }
 
 // DeleteVersion deletes a version's rows (returning
-// store.Store.DeleteMapVersion's errors unchanged), then its tiles and archive.
+// postgres.Store.DeleteMapVersion's errors unchanged), then its tiles and archive.
 func DeleteVersion(ctx context.Context, st VersionDeleter, dataRoot string, mapID uuid.UUID, version string) error {
 	if err := st.DeleteMapVersion(ctx, mapID, version); err != nil {
 		return err

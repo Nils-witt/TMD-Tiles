@@ -12,7 +12,7 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 const maxLayerSize = 32 << 20 // 32 MiB
@@ -56,14 +56,14 @@ type layerPath struct {
 }
 
 // resolveLayerPath checks no permission.
-func resolveLayerPath(w http.ResponseWriter, r *http.Request, st *store.Store) (p layerPath, ok bool) {
+func resolveLayerPath(w http.ResponseWriter, r *http.Request, st *postgres.Store) (p layerPath, ok bool) {
 	mapID, ok := httputil.PathUUID(w, r, "id", "map id")
 	if !ok {
 		return layerPath{}, false
 	}
 
 	name := r.PathValue("name")
-	if !store.ValidLayerName(name) {
+	if !postgres.ValidLayerName(name) {
 		http.Error(w, "invalid layer name", http.StatusBadRequest)
 		return layerPath{}, false
 	}
@@ -78,7 +78,7 @@ func resolveLayerPath(w http.ResponseWriter, r *http.Request, st *store.Store) (
 
 // requireLayerWrite requires the permission to upload a version, and a map that
 // isn't synced, since the next sync would overwrite its layers.
-func requireLayerWrite(w http.ResponseWriter, r *http.Request, st *store.Store) (p layerPath, ok bool) {
+func requireLayerWrite(w http.ResponseWriter, r *http.Request, st *postgres.Store) (p layerPath, ok bool) {
 	mapID, ok := httputil.PathUUID(w, r, "id", "map id")
 	if !ok {
 		return layerPath{}, false
@@ -99,7 +99,7 @@ func requireLayerWrite(w http.ResponseWriter, r *http.Request, st *store.Store) 
 // the layers' data.
 //
 //nolint:dupl // structurally the same as resolveGeoObjectGroupPath/requireGeoObjectGroupWrite/GeoObjectGroupsListHandler; each per-version sub-resource follows this same idiom, and a shared generic helper isn't worth the indirection here
-func MapLayersListHandler(st *store.Store) http.HandlerFunc {
+func MapLayersListHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		mapID, ok := httputil.PathUUID(w, r, "id", "map id")
 		if !ok {
@@ -126,7 +126,7 @@ func MapLayersListHandler(st *store.Store) http.HandlerFunc {
 }
 
 // MapLayerGetHandler serves GET /maps/{id}/version/{version}/layers/{name}.
-func MapLayerGetHandler(st *store.Store) http.HandlerFunc {
+func MapLayerGetHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		mapID, ok := httputil.PathUUID(w, r, "id", "map id")
 		if !ok {
@@ -144,7 +144,7 @@ func MapLayerGetHandler(st *store.Store) http.HandlerFunc {
 
 		rec, err := st.GetMapLayer(r.Context(), p.mapID, p.version, p.name)
 		if err != nil {
-			writeStoreError(w, err, store.ErrMapLayerNotFound, http.StatusNotFound, "layer not found", "failed to get layer")
+			writeStoreError(w, err, postgres.ErrMapLayerNotFound, http.StatusNotFound, "layer not found", "failed to get layer")
 			return
 		}
 
@@ -162,7 +162,7 @@ func MapLayerGetHandler(st *store.Store) http.HandlerFunc {
 // the GeoJSON document as body, creating or replacing the layer. The optional
 // "color" query parameter sets its color; without it a replaced layer keeps its
 // color.
-func MapLayerPutHandler(st *store.Store) http.HandlerFunc {
+func MapLayerPutHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := requireLayerWrite(w, r, st)
 		if !ok {
@@ -172,7 +172,7 @@ func MapLayerPutHandler(st *store.Store) http.HandlerFunc {
 		var color *string
 
 		if raw := r.URL.Query().Get("color"); raw != "" {
-			c, err := store.NormalizeLayerColor(raw)
+			c, err := postgres.NormalizeLayerColor(raw)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
@@ -188,7 +188,7 @@ func MapLayerPutHandler(st *store.Store) http.HandlerFunc {
 
 		info, err := st.SetMapLayer(r.Context(), p.mapID, p.version, p.name, data, color, auth.UsernameFromContext(r.Context()))
 		if err != nil {
-			writeStoreError(w, err, store.ErrMapLayerInvalid, http.StatusNotFound, "version not found", "failed to save layer")
+			writeStoreError(w, err, postgres.ErrMapLayerInvalid, http.StatusNotFound, "version not found", "failed to save layer")
 			return
 		}
 
@@ -203,7 +203,7 @@ func MapLayerPutHandler(st *store.Store) http.HandlerFunc {
 // {"color": null}, leaving the document alone.
 //
 //nolint:dupl // structurally the same as GeoObjectGroupColorPutHandler; each per-version sub-resource's color endpoint follows this same idiom, and a shared generic helper isn't worth the indirection here
-func MapLayerColorPutHandler(st *store.Store) http.HandlerFunc {
+func MapLayerColorPutHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := requireLayerWrite(w, r, st)
 		if !ok {
@@ -217,7 +217,7 @@ func MapLayerColorPutHandler(st *store.Store) http.HandlerFunc {
 
 		info, err := st.SetMapLayerColor(r.Context(), p.mapID, p.version, p.name, color, auth.UsernameFromContext(r.Context()))
 		if err != nil {
-			writeStoreError(w, err, store.ErrMapLayerNotFound, http.StatusNotFound, "layer not found", "failed to save layer color")
+			writeStoreError(w, err, postgres.ErrMapLayerNotFound, http.StatusNotFound, "layer not found", "failed to save layer color")
 			return
 		}
 
@@ -228,7 +228,7 @@ func MapLayerColorPutHandler(st *store.Store) http.HandlerFunc {
 }
 
 func readLayerColorBody(w http.ResponseWriter, r *http.Request) (color *string, ok bool) {
-	return readColorBody(w, r, maxLayerColorBodySize, store.NormalizeLayerColor)
+	return readColorBody(w, r, maxLayerColorBodySize, postgres.NormalizeLayerColor)
 }
 
 // readLayerBody answers 413 for a too large body and 400 for one that isn't
@@ -256,7 +256,7 @@ func readLayerBody(w http.ResponseWriter, r *http.Request) (data []byte, ok bool
 
 // MapLayerDeleteHandler serves DELETE
 // /maps/{id}/version/{version}/layers/{name}.
-func MapLayerDeleteHandler(st *store.Store) http.HandlerFunc {
+func MapLayerDeleteHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := requireLayerWrite(w, r, st)
 		if !ok {
@@ -264,7 +264,7 @@ func MapLayerDeleteHandler(st *store.Store) http.HandlerFunc {
 		}
 
 		if err := st.DeleteMapLayer(r.Context(), p.mapID, p.version, p.name); err != nil {
-			writeStoreError(w, err, store.ErrMapLayerNotFound, http.StatusNotFound, "layer not found", "failed to delete layer")
+			writeStoreError(w, err, postgres.ErrMapLayerNotFound, http.StatusNotFound, "layer not found", "failed to delete layer")
 			return
 		}
 

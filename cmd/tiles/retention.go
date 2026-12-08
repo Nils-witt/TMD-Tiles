@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"time"
 
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 // auditLogPruneInterval is how often audit log entries past their retention
@@ -15,7 +15,7 @@ const auditLogPruneInterval = 24 * time.Hour
 // pruneAuditLogs deletes audit log entries older than retention at once and
 // then every auditLogPruneInterval, until ctx ends. A retention of 0 keeps
 // them forever. Instances sharing a database each prune, which is harmless.
-func pruneAuditLogs(ctx context.Context, st *store.Store, retention time.Duration) {
+func pruneAuditLogs(ctx context.Context, st *postgres.Store, retention time.Duration) {
 	if retention == 0 {
 		return
 	}

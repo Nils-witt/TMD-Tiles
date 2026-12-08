@@ -13,7 +13,7 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 // apiKeyRequest's ID must be a UUIDv7. For a key representing another
@@ -46,7 +46,7 @@ func parseAPIKeyID(s string) (uuid.UUID, error) {
 }
 
 // APIKeysListHandler serves GET /users/{username}/api-keys (admin-only).
-func APIKeysListHandler(st *store.Store) http.HandlerFunc {
+func APIKeysListHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		username := r.PathValue("username")
 
@@ -61,7 +61,7 @@ func APIKeysListHandler(st *store.Store) http.HandlerFunc {
 }
 
 // APIKeyCreateHandler serves POST /users/{username}/api-keys (admin-only).
-func APIKeyCreateHandler(st *store.Store) http.HandlerFunc {
+func APIKeyCreateHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		username := r.PathValue("username")
 
@@ -88,17 +88,17 @@ func APIKeyCreateHandler(st *store.Store) http.HandlerFunc {
 
 		rec, err := st.CreateAPIKey(r.Context(), username, req.Name, auth.UsernameFromContext(r.Context()), req.PublicKeyPEM, id)
 		if err != nil {
-			if errors.Is(err, store.ErrInvalidPublicKeyPEM) {
+			if errors.Is(err, postgres.ErrInvalidPublicKeyPEM) {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
 
-			if errors.Is(err, store.ErrAPIKeyIDExists) {
+			if errors.Is(err, postgres.ErrAPIKeyIDExists) {
 				http.Error(w, err.Error(), http.StatusConflict)
 				return
 			}
 
-			writeStoreError(w, err, store.ErrUserNotFound, http.StatusNotFound, "user not found", "failed to create api key")
+			writeStoreError(w, err, postgres.ErrUserNotFound, http.StatusNotFound, "user not found", "failed to create api key")
 
 			return
 		}
@@ -111,7 +111,7 @@ func APIKeyCreateHandler(st *store.Store) http.HandlerFunc {
 
 // APIKeyDeleteHandler serves DELETE /users/{username}/api-keys/{id}
 // (admin-only).
-func APIKeyDeleteHandler(st *store.Store) http.HandlerFunc {
+func APIKeyDeleteHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		username := r.PathValue("username")
 
@@ -121,7 +121,7 @@ func APIKeyDeleteHandler(st *store.Store) http.HandlerFunc {
 		}
 
 		if err := st.RevokeAPIKey(r.Context(), username, id); err != nil {
-			writeStoreError(w, err, store.ErrAPIKeyNotFound, http.StatusNotFound, "api key not found", "failed to revoke api key")
+			writeStoreError(w, err, postgres.ErrAPIKeyNotFound, http.StatusNotFound, "api key not found", "failed to revoke api key")
 			return
 		}
 
@@ -137,7 +137,7 @@ type apiKeyScopeRequest struct {
 
 // APIKeyScopesListHandler serves GET
 // /users/{username}/api-keys/{id}/scopes (admin-only).
-func APIKeyScopesListHandler(st *store.Store) http.HandlerFunc {
+func APIKeyScopesListHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		username := r.PathValue("username")
 
@@ -158,7 +158,7 @@ func APIKeyScopesListHandler(st *store.Store) http.HandlerFunc {
 
 // APIKeyScopesClearHandler serves DELETE /users/{username}/api-keys/{id}/scopes
 // (admin-only), restoring unrestricted access.
-func APIKeyScopesClearHandler(st *store.Store) http.HandlerFunc {
+func APIKeyScopesClearHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		username := r.PathValue("username")
 
@@ -168,7 +168,7 @@ func APIKeyScopesClearHandler(st *store.Store) http.HandlerFunc {
 		}
 
 		if err := st.ClearAPIKeyScope(r.Context(), username, id); err != nil {
-			writeStoreError(w, err, store.ErrAPIKeyNotFound, http.StatusNotFound, "api key not found", "failed to clear api key scope")
+			writeStoreError(w, err, postgres.ErrAPIKeyNotFound, http.StatusNotFound, "api key not found", "failed to clear api key scope")
 			return
 		}
 
@@ -180,7 +180,7 @@ func APIKeyScopesClearHandler(st *store.Store) http.HandlerFunc {
 
 // APIKeyScopeSetHandler serves PUT
 // /users/{username}/api-keys/{id}/scopes/{mapId} (admin-only).
-func APIKeyScopeSetHandler(st *store.Store) http.HandlerFunc {
+func APIKeyScopeSetHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		username := r.PathValue("username")
 
@@ -201,12 +201,12 @@ func APIKeyScopeSetHandler(st *store.Store) http.HandlerFunc {
 
 		scope, err := st.SetAPIKeyScope(r.Context(), username, id, mapID, req.Versions)
 		if err != nil {
-			if errors.Is(err, store.ErrAPIKeyScopeInvalid) {
+			if errors.Is(err, postgres.ErrAPIKeyScopeInvalid) {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
 
-			writeStoreError(w, err, store.ErrAPIKeyNotFound, http.StatusNotFound, "api key not found", "failed to set api key scope")
+			writeStoreError(w, err, postgres.ErrAPIKeyNotFound, http.StatusNotFound, "api key not found", "failed to set api key scope")
 
 			return
 		}
@@ -219,7 +219,7 @@ func APIKeyScopeSetHandler(st *store.Store) http.HandlerFunc {
 
 // APIKeyScopeDeleteHandler serves DELETE
 // /users/{username}/api-keys/{id}/scopes/{mapId} (admin-only).
-func APIKeyScopeDeleteHandler(st *store.Store) http.HandlerFunc {
+func APIKeyScopeDeleteHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		username := r.PathValue("username")
 
@@ -234,7 +234,7 @@ func APIKeyScopeDeleteHandler(st *store.Store) http.HandlerFunc {
 		}
 
 		if err := st.DeleteAPIKeyScope(r.Context(), username, id, mapID); err != nil {
-			writeStoreError(w, err, store.ErrAPIKeyNotFound, http.StatusNotFound, "api key not found", "failed to delete api key scope")
+			writeStoreError(w, err, postgres.ErrAPIKeyNotFound, http.StatusNotFound, "api key not found", "failed to delete api key scope")
 			return
 		}
 

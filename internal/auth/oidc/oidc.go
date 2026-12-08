@@ -9,7 +9,7 @@ import (
 	"errors"
 	"log/slog"
 
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 // oidcClaims is the subset of the token's profile claims used to resolve or
@@ -22,10 +22,10 @@ type oidcClaims struct {
 }
 
 // resolveOIDCUsername matches the subject regardless of issuer (see
-// store.FindUserByOIDCSubject) and provisions an account for a new one.
+// postgres.FindUserByOIDCSubject) and provisions an account for a new one.
 // Groups are only synced if syncGroups is set, since a token may not carry
 // them.
-func resolveOIDCUsername(ctx context.Context, st *store.Store, issuer, subject string, claims oidcClaims, syncGroups bool) (string, error) {
+func resolveOIDCUsername(ctx context.Context, st *postgres.Store, issuer, subject string, claims oidcClaims, syncGroups bool) (string, error) {
 	username, err := st.FindUserByOIDCSubject(ctx, subject)
 	if err == nil {
 		if syncGroups {
@@ -35,7 +35,7 @@ func resolveOIDCUsername(ctx context.Context, st *store.Store, issuer, subject s
 		return username, nil
 	}
 
-	if !errors.Is(err, store.ErrUserNotFound) {
+	if !errors.Is(err, postgres.ErrUserNotFound) {
 		return "", err
 	}
 
@@ -55,7 +55,7 @@ func resolveOIDCUsername(ctx context.Context, st *store.Store, issuer, subject s
 
 // syncOIDCGroups only logs a failure, so an IdP group that can't be linked
 // doesn't lock its members out.
-func syncOIDCGroups(ctx context.Context, st *store.Store, username string, claims oidcClaims) {
+func syncOIDCGroups(ctx context.Context, st *postgres.Store, username string, claims oidcClaims) {
 	if err := st.SyncGroupMembershipByOIDCClaims(ctx, username, claims.Groups); err != nil {
 		slog.ErrorContext(ctx, "failed to sync oidc group membership", "user", username, "error", err)
 	}

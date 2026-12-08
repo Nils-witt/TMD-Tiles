@@ -36,8 +36,8 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/spa"
 	"nilswitt.dev/tmd-tiles/internal/events"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/kittokens"
-	"nilswitt.dev/tmd-tiles/internal/store"
 	"nilswitt.dev/tmd-tiles/internal/sync"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
 )
@@ -74,7 +74,7 @@ func fatal(msg string, err error) {
 // startAddressSync returns nil when no address server is configured or to
 // be discovered. Otherwise it starts pushing geo objects until ctx is done;
 // a discovered address server is used once it has been found.
-func startAddressSync(ctx context.Context, cfg config.AddressServer, st *store.Store, hub *events.Hub, serverUUID uuid.UUID) *addresssync.Client {
+func startAddressSync(ctx context.Context, cfg config.AddressServer, st *postgres.Store, hub *events.Hub, serverUUID uuid.UUID) *addresssync.Client {
 	if cfg.URL == "" && !cfg.Discover {
 		return nil
 	}
@@ -298,8 +298,8 @@ func serve(
 	return nil
 }
 
-func initStore(ctx context.Context, cfg *config.Config) (*store.Store, error) {
-	st, err := store.NewStore(ctx, cfg.DatabaseURL)
+func initStore(ctx context.Context, cfg *config.Config) (*postgres.Store, error) {
+	st, err := postgres.NewStore(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("connect to postgres: %w", err)
 	}
@@ -321,7 +321,7 @@ func initStore(ctx context.Context, cfg *config.Config) (*store.Store, error) {
 
 // ensureOIDCAdminGroup runs on every startup so the configuration stays
 // authoritative even if the flag was cleared in the UI.
-func ensureOIDCAdminGroup(ctx context.Context, st *store.Store, adminGroup string) error {
+func ensureOIDCAdminGroup(ctx context.Context, st *postgres.Store, adminGroup string) error {
 	if adminGroup == "" {
 		return nil
 	}
@@ -354,7 +354,7 @@ func (a authenticators) providerOrigins() []string {
 	return spa.Origins(a.endpoints.Issuer, a.endpoints.TokenEndpoint, a.endpoints.UserinfoEndpoint)
 }
 
-func newAuthenticators(ctx context.Context, cfg *config.Config, st *store.Store, hub *events.Hub) (authenticators, error) {
+func newAuthenticators(ctx context.Context, cfg *config.Config, st *postgres.Store, hub *events.Hub) (authenticators, error) {
 	discoveryCtx, cancel := context.WithTimeout(ctx, cfg.OIDC.DiscoveryTimeout)
 	defer cancel()
 

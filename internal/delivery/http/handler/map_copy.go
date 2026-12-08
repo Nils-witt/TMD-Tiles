@@ -15,7 +15,7 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
 )
 
@@ -65,7 +65,7 @@ type mapCopyPlan struct {
 
 // planMapCopy reads the optional body and decides what of src the acting user's
 // copy gets.
-func planMapCopy(w http.ResponseWriter, r *http.Request, st *store.Store, src store.MapRecord) (plan mapCopyPlan, ok bool) {
+func planMapCopy(w http.ResponseWriter, r *http.Request, st *postgres.Store, src postgres.MapRecord) (plan mapCopyPlan, ok bool) {
 	var req mapCopyRequest
 
 	body := http.MaxBytesReader(w, r.Body, httputil.MaxJSONBodySize)
@@ -82,7 +82,7 @@ func planMapCopy(w http.ResponseWriter, r *http.Request, st *store.Store, src st
 
 	versions, err := viewableMapVersions(r.Context(), st, src)
 	if err != nil {
-		writeStoreError(w, err, store.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to list map versions")
+		writeStoreError(w, err, postgres.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to list map versions")
 		return mapCopyPlan{}, false
 	}
 
@@ -109,14 +109,14 @@ func planMapCopy(w http.ResponseWriter, r *http.Request, st *store.Store, src st
 // may administer the original, rather than being revealed. A synced map's copy
 // is a local, editable map. A copy made through an MCP token joins the token's
 // map list.
-func MapCopyHandler(st *store.Store, dataRoot string, perms tilearchive.ArchivePerms) http.HandlerFunc {
+func MapCopyHandler(st *postgres.Store, dataRoot string, perms tilearchive.ArchivePerms) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
 		if !ok {
 			return
 		}
 
-		if !RequirePermission(w, r, st, func(p store.Permissions) bool { return p.CanCreate }) {
+		if !RequirePermission(w, r, st, func(p postgres.Permissions) bool { return p.CanCreate }) {
 			return
 		}
 
@@ -142,7 +142,7 @@ func MapCopyHandler(st *store.Store, dataRoot string, perms tilearchive.ArchiveP
 			return
 		}
 
-		m, err := st.CopyMap(r.Context(), store.MapCopy{
+		m, err := st.CopyMap(r.Context(), postgres.MapCopy{
 			SourceID:    id,
 			NewID:       newID,
 			Name:        plan.name,
@@ -154,9 +154,9 @@ func MapCopyHandler(st *store.Store, dataRoot string, perms tilearchive.ArchiveP
 			removeCopyDir(dataRoot, newID)
 
 			switch {
-			case errors.Is(err, store.ErrMapNotFound):
+			case errors.Is(err, postgres.ErrMapNotFound):
 				http.Error(w, "map not found", http.StatusNotFound)
-			case errors.Is(err, store.ErrMapCopyStale):
+			case errors.Is(err, postgres.ErrMapCopyStale):
 				http.Error(w, "the map changed while it was being copied; try again", http.StatusConflict)
 			default:
 				slog.Error("failed to copy map", "map_id", id, "copy_id", newID, "error", err)

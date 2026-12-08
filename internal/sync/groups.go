@@ -8,13 +8,13 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-tiles/internal/events"
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 // syncMapGeoObjectGroups only runs with SyncGeoObjects, since groups only
 // matter with their geo objects. It must run before syncMapGeoObjects, whose
 // memberships reference the groups by name.
-func (s *remoteSyncer) syncMapGeoObjectGroups(ctx context.Context, mapID uuid.UUID, remoteVersions []store.MapVersionRecord) error {
+func (s *remoteSyncer) syncMapGeoObjectGroups(ctx context.Context, mapID uuid.UUID, remoteVersions []postgres.MapVersionRecord) error {
 	if !s.remote.SyncGeoObjects {
 		return nil
 	}
@@ -61,7 +61,7 @@ func (s *remoteSyncer) syncGeoObjectGroupsForVersion(ctx context.Context, mapID 
 	}
 
 	for _, name := range toDelete {
-		if err := s.st.DeleteGeoObjectGroup(ctx, mapID, version, name); err != nil && !errors.Is(err, store.ErrGeoObjectGroupNotFound) {
+		if err := s.st.DeleteGeoObjectGroup(ctx, mapID, version, name); err != nil && !errors.Is(err, postgres.ErrGeoObjectGroupNotFound) {
 			return fmt.Errorf("delete geo object group %q: %w", name, err)
 		}
 	}
@@ -73,8 +73,8 @@ func (s *remoteSyncer) syncGeoObjectGroupsForVersion(ctx context.Context, mapID 
 // and names to delete, ignoring remote groups with invalid names.
 //
 //nolint:dupl // structurally the same as reconcileLayers; both reconcile a named, versioned, timestamped entity by the same rule, and a shared generic helper isn't worth the indirection here
-func reconcileGeoObjectGroups(local, remote []store.GeoObjectGroupInfo) (toUpsert []store.GeoObjectGroupInfo, toDelete []string) {
-	localByName := make(map[string]store.GeoObjectGroupInfo, len(local))
+func reconcileGeoObjectGroups(local, remote []postgres.GeoObjectGroupInfo) (toUpsert []postgres.GeoObjectGroupInfo, toDelete []string) {
+	localByName := make(map[string]postgres.GeoObjectGroupInfo, len(local))
 	for _, l := range local {
 		localByName[l.Name] = l
 	}
@@ -82,7 +82,7 @@ func reconcileGeoObjectGroups(local, remote []store.GeoObjectGroupInfo) (toUpser
 	remoteNames := make(map[string]bool, len(remote))
 
 	for _, r := range remote {
-		if !store.ValidGeoObjectGroupName(r.Name) {
+		if !postgres.ValidGeoObjectGroupName(r.Name) {
 			continue
 		}
 

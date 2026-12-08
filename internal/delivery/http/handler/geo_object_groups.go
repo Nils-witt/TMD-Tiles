@@ -9,7 +9,7 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 const maxGeoObjectGroupColorBodySize = 1 << 10 // 1 KiB
@@ -21,14 +21,14 @@ type geoObjectGroupPath struct {
 }
 
 // resolveGeoObjectGroupPath checks no permission.
-func resolveGeoObjectGroupPath(w http.ResponseWriter, r *http.Request, st *store.Store) (p geoObjectGroupPath, ok bool) {
+func resolveGeoObjectGroupPath(w http.ResponseWriter, r *http.Request, st *postgres.Store) (p geoObjectGroupPath, ok bool) {
 	mapID, ok := httputil.PathUUID(w, r, "id", "map id")
 	if !ok {
 		return geoObjectGroupPath{}, false
 	}
 
 	name := r.PathValue("name")
-	if !store.ValidGeoObjectGroupName(name) {
+	if !postgres.ValidGeoObjectGroupName(name) {
 		http.Error(w, "invalid group name", http.StatusBadRequest)
 		return geoObjectGroupPath{}, false
 	}
@@ -44,7 +44,7 @@ func resolveGeoObjectGroupPath(w http.ResponseWriter, r *http.Request, st *store
 // requireGeoObjectGroupWrite requires can_edit_geo_objects, like the geo
 // objects the groups organize, and a map that isn't synced, since the next sync
 // would overwrite its groups.
-func requireGeoObjectGroupWrite(w http.ResponseWriter, r *http.Request, st *store.Store) (p geoObjectGroupPath, ok bool) {
+func requireGeoObjectGroupWrite(w http.ResponseWriter, r *http.Request, st *postgres.Store) (p geoObjectGroupPath, ok bool) {
 	mapID, ok := httputil.PathUUID(w, r, "id", "map id")
 	if !ok {
 		return geoObjectGroupPath{}, false
@@ -65,7 +65,7 @@ func requireGeoObjectGroupWrite(w http.ResponseWriter, r *http.Request, st *stor
 // /maps/{id}/version/{version}/geo-object-groups.
 //
 //nolint:dupl // structurally the same as resolveLayerPath/requireLayerWrite/MapLayersListHandler; each per-version sub-resource follows this same idiom, and a shared generic helper isn't worth the indirection here
-func GeoObjectGroupsListHandler(st *store.Store) http.HandlerFunc {
+func GeoObjectGroupsListHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		mapID, ok := httputil.PathUUID(w, r, "id", "map id")
 		if !ok {
@@ -95,7 +95,7 @@ func GeoObjectGroupsListHandler(st *store.Store) http.HandlerFunc {
 // /maps/{id}/version/{version}/geo-object-groups/{name}, creating the group or
 // setting its color from the optional "color" query parameter. Groups have no
 // rename: the name is their identity.
-func GeoObjectGroupPutHandler(st *store.Store) http.HandlerFunc {
+func GeoObjectGroupPutHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := requireGeoObjectGroupWrite(w, r, st)
 		if !ok {
@@ -105,7 +105,7 @@ func GeoObjectGroupPutHandler(st *store.Store) http.HandlerFunc {
 		var color *string
 
 		if raw := r.URL.Query().Get("color"); raw != "" {
-			c, err := store.NormalizeGeoObjectGroupColor(raw)
+			c, err := postgres.NormalizeGeoObjectGroupColor(raw)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
@@ -116,7 +116,7 @@ func GeoObjectGroupPutHandler(st *store.Store) http.HandlerFunc {
 
 		info, err := st.SetGeoObjectGroup(r.Context(), p.mapID, p.version, p.name, color, auth.UsernameFromContext(r.Context()))
 		if err != nil {
-			writeStoreError(w, err, store.ErrGeoObjectGroupInvalid, http.StatusNotFound, "version not found", "failed to save geo object group")
+			writeStoreError(w, err, postgres.ErrGeoObjectGroupInvalid, http.StatusNotFound, "version not found", "failed to save geo object group")
 			return
 		}
 
@@ -131,7 +131,7 @@ func GeoObjectGroupPutHandler(st *store.Store) http.HandlerFunc {
 // "#rrggbb"} or {"color": null}.
 //
 //nolint:dupl // structurally the same as MapLayerColorPutHandler; each per-version sub-resource's color endpoint follows this same idiom, and a shared generic helper isn't worth the indirection here
-func GeoObjectGroupColorPutHandler(st *store.Store) http.HandlerFunc {
+func GeoObjectGroupColorPutHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := requireGeoObjectGroupWrite(w, r, st)
 		if !ok {
@@ -145,7 +145,7 @@ func GeoObjectGroupColorPutHandler(st *store.Store) http.HandlerFunc {
 
 		info, err := st.SetGeoObjectGroupColor(r.Context(), p.mapID, p.version, p.name, color, auth.UsernameFromContext(r.Context()))
 		if err != nil {
-			writeStoreError(w, err, store.ErrGeoObjectGroupNotFound, http.StatusNotFound, "geo object group not found", "failed to save geo object group color")
+			writeStoreError(w, err, postgres.ErrGeoObjectGroupNotFound, http.StatusNotFound, "geo object group not found", "failed to save geo object group color")
 			return
 		}
 
@@ -156,14 +156,14 @@ func GeoObjectGroupColorPutHandler(st *store.Store) http.HandlerFunc {
 }
 
 func readGeoObjectGroupColorBody(w http.ResponseWriter, r *http.Request) (color *string, ok bool) {
-	return readColorBody(w, r, maxGeoObjectGroupColorBodySize, store.NormalizeGeoObjectGroupColor)
+	return readColorBody(w, r, maxGeoObjectGroupColorBodySize, postgres.NormalizeGeoObjectGroupColor)
 }
 
 // GeoObjectGroupDeleteHandler serves DELETE
 // /maps/{id}/version/{version}/geo-object-groups/{name}, ungrouping its geo
 // objects. Like geo objects, it requires can_delete_geo_objects rather than
 // can_edit_geo_objects.
-func GeoObjectGroupDeleteHandler(st *store.Store) http.HandlerFunc {
+func GeoObjectGroupDeleteHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		mapID, ok := httputil.PathUUID(w, r, "id", "map id")
 		if !ok {
@@ -184,7 +184,7 @@ func GeoObjectGroupDeleteHandler(st *store.Store) http.HandlerFunc {
 		}
 
 		if err := st.DeleteGeoObjectGroup(r.Context(), p.mapID, p.version, p.name); err != nil {
-			writeStoreError(w, err, store.ErrGeoObjectGroupNotFound, http.StatusNotFound, "geo object group not found", "failed to delete geo object group")
+			writeStoreError(w, err, postgres.ErrGeoObjectGroupNotFound, http.StatusNotFound, "geo object group not found", "failed to delete geo object group")
 			return
 		}
 

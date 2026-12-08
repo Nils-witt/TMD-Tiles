@@ -12,7 +12,7 @@ import (
 
 	"nilswitt.dev/tmd-tiles/internal/config"
 	"nilswitt.dev/tmd-tiles/internal/events"
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 // logoutOrigin names this server in the logouts it announces.
@@ -21,7 +21,7 @@ const logoutOrigin = "tiles"
 // startLogouts loads the logouts still in effect and keeps them in sync until
 // ctx is done; with an AMQP URL it also shares them with the other services.
 // verifier checks the back-channel logout tokens sent to this server.
-func startLogouts(ctx context.Context, cfg config.Logout, verifier logout.TokenVerifier, st *store.Store, hub *events.Hub, instanceName string) (*logout.Service, error) {
+func startLogouts(ctx context.Context, cfg config.Logout, verifier logout.TokenVerifier, st *postgres.Store, hub *events.Hub, instanceName string) (*logout.Service, error) {
 	deps := logout.Deps{
 		Origin:    logoutOrigin,
 		Verifier:  verifier,
@@ -65,7 +65,7 @@ func startLogouts(ctx context.Context, cfg config.Logout, verifier logout.TokenV
 // user here, so its connections stay open until they reconnect, when the
 // refused token fails.
 type sessionEnder struct {
-	st  *store.Store
+	st  *postgres.Store
 	hub *events.Hub
 }
 
@@ -76,7 +76,7 @@ func (e sessionEnder) EndForLogout(ctx context.Context, l logout.Logout, _ time.
 	}
 
 	username, err := e.st.FindUserByOIDCSubject(ctx, l.Subject)
-	if errors.Is(err, store.ErrUserNotFound) {
+	if errors.Is(err, postgres.ErrUserNotFound) {
 		return 0, nil
 	}
 

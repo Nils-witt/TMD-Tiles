@@ -12,14 +12,14 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 // syncManager keeps webserver from importing internal/sync.
 type syncManager interface {
 	Trigger(id uuid.UUID) error
-	Logs(id uuid.UUID) []store.SyncLogEntry
-	ListRemoteMaps(ctx context.Context, id uuid.UUID) ([]store.MapRecord, error)
+	Logs(id uuid.UUID) []postgres.SyncLogEntry
+	ListRemoteMaps(ctx context.Context, id uuid.UUID) ([]postgres.MapRecord, error)
 	// Reconcile starts workers for new enabled remotes at once.
 	Reconcile(ctx context.Context)
 }
@@ -38,8 +38,8 @@ type syncRemoteRequest struct {
 }
 
 // input converts a decoded request into the store's input for actor.
-func (req syncRemoteRequest) input(actor string) store.SyncRemoteInput {
-	return store.SyncRemoteInput{
+func (req syncRemoteRequest) input(actor string) postgres.SyncRemoteInput {
+	return postgres.SyncRemoteInput{
 		Name:            req.Name,
 		BaseURL:         req.BaseURL,
 		PollIntervalSec: req.PollIntervalSec,
@@ -52,7 +52,7 @@ func (req syncRemoteRequest) input(actor string) store.SyncRemoteInput {
 }
 
 // SyncRemotesListHandler serves GET /sync/remotes (admin-only).
-func SyncRemotesListHandler(st *store.Store) http.HandlerFunc {
+func SyncRemotesListHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		remotes, err := st.ListSyncRemotes(r.Context())
 		if err != nil {
@@ -67,7 +67,7 @@ func SyncRemotesListHandler(st *store.Store) http.HandlerFunc {
 // SyncRemoteCreateHandler serves POST /sync/remotes (admin-only) and starts an
 // enabled remote's sync at once. The base URL must use https unless allowHTTP
 // is set (see httputil.ValidateBaseURL).
-func SyncRemoteCreateHandler(st *store.Store, mgr syncManager, allowHTTP bool) http.HandlerFunc {
+func SyncRemoteCreateHandler(st *postgres.Store, mgr syncManager, allowHTTP bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req syncRemoteRequest
 		if !httputil.DecodeJSON(w, r, &req) {
@@ -149,7 +149,7 @@ func parseUUIDList(w http.ResponseWriter, raw []string) ([]uuid.UUID, bool) {
 }
 
 // SyncRemoteGetHandler serves GET /sync/remotes/{id} (admin-only).
-func SyncRemoteGetHandler(st *store.Store) http.HandlerFunc {
+func SyncRemoteGetHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "sync remote id")
 		if !ok {
@@ -158,7 +158,7 @@ func SyncRemoteGetHandler(st *store.Store) http.HandlerFunc {
 
 		sr, err := st.GetSyncRemote(r.Context(), id)
 		if err != nil {
-			writeStoreError(w, err, store.ErrSyncRemoteNotFound, http.StatusNotFound, "sync remote not found", "failed to get sync remote")
+			writeStoreError(w, err, postgres.ErrSyncRemoteNotFound, http.StatusNotFound, "sync remote not found", "failed to get sync remote")
 			return
 		}
 
@@ -168,7 +168,7 @@ func SyncRemoteGetHandler(st *store.Store) http.HandlerFunc {
 
 // SyncRemoteUpdateHandler serves PUT /sync/remotes/{id} (admin-only), with the
 // same base URL rule as SyncRemoteCreateHandler.
-func SyncRemoteUpdateHandler(st *store.Store, allowHTTP bool) http.HandlerFunc {
+func SyncRemoteUpdateHandler(st *postgres.Store, allowHTTP bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "sync remote id")
 		if !ok {
@@ -197,7 +197,7 @@ func SyncRemoteUpdateHandler(st *store.Store, allowHTTP bool) http.HandlerFunc {
 
 		sr, err := st.UpdateSyncRemote(r.Context(), id, req.input(auth.UsernameFromContext(r.Context())))
 		if err != nil {
-			writeStoreError(w, err, store.ErrSyncRemoteNotFound, http.StatusNotFound, "sync remote not found", "failed to update sync remote")
+			writeStoreError(w, err, postgres.ErrSyncRemoteNotFound, http.StatusNotFound, "sync remote not found", "failed to update sync remote")
 			return
 		}
 
@@ -217,7 +217,7 @@ func SyncRemoteUpdateHandler(st *store.Store, allowHTTP bool) http.HandlerFunc {
 // SyncRemoteDeleteHandler serves DELETE /sync/remotes/{id} (admin-only).
 //
 //nolint:dupl // structurally the same simple "delete by id" handler as GroupDeleteHandler; each entity's own delete endpoint follows this same idiom throughout the package, and a shared generic helper isn't worth the indirection for a handful of lines
-func SyncRemoteDeleteHandler(st *store.Store) http.HandlerFunc {
+func SyncRemoteDeleteHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "sync remote id")
 		if !ok {
@@ -225,7 +225,7 @@ func SyncRemoteDeleteHandler(st *store.Store) http.HandlerFunc {
 		}
 
 		if err := st.DeleteSyncRemote(r.Context(), id); err != nil {
-			writeStoreError(w, err, store.ErrSyncRemoteNotFound, http.StatusNotFound, "sync remote not found", "failed to delete sync remote")
+			writeStoreError(w, err, postgres.ErrSyncRemoteNotFound, http.StatusNotFound, "sync remote not found", "failed to delete sync remote")
 			return
 		}
 
@@ -236,7 +236,7 @@ func SyncRemoteDeleteHandler(st *store.Store) http.HandlerFunc {
 }
 
 // SyncRemoteTriggerHandler serves POST /sync/remotes/{id}/trigger (admin-only).
-func SyncRemoteTriggerHandler(st *store.Store, mgr syncManager) http.HandlerFunc {
+func SyncRemoteTriggerHandler(st *postgres.Store, mgr syncManager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "sync remote id")
 		if !ok {
@@ -279,7 +279,7 @@ func SyncRemoteRemoteMapsHandler(mgr syncManager) http.HandlerFunc {
 
 		maps, err := mgr.ListRemoteMaps(r.Context(), id)
 		if err != nil {
-			if errors.Is(err, store.ErrSyncRemoteNotFound) {
+			if errors.Is(err, postgres.ErrSyncRemoteNotFound) {
 				http.Error(w, "sync remote not found", http.StatusNotFound)
 				return
 			}
@@ -295,7 +295,7 @@ func SyncRemoteRemoteMapsHandler(mgr syncManager) http.HandlerFunc {
 
 // SyncRemoteSelectedMapsHandler serves GET /sync/remotes/{id}/selected-maps
 // (admin-only).
-func SyncRemoteSelectedMapsHandler(st *store.Store) http.HandlerFunc {
+func SyncRemoteSelectedMapsHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "sync remote id")
 		if !ok {

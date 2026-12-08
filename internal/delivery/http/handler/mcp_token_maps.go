@@ -10,15 +10,15 @@ import (
 
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/kittokens"
-	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 // addCreatedMapToMCPToken lets an MCP token limited to a list of maps reach
 // the map it just created or copied: without it, the token couldn't even
 // read what it made. A failure is logged, not answered, since the map
 // exists already.
-func addCreatedMapToMCPToken(r *http.Request, st *store.Store, mapID uuid.UUID) {
+func addCreatedMapToMCPToken(r *http.Request, st *postgres.Store, mapID uuid.UUID) {
 	token, ok := auth.MCPTokenFromContext(r.Context())
 	if !ok || slices.Contains(token.Scopes, kittokens.ScopeAllMaps) {
 		return
@@ -27,7 +27,7 @@ func addCreatedMapToMCPToken(r *http.Request, st *store.Store, mapID uuid.UUID) 
 	scope := kittokens.MapScope(mapID)
 
 	err := st.AddMCPTokenScope(r.Context(), token.ID, scope, kittokens.ScopeAllMaps)
-	if errors.Is(err, store.ErrMCPTokenNotFound) {
+	if errors.Is(err, postgres.ErrMCPTokenNotFound) {
 		return
 	}
 

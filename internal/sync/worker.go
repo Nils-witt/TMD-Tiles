@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
 )
 
@@ -20,10 +20,10 @@ const defaultPollInterval = 5 * time.Minute
 // remoteWorker is the long-running loop for one remote. Each pass gets a fresh
 // remoteSyncer with its own Client.
 type remoteWorker struct {
-	st         *store.Store
+	st         *postgres.Store
 	dataRoot   string
 	perms      tilearchive.ArchivePerms
-	remote     store.SyncRemote
+	remote     postgres.SyncRemote
 	privateKey *rsa.PrivateKey
 	serverUUID uuid.UUID
 	logs       *LogStore
@@ -81,7 +81,7 @@ func (w *remoteWorker) runOnce(ctx context.Context) {
 		client:   w.newClient(),
 		remote:   w.remote,
 		// Manager.reconcile made sure this account exists.
-		actor: store.SyncUsername,
+		actor: postgres.SyncUsername,
 		logs:  w.logs,
 	}
 

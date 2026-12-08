@@ -7,12 +7,12 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-tiles/internal/events"
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 // publishSynced must only be called when something changed: syncs poll on a
 // timer, so unconditional notices would make every client refetch each tick.
-func publishSynced(st *store.Store, entity string, mapID uuid.UUID, version string) {
+func publishSynced(st *postgres.Store, entity string, mapID uuid.UUID, version string) {
 	st.PublishEvent(events.Event{
 		Type:    events.TypeChange,
 		Entity:  entity,
@@ -26,22 +26,22 @@ func publishSynced(st *store.Store, entity string, mapID uuid.UUID, version stri
 // mapChange lets syncMap publish one notice at the end, even when it bails out
 // part-way, since what it applied is real.
 type mapChange struct {
-	st     *store.Store
+	st     *postgres.Store
 	id     uuid.UUID
-	before store.MapRecord
+	before postgres.MapRecord
 	isNew  bool // the map didn't exist locally before this pass
 	known  bool // before is valid (the lookup didn't fail for another reason)
 	pulled bool // at least one version was downloaded
 }
 
-func beginMapChange(ctx context.Context, st *store.Store, id uuid.UUID) *mapChange {
+func beginMapChange(ctx context.Context, st *postgres.Store, id uuid.UUID) *mapChange {
 	before, err := st.GetMap(ctx, id)
 
 	return &mapChange{
 		st:     st,
 		id:     id,
 		before: before,
-		isNew:  errors.Is(err, store.ErrMapNotFound),
+		isNew:  errors.Is(err, postgres.ErrMapNotFound),
 		known:  err == nil,
 	}
 }
@@ -60,7 +60,7 @@ func (c *mapChange) publish(ctx context.Context) {
 }
 
 // sameMapState ignores updated_at, which every sync bumps.
-func sameMapState(a, b store.MapRecord) bool {
+func sameMapState(a, b postgres.MapRecord) bool {
 	return a.Name == b.Name &&
 		a.Description == b.Description &&
 		a.CurrentVersion == b.CurrentVersion &&

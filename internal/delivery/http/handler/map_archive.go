@@ -13,7 +13,7 @@ import (
 	"github.com/google/uuid"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
 )
 
@@ -107,7 +107,7 @@ func streamVersionArchive(w http.ResponseWriter, versionDir string) {
 
 // MapVersionArchiveHandler serves GET /maps/{id}/version/{version}/archive for
 // sync pullers.
-func MapVersionArchiveHandler(st *store.Store, dataRoot string) http.HandlerFunc {
+func MapVersionArchiveHandler(st *postgres.Store, dataRoot string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
 		if !ok {
@@ -129,7 +129,7 @@ func MapVersionArchiveHandler(st *store.Store, dataRoot string) http.HandlerFunc
 
 // MapVersionDownloadHandler serves GET /maps/{id}/version/{version}/download
 // for the UI, admin-only through guardAdmin.
-func MapVersionDownloadHandler(st *store.Store, dataRoot string) http.HandlerFunc {
+func MapVersionDownloadHandler(st *postgres.Store, dataRoot string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
 		if !ok {

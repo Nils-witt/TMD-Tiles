@@ -9,43 +9,43 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-tiles/internal/events"
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 // fakeStore holds maps and the current version's geo objects in memory.
 type fakeStore struct {
 	mu      sync.Mutex
-	maps    map[uuid.UUID]store.MapRecord
-	objects map[uuid.UUID][]store.GeoObjectRecord
-	states  map[uuid.UUID]store.AddressSyncState
+	maps    map[uuid.UUID]postgres.MapRecord
+	objects map[uuid.UUID][]postgres.GeoObjectRecord
+	states  map[uuid.UUID]postgres.AddressSyncState
 	events  []events.Event
 }
 
 func newFakeStore() *fakeStore {
 	return &fakeStore{
-		maps:    map[uuid.UUID]store.MapRecord{},
-		objects: map[uuid.UUID][]store.GeoObjectRecord{},
-		states:  map[uuid.UUID]store.AddressSyncState{},
+		maps:    map[uuid.UUID]postgres.MapRecord{},
+		objects: map[uuid.UUID][]postgres.GeoObjectRecord{},
+		states:  map[uuid.UUID]postgres.AddressSyncState{},
 	}
 }
 
-func (f *fakeStore) GetMap(_ context.Context, id uuid.UUID) (store.MapRecord, error) {
+func (f *fakeStore) GetMap(_ context.Context, id uuid.UUID) (postgres.MapRecord, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	m, ok := f.maps[id]
 	if !ok {
-		return store.MapRecord{}, store.ErrMapNotFound
+		return postgres.MapRecord{}, postgres.ErrMapNotFound
 	}
 
 	return m, nil
 }
 
-func (f *fakeStore) ListAddressSyncMaps(context.Context) ([]store.MapRecord, error) {
+func (f *fakeStore) ListAddressSyncMaps(context.Context) ([]postgres.MapRecord, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	enabled := []store.MapRecord{}
+	enabled := []postgres.MapRecord{}
 
 	for _, m := range f.maps {
 		if m.AddressSyncEnabled {
@@ -56,11 +56,11 @@ func (f *fakeStore) ListAddressSyncMaps(context.Context) ([]store.MapRecord, err
 	return enabled, nil
 }
 
-func (f *fakeStore) ListGeoObjects(_ context.Context, mapID uuid.UUID, version string, _ store.GeoObjectFilter) ([]store.GeoObjectRecord, error) {
+func (f *fakeStore) ListGeoObjects(_ context.Context, mapID uuid.UUID, version string, _ postgres.GeoObjectFilter) ([]postgres.GeoObjectRecord, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	objects := []store.GeoObjectRecord{}
+	objects := []postgres.GeoObjectRecord{}
 
 	for _, obj := range f.objects[mapID] {
 		if obj.Version == version {
@@ -71,7 +71,7 @@ func (f *fakeStore) ListGeoObjects(_ context.Context, mapID uuid.UUID, version s
 	return objects, nil
 }
 
-func (f *fakeStore) SetAddressSyncState(_ context.Context, state store.AddressSyncState) error {
+func (f *fakeStore) SetAddressSyncState(_ context.Context, state postgres.AddressSyncState) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 

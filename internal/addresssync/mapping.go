@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 // externalIDScheme starts every external ID this package writes.
@@ -71,7 +71,7 @@ func parseHouseNumber(s string) (number int, addition string, ok bool) {
 // selectStreet picks the street of obj from candidates found by name: its
 // name must match in full and, when obj names a city or district, so must
 // they, all case-insensitively. It returns false unless exactly one matches.
-func selectStreet(obj store.GeoObjectRecord, candidates []Street) (Street, bool) {
+func selectStreet(obj postgres.GeoObjectRecord, candidates []Street) (Street, bool) {
 	var (
 		found Street
 		count int
@@ -110,7 +110,7 @@ func selectHouseNumber(addition string, candidates []HouseNumber) (HouseNumber, 
 
 // toInput is the address server's version of obj, grouped under the map's
 // name.
-func toInput(obj store.GeoObjectRecord, mapName string, streetID uuid.UUID, houseNumberID *uuid.UUID) GeoObjectInput {
+func toInput(obj postgres.GeoObjectRecord, mapName string, streetID uuid.UUID, houseNumberID *uuid.UUID) GeoObjectInput {
 	name := obj.Name
 	if name == "" {
 		name = obj.UUID.String()

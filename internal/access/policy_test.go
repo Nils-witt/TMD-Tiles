@@ -11,8 +11,8 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/access"
 	"nilswitt.dev/tmd-tiles/internal/access/accesstest"
 	"nilswitt.dev/tmd-tiles/internal/auth"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/kittokens"
-	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 const (
@@ -49,11 +49,11 @@ func policy(failing bool) access.Policy {
 	}
 
 	return access.New(&accesstest.Store{
-		Maps: map[uuid.UUID]store.MapRecord{
+		Maps: map[uuid.UUID]postgres.MapRecord{
 			mapPrivate: {UUID: mapPrivate, Owner: userAlice, CurrentVersion: "2"},
 			mapPublic:  {UUID: mapPublic, Owner: userAlice, CurrentVersion: "1", VisibleToAll: true},
 		},
-		Permissions: map[string]store.Permissions{
+		Permissions: map[string]postgres.Permissions{
 			userAdmin:   {IsAdmin: true},
 			userEditor:  {CanEdit: true},
 			userCreator: {CanCreate: true},
@@ -64,7 +64,7 @@ func policy(failing bool) access.Policy {
 			userViewer:  {},
 			userNobody:  {},
 		},
-		MapPermissions: map[accesstest.MapUser]store.MapPermission{
+		MapPermissions: map[accesstest.MapUser]postgres.MapPermission{
 			{MapID: mapPrivate, Username: userGranted}: {CanEdit: true},
 			{MapID: mapPrivate, Username: userViewer}:  {CanView: true},
 		},
@@ -149,22 +149,22 @@ func TestPolicy_ScopeAllows(t *testing.T) {
 func TestPolicy_FilterMapsByScope(t *testing.T) {
 	t.Parallel()
 
-	public, missing := store.MapRecord{UUID: mapPublic}, store.MapRecord{UUID: mapMissing}
+	public, missing := postgres.MapRecord{UUID: mapPublic}, postgres.MapRecord{UUID: mapMissing}
 
 	tests := []struct {
 		name    string
 		p       access.Principal
 		failing bool
-		want    []store.MapRecord
+		want    []postgres.MapRecord
 		wantErr bool
 	}{
-		{"login token keeps all", user(userAlice), false, []store.MapRecord{public, missing}, false},
-		{"mcp token keeps its listed maps", withToken(userAlice, kittokens.Grants{MapIDs: []uuid.UUID{mapMissing}}), false, []store.MapRecord{missing}, false},
-		{"mcp token without maps keeps none", withToken(userAlice, kittokens.Grants{}), false, []store.MapRecord{}, false},
-		{"mcp token for all maps keeps all", withToken(userAlice, kittokens.Grants{AllMaps: true}), false, []store.MapRecord{public, missing}, false},
-		{"scoped api key keeps the maps in its scope", withKey(userAlice, keyScoped), false, []store.MapRecord{public}, false},
-		{"api key scoped to no map keeps none", withKey(userAlice, keyNoMaps), false, []store.MapRecord{}, false},
-		{"unscoped api key keeps all", withKey(userAlice, uuid.New()), false, []store.MapRecord{public, missing}, false},
+		{"login token keeps all", user(userAlice), false, []postgres.MapRecord{public, missing}, false},
+		{"mcp token keeps its listed maps", withToken(userAlice, kittokens.Grants{MapIDs: []uuid.UUID{mapMissing}}), false, []postgres.MapRecord{missing}, false},
+		{"mcp token without maps keeps none", withToken(userAlice, kittokens.Grants{}), false, []postgres.MapRecord{}, false},
+		{"mcp token for all maps keeps all", withToken(userAlice, kittokens.Grants{AllMaps: true}), false, []postgres.MapRecord{public, missing}, false},
+		{"scoped api key keeps the maps in its scope", withKey(userAlice, keyScoped), false, []postgres.MapRecord{public}, false},
+		{"api key scoped to no map keeps none", withKey(userAlice, keyNoMaps), false, []postgres.MapRecord{}, false},
+		{"unscoped api key keeps all", withKey(userAlice, uuid.New()), false, []postgres.MapRecord{public, missing}, false},
 		{"api key lookup fails", withKey(userAlice, keyScoped), true, nil, true},
 	}
 
@@ -172,7 +172,7 @@ func TestPolicy_FilterMapsByScope(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := policy(tt.failing).FilterMapsByScope(t.Context(), tt.p, []store.MapRecord{public, missing})
+			got, err := policy(tt.failing).FilterMapsByScope(t.Context(), tt.p, []postgres.MapRecord{public, missing})
 			if (err != nil) != tt.wantErr || !slices.Equal(got, tt.want) {
 				t.Errorf("FilterMapsByScope() = %v, %v, want %v (error: %v)", got, err, tt.want, tt.wantErr)
 			}
@@ -261,14 +261,14 @@ func TestPolicy_CanAdminMap(t *testing.T) {
 func TestPolicy_CanViewMap(t *testing.T) {
 	t.Parallel()
 
-	private := store.MapRecord{UUID: mapPrivate, Owner: userAlice}
-	public := store.MapRecord{UUID: mapPublic, Owner: userAlice, VisibleToAll: true}
+	private := postgres.MapRecord{UUID: mapPrivate, Owner: userAlice}
+	public := postgres.MapRecord{UUID: mapPublic, Owner: userAlice, VisibleToAll: true}
 
 	tests := []struct {
 		name     string
 		p        access.Principal
 		failing  bool
-		m        store.MapRecord
+		m        postgres.MapRecord
 		want     bool
 		wantUser bool // UserCanViewMap's answer, which ignores the credential's scope
 		wantErr  bool
@@ -337,8 +337,8 @@ func TestPolicy_CanViewVersion(t *testing.T) {
 			got, err := policy(tt.failing).CanViewVersion(t.Context(), tt.p, tt.mapID, tt.version)
 			check(t, got, err, tt.want, tt.wantErr)
 
-			if notFound := errors.Is(err, store.ErrMapNotFound); notFound != tt.wantNotFound {
-				t.Errorf("errors.Is(%v, store.ErrMapNotFound) = %v, want %v", err, notFound, tt.wantNotFound)
+			if notFound := errors.Is(err, postgres.ErrMapNotFound); notFound != tt.wantNotFound {
+				t.Errorf("errors.Is(%v, postgres.ErrMapNotFound) = %v, want %v", err, notFound, tt.wantNotFound)
 			}
 		})
 	}
@@ -347,7 +347,7 @@ func TestPolicy_CanViewVersion(t *testing.T) {
 func TestPolicy_ViewableVersions(t *testing.T) {
 	t.Parallel()
 
-	m := store.MapRecord{UUID: mapPrivate, Owner: userAlice, CurrentVersion: "2"}
+	m := postgres.MapRecord{UUID: mapPrivate, Owner: userAlice, CurrentVersion: "2"}
 
 	tests := []struct {
 		name    string
@@ -371,7 +371,7 @@ func TestPolicy_ViewableVersions(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			versions := []store.MapVersionRecord{{Version: "3"}, {Version: "2"}, {Version: "1"}}
+			versions := []postgres.MapVersionRecord{{Version: "3"}, {Version: "2"}, {Version: "1"}}
 
 			got, err := policy(tt.failing).ViewableVersions(t.Context(), tt.p, m, versions)
 			if (err != nil) != tt.wantErr {

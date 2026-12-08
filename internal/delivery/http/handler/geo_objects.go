@@ -11,7 +11,7 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 type geoObjectRequest struct {
@@ -30,8 +30,8 @@ type geoObjectRequest struct {
 
 // input converts a decoded request into the store's input for actor. Latitude
 // and longitude must be set, which decodeGeoObjectRequest guarantees.
-func (req geoObjectRequest) input(actor string) store.GeoObjectInput {
-	return store.GeoObjectInput{
+func (req geoObjectRequest) input(actor string) postgres.GeoObjectInput {
+	return postgres.GeoObjectInput{
 		Name:         req.Name,
 		ExternalID:   req.ExternalID,
 		Latitude:     *req.Latitude,
@@ -68,25 +68,25 @@ func decodeGeoObjectRequest(w http.ResponseWriter, r *http.Request) (req geoObje
 
 // geoObjectFilterFromQuery answers 400 unless minLat/maxLat/minLon/maxLon are
 // all given or none.
-func geoObjectFilterFromQuery(w http.ResponseWriter, r *http.Request) (filter store.GeoObjectFilter, ok bool) {
+func geoObjectFilterFromQuery(w http.ResponseWriter, r *http.Request) (filter postgres.GeoObjectFilter, ok bool) {
 	minLat, ok := httputil.QueryFloatParam(w, r, "minLat")
 	if !ok {
-		return store.GeoObjectFilter{}, false
+		return postgres.GeoObjectFilter{}, false
 	}
 
 	maxLat, ok := httputil.QueryFloatParam(w, r, "maxLat")
 	if !ok {
-		return store.GeoObjectFilter{}, false
+		return postgres.GeoObjectFilter{}, false
 	}
 
 	minLon, ok := httputil.QueryFloatParam(w, r, "minLon")
 	if !ok {
-		return store.GeoObjectFilter{}, false
+		return postgres.GeoObjectFilter{}, false
 	}
 
 	maxLon, ok := httputil.QueryFloatParam(w, r, "maxLon")
 	if !ok {
-		return store.GeoObjectFilter{}, false
+		return postgres.GeoObjectFilter{}, false
 	}
 
 	given := 0
@@ -99,10 +99,10 @@ func geoObjectFilterFromQuery(w http.ResponseWriter, r *http.Request) (filter st
 
 	if given != 0 && given != 4 {
 		http.Error(w, "minLat, maxLat, minLon, and maxLon must be given together", http.StatusBadRequest)
-		return store.GeoObjectFilter{}, false
+		return postgres.GeoObjectFilter{}, false
 	}
 
-	return store.GeoObjectFilter{
+	return postgres.GeoObjectFilter{
 		Name:         r.URL.Query().Get("name"),
 		ExternalID:   r.URL.Query().Get("externalId"),
 		Street:       r.URL.Query().Get("street"),
@@ -118,7 +118,7 @@ func geoObjectFilterFromQuery(w http.ResponseWriter, r *http.Request) (filter st
 }
 
 // GeoObjectsListHandler serves GET /maps/{id}/version/{version}/geo-objects.
-func GeoObjectsListHandler(st *store.Store) http.HandlerFunc {
+func GeoObjectsListHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		mapID, ok := httputil.PathUUID(w, r, "id", "map id")
 		if !ok {
@@ -152,7 +152,7 @@ func GeoObjectsListHandler(st *store.Store) http.HandlerFunc {
 // GeoObjectCreateHandler serves POST /maps/{id}/version/{version}/geo-objects.
 // It requires can_edit_geo_objects, which is separate from can_edit so it can
 // be granted without editing the map itself.
-func GeoObjectCreateHandler(st *store.Store) http.HandlerFunc {
+func GeoObjectCreateHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		mapID, ok := httputil.PathUUID(w, r, "id", "map id")
 		if !ok {
@@ -179,12 +179,12 @@ func GeoObjectCreateHandler(st *store.Store) http.HandlerFunc {
 
 		g, err := st.CreateGeoObject(r.Context(), mapID, version, req.input(auth.UsernameFromContext(r.Context())))
 		if err != nil {
-			if errors.Is(err, store.ErrGeoObjectGroupInvalid) {
+			if errors.Is(err, postgres.ErrGeoObjectGroupInvalid) {
 				http.Error(w, "unknown geo object group", http.StatusBadRequest)
 				return
 			}
 
-			writeStoreError(w, err, store.ErrGeoObjectInvalid, http.StatusBadRequest, "map or version does not exist", "failed to create geo object")
+			writeStoreError(w, err, postgres.ErrGeoObjectInvalid, http.StatusBadRequest, "map or version does not exist", "failed to create geo object")
 
 			return
 		}
@@ -198,16 +198,16 @@ func GeoObjectCreateHandler(st *store.Store) http.HandlerFunc {
 // getScopedGeoObject answers 404 for an object of another map or version,
 // keeping the URL's scoping honest even though the uuid alone is the primary
 // key.
-func getScopedGeoObject(w http.ResponseWriter, r *http.Request, st *store.Store, mapID uuid.UUID, version string, id uuid.UUID) (g store.GeoObjectRecord, ok bool) {
+func getScopedGeoObject(w http.ResponseWriter, r *http.Request, st *postgres.Store, mapID uuid.UUID, version string, id uuid.UUID) (g postgres.GeoObjectRecord, ok bool) {
 	g, err := st.GetGeoObject(r.Context(), id)
 	if err != nil {
-		writeStoreError(w, err, store.ErrGeoObjectNotFound, http.StatusNotFound, "geo object not found", "failed to get geo object")
-		return store.GeoObjectRecord{}, false
+		writeStoreError(w, err, postgres.ErrGeoObjectNotFound, http.StatusNotFound, "geo object not found", "failed to get geo object")
+		return postgres.GeoObjectRecord{}, false
 	}
 
 	if g.MapUUID != mapID || g.Version != version {
 		http.Error(w, "geo object not found", http.StatusNotFound)
-		return store.GeoObjectRecord{}, false
+		return postgres.GeoObjectRecord{}, false
 	}
 
 	return g, true
@@ -215,7 +215,7 @@ func getScopedGeoObject(w http.ResponseWriter, r *http.Request, st *store.Store,
 
 // GeoObjectGetHandler serves GET
 // /maps/{id}/version/{version}/geo-objects/{objectId}.
-func GeoObjectGetHandler(st *store.Store) http.HandlerFunc {
+func GeoObjectGetHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		mapID, ok := httputil.PathUUID(w, r, "id", "map id")
 		if !ok {
@@ -245,7 +245,7 @@ func GeoObjectGetHandler(st *store.Store) http.HandlerFunc {
 
 // GeoObjectUpdateHandler serves PUT
 // /maps/{id}/version/{version}/geo-objects/{objectId}.
-func GeoObjectUpdateHandler(st *store.Store) http.HandlerFunc {
+func GeoObjectUpdateHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		mapID, ok := httputil.PathUUID(w, r, "id", "map id")
 		if !ok {
@@ -277,12 +277,12 @@ func GeoObjectUpdateHandler(st *store.Store) http.HandlerFunc {
 
 		g, err := st.UpdateGeoObject(r.Context(), mapID, version, id, req.input(auth.UsernameFromContext(r.Context())))
 		if err != nil {
-			if errors.Is(err, store.ErrGeoObjectGroupInvalid) {
+			if errors.Is(err, postgres.ErrGeoObjectGroupInvalid) {
 				http.Error(w, "unknown geo object group", http.StatusBadRequest)
 				return
 			}
 
-			writeStoreError(w, err, store.ErrGeoObjectNotFound, http.StatusNotFound, "geo object not found", "failed to update geo object")
+			writeStoreError(w, err, postgres.ErrGeoObjectNotFound, http.StatusNotFound, "geo object not found", "failed to update geo object")
 
 			return
 		}
@@ -295,7 +295,7 @@ func GeoObjectUpdateHandler(st *store.Store) http.HandlerFunc {
 
 // GeoObjectDeleteHandler serves DELETE
 // /maps/{id}/version/{version}/geo-objects/{objectId}.
-func GeoObjectDeleteHandler(st *store.Store) http.HandlerFunc {
+func GeoObjectDeleteHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		mapID, ok := httputil.PathUUID(w, r, "id", "map id")
 		if !ok {
@@ -321,7 +321,7 @@ func GeoObjectDeleteHandler(st *store.Store) http.HandlerFunc {
 		}
 
 		if err := st.DeleteGeoObject(r.Context(), mapID, version, id); err != nil {
-			writeStoreError(w, err, store.ErrGeoObjectNotFound, http.StatusNotFound, "geo object not found", "failed to delete geo object")
+			writeStoreError(w, err, postgres.ErrGeoObjectNotFound, http.StatusNotFound, "geo object not found", "failed to delete geo object")
 			return
 		}
 

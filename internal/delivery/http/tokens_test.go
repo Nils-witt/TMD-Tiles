@@ -18,8 +18,8 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler"
 	"nilswitt.dev/tmd-tiles/internal/events"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/kittokens"
-	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 const (
@@ -52,7 +52,7 @@ type tokenUser struct {
 // group) and a regular user.
 type tokenEnv struct {
 	handler  http.Handler
-	st       *store.Store
+	st       *postgres.Store
 	services kittokens.Services
 
 	admin, user tokenUser
@@ -70,7 +70,7 @@ func newTokenEnv(t *testing.T) tokenEnv {
 		t.Skip("TEST_DATABASE_URL not set; skipping database integration test")
 	}
 
-	st, err := store.NewStore(t.Context(), dsn)
+	st, err := postgres.NewStore(t.Context(), dsn)
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
@@ -87,8 +87,8 @@ func newTokenEnv(t *testing.T) tokenEnv {
 	}
 
 	env := tokenEnv{st: st, services: services}
-	env.admin = env.mustCreateTokenUser(t, store.Permissions{IsAdmin: true, CanCreate: true})
-	env.user = env.mustCreateTokenUser(t, store.Permissions{})
+	env.admin = env.mustCreateTokenUser(t, postgres.Permissions{IsAdmin: true, CanCreate: true})
+	env.user = env.mustCreateTokenUser(t, postgres.Permissions{})
 	env.readOnlyLogin = "read-only-access-token-of-" + env.admin.username
 
 	accessTokens := fakeAccessTokens{
@@ -111,7 +111,7 @@ func newTokenEnv(t *testing.T) tokenEnv {
 
 // mustCreateTokenUser returns an OIDC user with perms, an access token and
 // an API token of theirs.
-func (e tokenEnv) mustCreateTokenUser(t *testing.T, perms store.Permissions) tokenUser {
+func (e tokenEnv) mustCreateTokenUser(t *testing.T, perms postgres.Permissions) tokenUser {
 	t.Helper()
 
 	subject := uuid.NewString()
@@ -331,7 +331,7 @@ func TestAPITokenSelfServiceLifecycle(t *testing.T) {
 		}
 	}
 
-	logged, err := env.st.ListAuditLogs(t.Context(), store.AuditLogFilter{EntityType: events.EntityAPIToken, EntityID: created.ID})
+	logged, err := env.st.ListAuditLogs(t.Context(), postgres.AuditLogFilter{EntityType: events.EntityAPIToken, EntityID: created.ID})
 	if err != nil {
 		t.Fatalf("ListAuditLogs: %v", err)
 	}
@@ -376,12 +376,12 @@ func TestMCPTokenLifecycle(t *testing.T) {
 
 	env := newTokenEnv(t)
 
-	m, err := env.st.CreateMap(t.Context(), store.NewMap{Name: "mcp-" + uuid.NewString()[:8], CreatedBy: env.user.username})
+	m, err := env.st.CreateMap(t.Context(), postgres.NewMap{Name: "mcp-" + uuid.NewString()[:8], CreatedBy: env.user.username})
 	if err != nil {
 		t.Fatalf("CreateMap: %v", err)
 	}
 
-	hidden, err := env.st.CreateMap(t.Context(), store.NewMap{Name: "hidden-" + uuid.NewString()[:8], CreatedBy: env.admin.username})
+	hidden, err := env.st.CreateMap(t.Context(), postgres.NewMap{Name: "hidden-" + uuid.NewString()[:8], CreatedBy: env.admin.username})
 	if err != nil {
 		t.Fatalf("CreateMap: %v", err)
 	}

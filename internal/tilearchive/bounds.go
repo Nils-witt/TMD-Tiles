@@ -16,7 +16,7 @@ import (
 var ErrNoTiles = errors.New("no tiles found")
 
 // Bounds is a version's tile extent; the bounding box is derived from MaxZoom.
-// Its fields match store.MapVersionBounds, so the two convert directly without
+// Its fields match postgres.MapVersionBounds, so the two convert directly without
 // a store dependency.
 type Bounds struct {
 	MinZoom int

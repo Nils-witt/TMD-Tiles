@@ -9,13 +9,13 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 // Record logs c as an audit entry for r's user and publishes it to WebSocket
 // subscribers. A failure to persist is logged, never turned into an error for
 // an action that already took effect, and the event is published regardless.
-func Record(r *http.Request, st *store.Store, c Change) {
+func Record(r *http.Request, st *postgres.Store, c Change) {
 	actor := auth.UsernameFromContext(r.Context())
 
 	if err := st.RecordAuditLog(r.Context(), actor, c.action, c.entity, c.entityID, c.detail); err != nil {
@@ -28,7 +28,7 @@ func Record(r *http.Request, st *store.Store, c Change) {
 }
 
 // AuditLogsCollectionHandler serves GET /audit-logs (admin-only).
-func AuditLogsCollectionHandler(st *store.Store) http.HandlerFunc {
+func AuditLogsCollectionHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		filter, ok := auditLogFilterFromQuery(w, r)
 		if !ok {
@@ -46,28 +46,28 @@ func AuditLogsCollectionHandler(st *store.Store) http.HandlerFunc {
 }
 
 // auditLogFilterFromQuery answers 400 for an invalid timestamp or limit/offset.
-func auditLogFilterFromQuery(w http.ResponseWriter, r *http.Request) (filter store.AuditLogFilter, ok bool) {
+func auditLogFilterFromQuery(w http.ResponseWriter, r *http.Request) (filter postgres.AuditLogFilter, ok bool) {
 	since, ok := httputil.QueryTimeParam(w, r, "since")
 	if !ok {
-		return store.AuditLogFilter{}, false
+		return postgres.AuditLogFilter{}, false
 	}
 
 	until, ok := httputil.QueryTimeParam(w, r, "until")
 	if !ok {
-		return store.AuditLogFilter{}, false
+		return postgres.AuditLogFilter{}, false
 	}
 
 	limit, ok := httputil.QueryIntParam(w, r, "limit")
 	if !ok {
-		return store.AuditLogFilter{}, false
+		return postgres.AuditLogFilter{}, false
 	}
 
 	offset, ok := httputil.QueryIntParam(w, r, "offset")
 	if !ok {
-		return store.AuditLogFilter{}, false
+		return postgres.AuditLogFilter{}, false
 	}
 
-	return store.AuditLogFilter{
+	return postgres.AuditLogFilter{
 		Actor:      r.URL.Query().Get("actor"),
 		Action:     r.URL.Query().Get("action"),
 		EntityType: r.URL.Query().Get("entityType"),

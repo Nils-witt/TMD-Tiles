@@ -6,7 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 func TestVersionsToPull(t *testing.T) {
@@ -14,7 +14,7 @@ func TestVersionsToPull(t *testing.T) {
 
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
-	remote := []store.MapVersionRecord{
+	remote := []postgres.MapVersionRecord{
 		{Version: "3", CreatedAt: base.Add(3 * time.Hour)},
 		{Version: "1", CreatedAt: base.Add(1 * time.Hour)},
 		{Version: "2", CreatedAt: base.Add(2 * time.Hour)},
@@ -36,7 +36,7 @@ func TestVersionsToPull(t *testing.T) {
 func TestVersionsToPullSkipsAllWhenFullyLocal(t *testing.T) {
 	t.Parallel()
 
-	remote := []store.MapVersionRecord{
+	remote := []postgres.MapVersionRecord{
 		{Version: "1", CreatedAt: time.Now()},
 		{Version: "2", CreatedAt: time.Now()},
 	}
@@ -51,13 +51,13 @@ func TestVersionsToPullSkipsAllWhenFullyLocal(t *testing.T) {
 func TestReconcileAliases(t *testing.T) {
 	t.Parallel()
 
-	local := []store.MapVersionAlias{
+	local := []postgres.MapVersionAlias{
 		{Alias: "stable", Version: "1"},
 		{Alias: "beta", Version: "2"},
 		{Alias: "local-only", Version: "1"},
 	}
 
-	remote := []store.MapVersionAlias{
+	remote := []postgres.MapVersionAlias{
 		{Alias: "stable", Version: "1"},    // unchanged
 		{Alias: "beta", Version: "3"},      // repointed
 		{Alias: "new-alias", Version: "1"}, // new
@@ -105,9 +105,9 @@ func TestReconcileGeoObjectsUpsertNew(t *testing.T) {
 	t.Parallel()
 
 	now := time.Now()
-	remoteOnly := store.GeoObjectRecord{UUID: uuid.New(), Name: "remote-only", UpdatedAt: now}
+	remoteOnly := postgres.GeoObjectRecord{UUID: uuid.New(), Name: "remote-only", UpdatedAt: now}
 
-	toUpsert, toDelete := reconcileGeoObjects(nil, []store.GeoObjectRecord{remoteOnly})
+	toUpsert, toDelete := reconcileGeoObjects(nil, []postgres.GeoObjectRecord{remoteOnly})
 
 	if len(toUpsert) != 1 || toUpsert[0].UUID != remoteOnly.UUID {
 		t.Fatalf("toUpsert = %+v, want [remoteOnly]", toUpsert)
@@ -124,8 +124,8 @@ func TestReconcileGeoObjectsUpsertChanged(t *testing.T) {
 	id := uuid.New()
 	now := time.Now()
 
-	local := []store.GeoObjectRecord{{UUID: id, Name: "old-name", UpdatedAt: now}}
-	remote := []store.GeoObjectRecord{{UUID: id, Name: "new-name", UpdatedAt: now.Add(time.Second)}}
+	local := []postgres.GeoObjectRecord{{UUID: id, Name: "old-name", UpdatedAt: now}}
+	remote := []postgres.GeoObjectRecord{{UUID: id, Name: "new-name", UpdatedAt: now.Add(time.Second)}}
 
 	toUpsert, toDelete := reconcileGeoObjects(local, remote)
 
@@ -144,8 +144,8 @@ func TestReconcileGeoObjectsUnchangedSkipped(t *testing.T) {
 	id := uuid.New()
 	now := time.Now()
 
-	local := []store.GeoObjectRecord{{UUID: id, Name: "same", UpdatedAt: now}}
-	remote := []store.GeoObjectRecord{{UUID: id, Name: "same", UpdatedAt: now}}
+	local := []postgres.GeoObjectRecord{{UUID: id, Name: "same", UpdatedAt: now}}
+	remote := []postgres.GeoObjectRecord{{UUID: id, Name: "same", UpdatedAt: now}}
 
 	toUpsert, toDelete := reconcileGeoObjects(local, remote)
 
@@ -161,9 +161,9 @@ func TestReconcileGeoObjectsUnchangedSkipped(t *testing.T) {
 func TestReconcileGeoObjectsDeleteStale(t *testing.T) {
 	t.Parallel()
 
-	localOnly := store.GeoObjectRecord{UUID: uuid.New(), Name: "local-only", UpdatedAt: time.Now()}
+	localOnly := postgres.GeoObjectRecord{UUID: uuid.New(), Name: "local-only", UpdatedAt: time.Now()}
 
-	toUpsert, toDelete := reconcileGeoObjects([]store.GeoObjectRecord{localOnly}, nil)
+	toUpsert, toDelete := reconcileGeoObjects([]postgres.GeoObjectRecord{localOnly}, nil)
 
 	if len(toUpsert) != 0 {
 		t.Fatalf("toUpsert = %+v, want empty", toUpsert)
@@ -190,7 +190,7 @@ func TestMapsToSyncSelectedOnly(t *testing.T) {
 	selectedID := uuid.New()
 	unselectedID := uuid.New()
 
-	maps := []store.MapRecord{
+	maps := []postgres.MapRecord{
 		{UUID: selectedID, Name: "selected"},
 		{UUID: unselectedID, Name: "unselected"},
 	}
@@ -210,7 +210,7 @@ func TestMapsToSyncNewMapsAutoIncluded(t *testing.T) {
 	newID := uuid.New()
 	knownID := uuid.New()
 
-	maps := []store.MapRecord{
+	maps := []postgres.MapRecord{
 		{UUID: newID, Name: "new"},
 		{UUID: knownID, Name: "known-but-unselected"},
 	}
@@ -227,7 +227,7 @@ func TestMapsToSyncNewMapsAutoIncluded(t *testing.T) {
 func TestMapsToSyncNewMapsDisabledExcludesUnselected(t *testing.T) {
 	t.Parallel()
 
-	maps := []store.MapRecord{
+	maps := []postgres.MapRecord{
 		{UUID: uuid.New(), Name: "unselected"},
 	}
 
@@ -243,9 +243,9 @@ const layerRoutes = "routes"
 func TestReconcileLayersUpsertNew(t *testing.T) {
 	t.Parallel()
 
-	remoteOnly := store.MapLayerInfo{Name: "fresh", UpdatedAt: time.Now()}
+	remoteOnly := postgres.MapLayerInfo{Name: "fresh", UpdatedAt: time.Now()}
 
-	toUpsert, toDelete := reconcileLayers(nil, []store.MapLayerInfo{remoteOnly})
+	toUpsert, toDelete := reconcileLayers(nil, []postgres.MapLayerInfo{remoteOnly})
 
 	if len(toUpsert) != 1 || toUpsert[0].Name != "fresh" {
 		t.Fatalf("toUpsert = %+v, want [fresh]", toUpsert)
@@ -262,8 +262,8 @@ func TestReconcileLayersUpsertChanged(t *testing.T) {
 
 	now := time.Now()
 
-	local := []store.MapLayerInfo{{Name: layerRoutes, UpdatedAt: now}}
-	remote := []store.MapLayerInfo{{Name: layerRoutes, UpdatedAt: now.Add(time.Second)}}
+	local := []postgres.MapLayerInfo{{Name: layerRoutes, UpdatedAt: now}}
+	remote := []postgres.MapLayerInfo{{Name: layerRoutes, UpdatedAt: now.Add(time.Second)}}
 
 	toUpsert, toDelete := reconcileLayers(local, remote)
 
@@ -281,8 +281,8 @@ func TestReconcileLayersUnchangedSkipped(t *testing.T) {
 
 	now := time.Now()
 
-	local := []store.MapLayerInfo{{Name: layerRoutes, UpdatedAt: now}}
-	remote := []store.MapLayerInfo{{Name: layerRoutes, UpdatedAt: now}}
+	local := []postgres.MapLayerInfo{{Name: layerRoutes, UpdatedAt: now}}
+	remote := []postgres.MapLayerInfo{{Name: layerRoutes, UpdatedAt: now}}
 
 	toUpsert, toDelete := reconcileLayers(local, remote)
 
@@ -294,9 +294,9 @@ func TestReconcileLayersUnchangedSkipped(t *testing.T) {
 func TestReconcileLayersDeleteStale(t *testing.T) {
 	t.Parallel()
 
-	localOnly := store.MapLayerInfo{Name: "stale", UpdatedAt: time.Now()}
+	localOnly := postgres.MapLayerInfo{Name: "stale", UpdatedAt: time.Now()}
 
-	toUpsert, toDelete := reconcileLayers([]store.MapLayerInfo{localOnly}, nil)
+	toUpsert, toDelete := reconcileLayers([]postgres.MapLayerInfo{localOnly}, nil)
 
 	if len(toUpsert) != 0 {
 		t.Fatalf("toUpsert = %+v, want empty", toUpsert)
@@ -310,7 +310,7 @@ func TestReconcileLayersDeleteStale(t *testing.T) {
 func TestReconcileLayersIgnoresInvalidRemoteNames(t *testing.T) {
 	t.Parallel()
 
-	remote := []store.MapLayerInfo{
+	remote := []postgres.MapLayerInfo{
 		{Name: "../escape", UpdatedAt: time.Now()},
 		{Name: "", UpdatedAt: time.Now()},
 	}
@@ -337,9 +337,9 @@ const groupResidential = "residential"
 func TestReconcileGeoObjectGroupsUpsertNew(t *testing.T) {
 	t.Parallel()
 
-	remoteOnly := store.GeoObjectGroupInfo{Name: "new-group", UpdatedAt: time.Now()}
+	remoteOnly := postgres.GeoObjectGroupInfo{Name: "new-group", UpdatedAt: time.Now()}
 
-	toUpsert, toDelete := reconcileGeoObjectGroups(nil, []store.GeoObjectGroupInfo{remoteOnly})
+	toUpsert, toDelete := reconcileGeoObjectGroups(nil, []postgres.GeoObjectGroupInfo{remoteOnly})
 
 	if len(toUpsert) != 1 || toUpsert[0].Name != "new-group" {
 		t.Fatalf("toUpsert = %+v, want [new-group]", toUpsert)
@@ -356,8 +356,8 @@ func TestReconcileGeoObjectGroupsUpsertChanged(t *testing.T) {
 
 	now := time.Now()
 
-	local := []store.GeoObjectGroupInfo{{Name: groupResidential, UpdatedAt: now}}
-	remote := []store.GeoObjectGroupInfo{{Name: groupResidential, UpdatedAt: now.Add(time.Second)}}
+	local := []postgres.GeoObjectGroupInfo{{Name: groupResidential, UpdatedAt: now}}
+	remote := []postgres.GeoObjectGroupInfo{{Name: groupResidential, UpdatedAt: now.Add(time.Second)}}
 
 	toUpsert, toDelete := reconcileGeoObjectGroups(local, remote)
 
@@ -375,8 +375,8 @@ func TestReconcileGeoObjectGroupsUnchangedSkipped(t *testing.T) {
 
 	now := time.Now()
 
-	local := []store.GeoObjectGroupInfo{{Name: groupResidential, UpdatedAt: now}}
-	remote := []store.GeoObjectGroupInfo{{Name: groupResidential, UpdatedAt: now}}
+	local := []postgres.GeoObjectGroupInfo{{Name: groupResidential, UpdatedAt: now}}
+	remote := []postgres.GeoObjectGroupInfo{{Name: groupResidential, UpdatedAt: now}}
 
 	toUpsert, toDelete := reconcileGeoObjectGroups(local, remote)
 
@@ -388,9 +388,9 @@ func TestReconcileGeoObjectGroupsUnchangedSkipped(t *testing.T) {
 func TestReconcileGeoObjectGroupsDeleteStale(t *testing.T) {
 	t.Parallel()
 
-	localOnly := store.GeoObjectGroupInfo{Name: "old-group", UpdatedAt: time.Now()}
+	localOnly := postgres.GeoObjectGroupInfo{Name: "old-group", UpdatedAt: time.Now()}
 
-	toUpsert, toDelete := reconcileGeoObjectGroups([]store.GeoObjectGroupInfo{localOnly}, nil)
+	toUpsert, toDelete := reconcileGeoObjectGroups([]postgres.GeoObjectGroupInfo{localOnly}, nil)
 
 	if len(toUpsert) != 0 {
 		t.Fatalf("toUpsert = %+v, want empty", toUpsert)
@@ -404,7 +404,7 @@ func TestReconcileGeoObjectGroupsDeleteStale(t *testing.T) {
 func TestReconcileGeoObjectGroupsIgnoresInvalidRemoteNames(t *testing.T) {
 	t.Parallel()
 
-	remote := []store.GeoObjectGroupInfo{
+	remote := []postgres.GeoObjectGroupInfo{
 		{Name: "../escape", UpdatedAt: time.Now()},
 		{Name: "", UpdatedAt: time.Now()},
 	}
@@ -432,7 +432,7 @@ func TestVanishedMaps(t *testing.T) {
 	kept, gone1, gone2 := uuid.New(), uuid.New(), uuid.New()
 
 	// The remote lists kept and a map that was never mirrored; gone1/gone2 are missing.
-	remote := []store.MapRecord{{UUID: kept}, {UUID: uuid.New()}}
+	remote := []postgres.MapRecord{{UUID: kept}, {UUID: uuid.New()}}
 
 	got := vanishedMaps([]uuid.UUID{gone1, kept, gone2}, remote)
 
@@ -444,7 +444,7 @@ func TestVanishedMaps(t *testing.T) {
 func TestVanishedMapsNothingMirrored(t *testing.T) {
 	t.Parallel()
 
-	if got := vanishedMaps(nil, []store.MapRecord{{UUID: uuid.New()}}); len(got) != 0 {
+	if got := vanishedMaps(nil, []postgres.MapRecord{{UUID: uuid.New()}}); len(got) != 0 {
 		t.Fatalf("vanishedMaps() = %v, want empty when nothing is mirrored", got)
 	}
 }

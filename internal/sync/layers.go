@@ -9,12 +9,12 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-tiles/internal/events"
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 // syncMapLayers always runs, unlike geo objects. A remote predating layers
 // (404) is skipped.
-func (s *remoteSyncer) syncMapLayers(ctx context.Context, mapID uuid.UUID, remoteVersions []store.MapVersionRecord) error {
+func (s *remoteSyncer) syncMapLayers(ctx context.Context, mapID uuid.UUID, remoteVersions []postgres.MapVersionRecord) error {
 	for _, v := range remoteVersions {
 		err := s.syncLayersForVersion(ctx, mapID, v.Version)
 		if isNotFound(err) {
@@ -64,7 +64,7 @@ func (s *remoteSyncer) syncLayersForVersion(ctx context.Context, mapID uuid.UUID
 	}
 
 	for _, name := range toDelete {
-		if err := s.st.DeleteMapLayer(ctx, mapID, version, name); err != nil && !errors.Is(err, store.ErrMapLayerNotFound) {
+		if err := s.st.DeleteMapLayer(ctx, mapID, version, name); err != nil && !errors.Is(err, postgres.ErrMapLayerNotFound) {
 			return fmt.Errorf("delete layer %q: %w", name, err)
 		}
 	}
@@ -74,7 +74,7 @@ func (s *remoteSyncer) syncLayersForVersion(ctx context.Context, mapID uuid.UUID
 
 // pullLayer skips a layer that vanished on the remote since it was listed; the
 // next sync sees it gone.
-func (s *remoteSyncer) pullLayer(ctx context.Context, mapID uuid.UUID, version string, info store.MapLayerInfo) error {
+func (s *remoteSyncer) pullLayer(ctx context.Context, mapID uuid.UUID, version string, info postgres.MapLayerInfo) error {
 	data, err := s.client.GetMapLayer(ctx, mapID, version, info.Name)
 	if isNotFound(err) {
 		return nil
@@ -84,7 +84,7 @@ func (s *remoteSyncer) pullLayer(ctx context.Context, mapID uuid.UUID, version s
 		return fmt.Errorf("fetch layer %q: %w", info.Name, err)
 	}
 
-	if err := s.st.UpsertSyncedMapLayer(ctx, mapID, version, store.MapLayerRecord{MapLayerInfo: info, Data: data}); err != nil {
+	if err := s.st.UpsertSyncedMapLayer(ctx, mapID, version, postgres.MapLayerRecord{MapLayerInfo: info, Data: data}); err != nil {
 		return fmt.Errorf("upsert layer %q: %w", info.Name, err)
 	}
 
@@ -95,8 +95,8 @@ func (s *remoteSyncer) pullLayer(ctx context.Context, mapID uuid.UUID, version s
 // names to delete, ignoring remote layers with invalid names.
 //
 //nolint:dupl // structurally the same as reconcileGeoObjectGroups; see that function's nolint for why
-func reconcileLayers(local, remote []store.MapLayerInfo) (toUpsert []store.MapLayerInfo, toDelete []string) {
-	localByName := make(map[string]store.MapLayerInfo, len(local))
+func reconcileLayers(local, remote []postgres.MapLayerInfo) (toUpsert []postgres.MapLayerInfo, toDelete []string) {
+	localByName := make(map[string]postgres.MapLayerInfo, len(local))
 	for _, l := range local {
 		localByName[l.Name] = l
 	}
@@ -104,7 +104,7 @@ func reconcileLayers(local, remote []store.MapLayerInfo) (toUpsert []store.MapLa
 	remoteNames := make(map[string]bool, len(remote))
 
 	for _, r := range remote {
-		if !store.ValidLayerName(r.Name) {
+		if !postgres.ValidLayerName(r.Name) {
 			continue
 		}
 

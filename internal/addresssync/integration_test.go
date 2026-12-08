@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-tiles/internal/events"
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 // TestSyncerAgainstAddressServer runs the syncer against a real address-serv
@@ -32,10 +32,10 @@ func TestSyncerAgainstAddressServer(t *testing.T) {
 	client := NewClient(baseURL, token)
 	serverID, mapID := uuid.New(), uuid.New()
 	st := newFakeStore()
-	st.maps[mapID] = store.MapRecord{UUID: mapID, Name: "Integration", CurrentVersion: "1", AddressSyncEnabled: true}
-	matched := store.GeoObjectRecord{UUID: uuid.New(), MapUUID: mapID, Version: "1", Name: "Matched", Street: streetName, City: testCity, Latitude: 50.7, Longitude: 7.1}
-	unmatched := store.GeoObjectRecord{UUID: uuid.New(), MapUUID: mapID, Version: "1", Name: "Unmatched", Street: "Nowhere " + uuid.NewString()}
-	st.objects[mapID] = []store.GeoObjectRecord{matched, unmatched}
+	st.maps[mapID] = postgres.MapRecord{UUID: mapID, Name: "Integration", CurrentVersion: "1", AddressSyncEnabled: true}
+	matched := postgres.GeoObjectRecord{UUID: uuid.New(), MapUUID: mapID, Version: "1", Name: "Matched", Street: streetName, City: testCity, Latitude: 50.7, Longitude: 7.1}
+	unmatched := postgres.GeoObjectRecord{UUID: uuid.New(), MapUUID: mapID, Version: "1", Name: "Unmatched", Street: "Nowhere " + uuid.NewString()}
+	st.objects[mapID] = []postgres.GeoObjectRecord{matched, unmatched}
 
 	syncer := NewSyncer(SyncerConfig{Store: st, Remote: client, Hub: events.NewHub(), ServerID: serverID, Interval: time.Hour})
 
@@ -46,7 +46,7 @@ func TestSyncerAgainstAddressServer(t *testing.T) {
 		t.Fatalf("pushed %+v, want only the matched object", pushed)
 	}
 
-	if state := st.states[mapID]; state.Status != store.AddressSyncStatusOK || state.Synced != 1 || state.Skipped != 1 {
+	if state := st.states[mapID]; state.Status != postgres.AddressSyncStatusOK || state.Synced != 1 || state.Skipped != 1 {
 		t.Errorf("state = %+v, want ok with 1 synced and 1 skipped", state)
 	}
 
@@ -55,7 +55,7 @@ func TestSyncerAgainstAddressServer(t *testing.T) {
 		t.Errorf("SearchAddresses = (%+v, %v), want the created street", addresses, err)
 	}
 
-	st.maps[mapID] = store.MapRecord{UUID: mapID, Name: "Integration", CurrentVersion: "1"}
+	st.maps[mapID] = postgres.MapRecord{UUID: mapID, Name: "Integration", CurrentVersion: "1"}
 	syncer.ReconcileMap(t.Context(), mapID)
 
 	if pushed := listPushed(t, client, serverID, mapID); len(pushed) != 0 {

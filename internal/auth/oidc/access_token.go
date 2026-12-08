@@ -12,7 +12,7 @@ import (
 	"nilswitt.dev/tmd-kit/oidcauth"
 
 	"nilswitt.dev/tmd-tiles/internal/auth"
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 // accessTokenCacheTTL bounds how long a verified access token's resolved
@@ -47,7 +47,7 @@ type AccessTokenAuthenticator struct {
 	issuers []string
 	// groupsClaim names the claim group membership is synced from.
 	groupsClaim string
-	st          *store.Store
+	st          *postgres.Store
 	revoked     Revocations
 
 	mu    sync.Mutex
@@ -71,7 +71,7 @@ type cachedAccessToken struct {
 // NewAccessTokenAuthenticator accepts the access tokens verifier verifies,
 // from the given issuers. Group membership follows groupsClaim when a token
 // carries it.
-func NewAccessTokenAuthenticator(verifier Verifier, issuers []string, groupsClaim string, st *store.Store) *AccessTokenAuthenticator {
+func NewAccessTokenAuthenticator(verifier Verifier, issuers []string, groupsClaim string, st *postgres.Store) *AccessTokenAuthenticator {
 	return &AccessTokenAuthenticator{
 		verifier:    verifier,
 		issuers:     slices.Clone(issuers),

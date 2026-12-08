@@ -14,14 +14,14 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
 )
 
 const maxUploadSize = 1 << 30 // 1 GiB
 
 // UploadMapVersionHandler serves POST /maps/{id}/upload.
-func UploadMapVersionHandler(st *store.Store, dataRoot string, perms tilearchive.ArchivePerms) http.HandlerFunc {
+func UploadMapVersionHandler(st *postgres.Store, dataRoot string, perms tilearchive.ArchivePerms) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
 		if !ok {
@@ -74,9 +74,9 @@ func UploadMapVersionHandler(st *store.Store, dataRoot string, perms tilearchive
 		}
 		defer func() { _ = os.Remove(stagingArchive) }()
 
-		m, err := st.IncrementMapVersion(r.Context(), id, auth.UsernameFromContext(r.Context()), (*store.MapVersionBounds)(bounds))
+		m, err := st.IncrementMapVersion(r.Context(), id, auth.UsernameFromContext(r.Context()), (*postgres.MapVersionBounds)(bounds))
 		if err != nil {
-			writeStoreError(w, err, store.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to record new version")
+			writeStoreError(w, err, postgres.ErrMapNotFound, http.StatusNotFound, "map not found", "failed to record new version")
 			return
 		}
 

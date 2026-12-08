@@ -21,8 +21,8 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/requestlog"
 	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/kittokens"
-	"nilswitt.dev/tmd-tiles/internal/store"
 	"nilswitt.dev/tmd-tiles/internal/sync"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
 )
@@ -35,7 +35,7 @@ type Deps struct {
 	// Ready and Status serve tmd-kit's /ready and /api/status.
 	Ready  *health.Readiness
 	Status *health.Status
-	Store  *store.Store
+	Store  *postgres.Store
 	// UIConfig is served at /ui-config.
 	UIConfig handler.UIConfig
 	// Logouts applies back-channel logouts (logout.Service).

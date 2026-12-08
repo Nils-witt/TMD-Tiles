@@ -5,7 +5,7 @@ import (
 
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 // RequireAuthenticated answers 401 for an anonymous request, returning whether
@@ -21,11 +21,11 @@ func RequireAuthenticated(w http.ResponseWriter, r *http.Request) bool {
 
 // GetPermissionsOrFail answers 500 if the caller's permissions can't be looked
 // up.
-func GetPermissionsOrFail(w http.ResponseWriter, r *http.Request, st *store.Store) (perms store.Permissions, ok bool) {
+func GetPermissionsOrFail(w http.ResponseWriter, r *http.Request, st *postgres.Store) (perms postgres.Permissions, ok bool) {
 	perms, err := st.GetPermissions(r.Context(), auth.UsernameFromContext(r.Context()))
 	if err != nil {
 		http.Error(w, "failed to check permissions", http.StatusInternalServerError)
-		return store.Permissions{}, false
+		return postgres.Permissions{}, false
 	}
 
 	return perms, true
@@ -33,7 +33,7 @@ func GetPermissionsOrFail(w http.ResponseWriter, r *http.Request, st *store.Stor
 
 // RequirePermission answers 403 unless the caller's permissions satisfy
 // allowed, returning whether to continue.
-func RequirePermission(w http.ResponseWriter, r *http.Request, st *store.Store, allowed func(store.Permissions) bool) bool {
+func RequirePermission(w http.ResponseWriter, r *http.Request, st *postgres.Store, allowed func(postgres.Permissions) bool) bool {
 	perms, ok := GetPermissionsOrFail(w, r, st)
 	if !ok {
 		return false
@@ -51,19 +51,19 @@ func RequirePermission(w http.ResponseWriter, r *http.Request, st *store.Store, 
 // A request authenticated with an API key or API token is refused even if its
 // user is an admin: they serve automation and sync, which never need admin
 // routes, so a leaked one can't manage users, credentials or sync remotes.
-func RequireAdmin(w http.ResponseWriter, r *http.Request, st *store.Store) bool {
+func RequireAdmin(w http.ResponseWriter, r *http.Request, st *postgres.Store) bool {
 	if auth.IsDelegatedCredential(r.Context()) {
 		http.Error(w, "forbidden: api keys and api tokens can't use admin routes", http.StatusForbidden)
 		return false
 	}
 
-	return RequirePermission(w, r, st, func(p store.Permissions) bool { return p.IsAdmin })
+	return RequirePermission(w, r, st, func(p postgres.Permissions) bool { return p.IsAdmin })
 }
 
 // requireMapSharer answers 403 unless the caller is an admin or owns a map:
 // only they choose whom to grant a map to, so only they need the names of all
 // users and groups.
-func requireMapSharer(w http.ResponseWriter, r *http.Request, st *store.Store) bool {
+func requireMapSharer(w http.ResponseWriter, r *http.Request, st *postgres.Store) bool {
 	perms, ok := GetPermissionsOrFail(w, r, st)
 	if !ok {
 		return false
@@ -89,7 +89,7 @@ func requireMapSharer(w http.ResponseWriter, r *http.Request, st *store.Store) b
 
 // AdminOnly lets only admins reach h. It doesn't authenticate, so it must sit
 // behind something that did: auth middleware or the MCP server.
-func AdminOnly(st *store.Store, h http.Handler) http.Handler {
+func AdminOnly(st *postgres.Store, h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !RequireAdmin(w, r, st) {
 			return
@@ -106,12 +106,12 @@ type CurrentPermissions struct {
 	// preferred_username can differ, as an account keeps its name when the
 	// provider's changes, and a taken name gets a suffix.
 	Username string `json:"username"`
-	store.Permissions
+	postgres.Permissions
 }
 
 // CurrentPermissionsHandler serves GET /permissions/me: the caller's effective,
 // group-merged global permissions. GET /users only shows each user's own flags.
-func CurrentPermissionsHandler(st *store.Store) http.HandlerFunc {
+func CurrentPermissionsHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		perms, ok := GetPermissionsOrFail(w, r, st)
 		if !ok {

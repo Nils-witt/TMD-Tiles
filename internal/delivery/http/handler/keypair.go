@@ -11,7 +11,7 @@ import (
 
 	"nilswitt.dev/tmd-kit/serverkey"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 // generatedKeyBits matches store.minRSAKeyBits.
@@ -25,7 +25,7 @@ type keyPairResponse struct {
 // GenerateKeyPairHandler serves POST /keys/generate (admin-only): a fresh RSA
 // key pair, PEM-encoded and never stored, so registering an API key needs no
 // external tooling.
-func GenerateKeyPairHandler(_ *store.Store) http.HandlerFunc {
+func GenerateKeyPairHandler(_ *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		key, err := rsa.GenerateKey(rand.Reader, generatedKeyBits)
 		if err != nil {
@@ -59,7 +59,7 @@ type serverPublicKeyResponse struct {
 // ServerPublicKeyHandler serves GET /server/public-key (admin-only). An admin
 // registers it on another instance as an API key with this server's UUID as id,
 // since that is the `kid` this server signs with for every remote.
-func ServerPublicKeyHandler(_ *store.Store, keysDir string) http.HandlerFunc {
+func ServerPublicKeyHandler(_ *postgres.Store, keysDir string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		pemBytes, err := os.ReadFile(filepath.Join(keysDir, serverkey.PublicKeyFileName)) //nolint:gosec // G304: keysDir is a server-operator-supplied startup flag, not request input
 		if err != nil {

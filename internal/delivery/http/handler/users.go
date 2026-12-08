@@ -9,7 +9,7 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
 	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 type userRequest struct {
@@ -23,8 +23,8 @@ type userRequest struct {
 	IsAdmin             bool `json:"isAdmin"`
 }
 
-func (req userRequest) permissions() store.Permissions {
-	return store.Permissions{
+func (req userRequest) permissions() postgres.Permissions {
+	return postgres.Permissions{
 		CanCreate:           req.CanCreate,
 		CanEdit:             req.CanEdit,
 		CanDelete:           req.CanDelete,
@@ -36,48 +36,48 @@ func (req userRequest) permissions() store.Permissions {
 	}
 }
 
-func userFilterFromQuery(w http.ResponseWriter, r *http.Request) (filter store.UserFilter, ok bool) {
+func userFilterFromQuery(w http.ResponseWriter, r *http.Request) (filter postgres.UserFilter, ok bool) {
 	isAdmin, ok := httputil.QueryBoolParam(w, r, "isAdmin")
 	if !ok {
-		return store.UserFilter{}, false
+		return postgres.UserFilter{}, false
 	}
 
 	canCreate, ok := httputil.QueryBoolParam(w, r, "canCreate")
 	if !ok {
-		return store.UserFilter{}, false
+		return postgres.UserFilter{}, false
 	}
 
 	canEdit, ok := httputil.QueryBoolParam(w, r, "canEdit")
 	if !ok {
-		return store.UserFilter{}, false
+		return postgres.UserFilter{}, false
 	}
 
 	canDelete, ok := httputil.QueryBoolParam(w, r, "canDelete")
 	if !ok {
-		return store.UserFilter{}, false
+		return postgres.UserFilter{}, false
 	}
 
 	canEditGeoObjects, ok := httputil.QueryBoolParam(w, r, "canEditGeoObjects")
 	if !ok {
-		return store.UserFilter{}, false
+		return postgres.UserFilter{}, false
 	}
 
 	canDeleteGeoObjects, ok := httputil.QueryBoolParam(w, r, "canDeleteGeoObjects")
 	if !ok {
-		return store.UserFilter{}, false
+		return postgres.UserFilter{}, false
 	}
 
 	canViewAll, ok := httputil.QueryBoolParam(w, r, "canViewAll")
 	if !ok {
-		return store.UserFilter{}, false
+		return postgres.UserFilter{}, false
 	}
 
 	canViewAllVersions, ok := httputil.QueryBoolParam(w, r, "canViewAllVersions")
 	if !ok {
-		return store.UserFilter{}, false
+		return postgres.UserFilter{}, false
 	}
 
-	return store.UserFilter{
+	return postgres.UserFilter{
 		Search:              r.URL.Query().Get("search"),
 		IsAdmin:             isAdmin,
 		CanCreate:           canCreate,
@@ -92,7 +92,7 @@ func userFilterFromQuery(w http.ResponseWriter, r *http.Request) (filter store.U
 
 // UsersListHandler serves GET /users (admin-only): every account with its
 // permission flags. Map owners use UserDirectoryHandler instead.
-func UsersListHandler(st *store.Store) http.HandlerFunc {
+func UsersListHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		filter, ok := userFilterFromQuery(w, r)
 		if !ok {
@@ -117,7 +117,7 @@ type directoryUser struct {
 // UserDirectoryHandler serves GET /users/directory: every username, sorted and
 // without permissions, for admins and map owners to pick whom to share a map
 // with (see requireMapSharer).
-func UserDirectoryHandler(st *store.Store) http.HandlerFunc {
+func UserDirectoryHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !requireMapSharer(w, r, st) {
 			return
@@ -139,7 +139,7 @@ func UserDirectoryHandler(st *store.Store) http.HandlerFunc {
 }
 
 // UserUpdateHandler serves PUT /users/{username} (admin-only).
-func UserUpdateHandler(st *store.Store) http.HandlerFunc {
+func UserUpdateHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		username := r.PathValue("username")
 
@@ -150,7 +150,7 @@ func UserUpdateHandler(st *store.Store) http.HandlerFunc {
 
 		u, err := st.UpdateUser(r.Context(), username, req.permissions())
 		if err != nil {
-			writeStoreError(w, err, store.ErrUserNotFound, http.StatusNotFound, "user not found", "failed to update user")
+			writeStoreError(w, err, postgres.ErrUserNotFound, http.StatusNotFound, "user not found", "failed to update user")
 			return
 		}
 
@@ -162,7 +162,7 @@ func UserUpdateHandler(st *store.Store) http.HandlerFunc {
 
 // UserDeleteHandler serves DELETE /users/{username} (admin-only). Admins can't
 // delete themselves.
-func UserDeleteHandler(st *store.Store) http.HandlerFunc {
+func UserDeleteHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		username := r.PathValue("username")
 
@@ -172,12 +172,12 @@ func UserDeleteHandler(st *store.Store) http.HandlerFunc {
 		}
 
 		if err := st.DeleteUser(r.Context(), username); err != nil {
-			if errors.Is(err, store.ErrUserOwnsMaps) {
+			if errors.Is(err, postgres.ErrUserOwnsMaps) {
 				http.Error(w, "user still owns one or more maps; transfer ownership first", http.StatusConflict)
 				return
 			}
 
-			writeStoreError(w, err, store.ErrUserNotFound, http.StatusNotFound, "user not found", "failed to delete user")
+			writeStoreError(w, err, postgres.ErrUserNotFound, http.StatusNotFound, "user not found", "failed to delete user")
 
 			return
 		}

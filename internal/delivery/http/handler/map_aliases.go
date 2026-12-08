@@ -8,7 +8,7 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
 )
 
@@ -39,7 +39,7 @@ func validateAliasName(w http.ResponseWriter, alias string) bool {
 
 // MapAliasesListHandler serves GET /maps/{id}/aliases. Aliases aren't
 // admin-only: changing one requires can_edit, like editing currentVersion.
-func MapAliasesListHandler(st *store.Store) http.HandlerFunc {
+func MapAliasesListHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
 		if !ok {
@@ -61,7 +61,7 @@ func MapAliasesListHandler(st *store.Store) http.HandlerFunc {
 }
 
 // MapAliasGetHandler serves GET /maps/{id}/aliases/{alias}.
-func MapAliasGetHandler(st *store.Store) http.HandlerFunc {
+func MapAliasGetHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
 		if !ok {
@@ -76,16 +76,16 @@ func MapAliasGetHandler(st *store.Store) http.HandlerFunc {
 
 		version, err := st.GetMapVersionAlias(r.Context(), id, alias)
 		if err != nil {
-			writeStoreError(w, err, store.ErrMapVersionAliasNotFound, http.StatusNotFound, "alias not found", "failed to get alias")
+			writeStoreError(w, err, postgres.ErrMapVersionAliasNotFound, http.StatusNotFound, "alias not found", "failed to get alias")
 			return
 		}
 
-		httputil.WriteJSON(w, http.StatusOK, store.MapVersionAlias{Alias: alias, Version: version})
+		httputil.WriteJSON(w, http.StatusOK, postgres.MapVersionAlias{Alias: alias, Version: version})
 	}
 }
 
 // MapAliasSetHandler serves PUT /maps/{id}/aliases/{alias}.
-func MapAliasSetHandler(st *store.Store) http.HandlerFunc {
+func MapAliasSetHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
 		if !ok {
@@ -117,7 +117,7 @@ func MapAliasSetHandler(st *store.Store) http.HandlerFunc {
 
 		a, err := st.SetMapVersionAlias(r.Context(), id, alias, req.Version, auth.UsernameFromContext(r.Context()))
 		if err != nil {
-			writeStoreError(w, err, store.ErrMapVersionAliasInvalid, http.StatusBadRequest, "map or version does not exist", "failed to set alias")
+			writeStoreError(w, err, postgres.ErrMapVersionAliasInvalid, http.StatusBadRequest, "map or version does not exist", "failed to set alias")
 			return
 		}
 
@@ -128,7 +128,7 @@ func MapAliasSetHandler(st *store.Store) http.HandlerFunc {
 }
 
 // MapAliasDeleteHandler serves DELETE /maps/{id}/aliases/{alias}.
-func MapAliasDeleteHandler(st *store.Store) http.HandlerFunc {
+func MapAliasDeleteHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
 		if !ok {

@@ -20,7 +20,7 @@ import (
 	"nilswitt.dev/tmd-kit/oidcauth"
 	"nilswitt.dev/tmd-kit/tokens"
 
-	authjwt "nilswitt.dev/tmd-tiles/internal/auth/jwt"
+	authjwt "nilswitt.dev/tmd-tiles/internal/delivery/http/auth/jwt"
 	"nilswitt.dev/tmd-tiles/internal/usecase"
 )
 

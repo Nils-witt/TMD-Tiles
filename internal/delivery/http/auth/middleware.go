@@ -9,7 +9,7 @@ import (
 
 	"nilswitt.dev/tmd-kit/tokens"
 
-	"nilswitt.dev/tmd-tiles/internal/auth/jwt"
+	"nilswitt.dev/tmd-tiles/internal/delivery/http/auth/jwt"
 	"nilswitt.dev/tmd-tiles/internal/usecase"
 )
 

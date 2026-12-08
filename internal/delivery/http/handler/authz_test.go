@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 	"nilswitt.dev/tmd-kit/tokens"
 
-	"nilswitt.dev/tmd-tiles/internal/auth"
+	"nilswitt.dev/tmd-tiles/internal/delivery/http/auth"
 	"nilswitt.dev/tmd-tiles/internal/usecase"
 )
 

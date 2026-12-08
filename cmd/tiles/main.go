@@ -27,9 +27,9 @@ import (
 	"nilswitt.dev/tmd-kit/serverkey"
 
 	"nilswitt.dev/tmd-tiles/frontend"
-	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/config"
 	httpdelivery "nilswitt.dev/tmd-tiles/internal/delivery/http"
+	"nilswitt.dev/tmd-tiles/internal/delivery/http/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/spa"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/addresssync"

@@ -8,7 +8,7 @@ import (
 
 	"nilswitt.dev/tmd-kit/logout"
 
-	"nilswitt.dev/tmd-tiles/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/delivery/http/httputil"
 )
 
 // maxLogoutRequestBytes caps the body of a request that stays unauthenticated

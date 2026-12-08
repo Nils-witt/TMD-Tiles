@@ -5,11 +5,11 @@ import (
 
 	"nilswitt.dev/tmd-kit/buildinfo"
 
-	"nilswitt.dev/tmd-tiles/internal/auth"
+	"nilswitt.dev/tmd-tiles/internal/delivery/http/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/docs"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
-	"nilswitt.dev/tmd-tiles/internal/mcpserver"
+	"nilswitt.dev/tmd-tiles/internal/delivery/http/mcpserver"
 )
 
 func (r *routes) register() {

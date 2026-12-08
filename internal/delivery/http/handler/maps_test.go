@@ -15,7 +15,7 @@ import (
 	"github.com/google/uuid"
 	"nilswitt.dev/tmd-kit/tokens/mcptoken"
 
-	"nilswitt.dev/tmd-tiles/internal/auth"
+	"nilswitt.dev/tmd-tiles/internal/delivery/http/auth"
 	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/usecase/access"
 	"nilswitt.dev/tmd-tiles/internal/usecase/access/accesstest"

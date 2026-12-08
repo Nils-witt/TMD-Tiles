@@ -3,7 +3,7 @@ package handler
 import (
 	"net/http"
 
-	"nilswitt.dev/tmd-tiles/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/delivery/http/httputil"
 )
 
 // UIConfig is what the web UI needs before anyone has signed in: the public

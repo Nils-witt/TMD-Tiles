@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"nilswitt.dev/tmd-tiles/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/delivery/http/httputil"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/addresssync"
 )
 

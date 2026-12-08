@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"nilswitt.dev/tmd-tiles/internal/auth"
+	"nilswitt.dev/tmd-tiles/internal/delivery/http/auth"
 	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 

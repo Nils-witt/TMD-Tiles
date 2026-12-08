@@ -13,10 +13,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"nilswitt.dev/tmd-tiles/internal/auth"
+	"nilswitt.dev/tmd-tiles/internal/delivery/http/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
+	"nilswitt.dev/tmd-tiles/internal/delivery/http/httputil"
 	"nilswitt.dev/tmd-tiles/internal/domain"
-	"nilswitt.dev/tmd-tiles/internal/httputil"
 	"nilswitt.dev/tmd-tiles/internal/usecase/access"
 
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"

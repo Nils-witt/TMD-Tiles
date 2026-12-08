@@ -9,7 +9,7 @@ import (
 	"net/url"
 	"strconv"
 
-	"nilswitt.dev/tmd-tiles/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/delivery/http/httputil"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/addresssync"
 )
 

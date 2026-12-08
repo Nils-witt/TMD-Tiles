@@ -3,9 +3,12 @@ import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import SymbolIcon from './SymbolIcon';
 
-/** The markup without the <style> elements emotion renders on the server. */
+/**
+ * The icon's own element. On the server, emotion renders its <style> elements
+ * next to it, so the span is picked out rather than the styles stripped.
+ */
 const render = (icon: ReactElement) =>
-  renderToStaticMarkup(icon).replace(/<style[^>]*>.*?<\/style>/g, '');
+  renderToStaticMarkup(icon).match(/<span[^>]*>[^<]*<\/span>/)?.[0] ?? '';
 
 describe('SymbolIcon', () => {
   it('renders the icon name as a ligature of the bundled font, hidden from screen readers', () => {

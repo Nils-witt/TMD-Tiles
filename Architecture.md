@@ -37,20 +37,21 @@ flowchart LR
 
 ## Startup
 
-`main()` in [`cmd/tiles/main.go`](cmd/tiles/main.go) reads flags and their env-var fallbacks into
-`ApplicationConfig`. `run` then starts the server in this order:
+`main()` in [`cmd/tiles/main.go`](cmd/tiles/main.go) loads `config.Config` from the environment
+([`internal/config`](internal/config), caarlos0/env), which validates every setting first and refuses to start on a
+missing or invalid one. `run` then starts the server in this order:
 
-1. Takes the login JWT secret from `-jwt-secret`, refusing one under 32 bytes, or else loads or generates one in
-   `-keys-dir` (`secrets`). Then loads or creates this server's RSA key pair (`serverkey`) and UUID (`serverid`) under
-   `-keys-dir`. Both identify this server to the remotes it syncs from.
+1. Takes the login JWT secret from `JWT_SECRET`, refusing one under 32 bytes, or else loads or generates one in
+   `KEYS_DIR` (`secrets`). Then loads or creates this server's RSA key pair (`serverkey`) and UUID (`serverid`) under
+   `KEYS_DIR`. Both identify this server to the remotes it syncs from.
 2. Opens the store and runs `Migrate`, which deletes the local accounts left over from password login after handing
-   their maps to the oldest OIDC admin. Then gives admin to the OIDC admin group, if configured. `run` refuses to
-   start at all without OIDC login configured, since it is the only way to sign in.
+   their maps to the oldest OIDC admin. Then gives admin to the OIDC admin group, if configured. The configuration
+   requires OIDC login, since it is the only way to sign in.
 3. Creates the `events.Hub` and attaches it to the store as its publisher. This has to happen before anything else
    uses the store.
 4. Starts two backfills in the background. `tilearchive.EnsureTileIndexes` writes any missing `index.json` and
    version archives, and `webserver.BackfillMapVersionBounds` computes any missing version bounds.
-5. Starts `sync.Manager`, and the `addresssync.Syncer` if `-address-server-url` is set.
+5. Starts `sync.Manager`, and the `addresssync.Syncer` if `ADDRESS_SERVER_URL` is set.
 6. Builds the OIDC authenticator, the SPA handler and the access-token authenticator.
 7. Builds the route table with `router.New` ([`internal/router`](internal/router)), which also wraps it in CORS
    handling and security headers, and starts listening.
@@ -88,7 +89,7 @@ in the request context. It accepts four kinds of token:
 
 1. **Login JWTs.** HS256 with the shared secret, issued by the OIDC callback and `/refresh`, and backed by
    a login session row. A session ends when it is revoked (`/logout`, OIDC back-channel logout), when it isn't
-   refreshed within `-session-idle-timeout`, or `-session-max-lifetime` after sign-in. A login JWT never outlives
+   refreshed within `SESSION_IDLE_TIMEOUT`, or `SESSION_MAX_LIFETIME` after sign-in. A login JWT never outlives
    its session.
 2. **API-key JWTs.** RS256, signed by the client, with the API key's UUID as `kid`. The token is verified against the
    registered public key. The identity comes from the key's database row, not from `sub`, and the lifetime is capped.
@@ -107,7 +108,7 @@ only the MCP tools its grants allow.
 
 | Where | What |
 | --- | --- |
-| Login JWTs | HS256 with a shared secret of at least 32 bytes (`-jwt-secret` or the generated `jwt.secret`) |
+| Login JWTs | HS256 with a shared secret of at least 32 bytes (`JWT_SECRET` or the generated `jwt.secret`) |
 | API-key JWTs | RS256 with caller-held keys of at least 2048 bits. `POST /keys/generate` creates 2048-bit pairs |
 | Sync requests | RS256 with this server's 4096-bit `server.key`, `aud` set to the remote's UUID |
 | OIDC | ID and access tokens verified against the issuer's JWKS. PKCE S256, and random state and nonce (192 bits) |
@@ -196,7 +197,7 @@ the same audit row and events as `Record`), and logs them:
 - a rotated refresh token presented again (`reuse_refresh_token`), which hints at a stolen token
 
 Sign-ins, failed sign-ins, sign-outs and rejected API-key or OIDC access tokens are only logged. Audit log entries
-older than `-audit-log-retention` (365 days by default) are deleted daily.
+older than `AUDIT_LOG_RETENTION` (365 days by default) are deleted daily.
 
 `events` has no dependencies on `store` or `webserver`, so both can publish to it without an import cycle. Events
 carry only identifiers, never entity data, so clients refetch through the permission-checked REST API. Publishing
@@ -215,7 +216,7 @@ their group is the target of a permission change. The connection is send-only. I
   workers when their config changes. `Reconcile` and `Trigger` let the admin API act on a remote immediately.
 - Each worker polls on an interval. A listener on the remote's `/ws` also triggers an extra run when something
   changes. That listener only speeds things up: the poll loop is what eventually makes the mirror consistent.
-- A remote's base URL must be `https://` (`httputil.ValidateBaseURL`), unless `-sync-allow-http` allows plain
+- A remote's base URL must be `https://` (`httputil.ValidateBaseURL`), unless `SYNC_ALLOW_HTTP` allows plain
   `http://`. Remotes saved before this check keep running, and the manager logs a warning when it starts one.
 - `Client` authenticates as an API key on the remote. Every request carries a new short-lived RS256 JWT, signed
   with this server's key pair, with this server's UUID as `kid` and the remote's UUID (read once from its `/version`)
@@ -231,7 +232,7 @@ their group is the target of a permission change. The connection is send-only. I
 ## Address server
 
 [`internal/addresssync`](internal/addresssync) connects to one address-serv instance, configured with
-`-address-server-url` and an `asv_` API token. Without it, `/address-search` and `/address-reverse` answer 503 and `/version` reports
+`ADDRESS_SERVER_URL` and an `asv_` API token. Without it, `/address-search` and `/address-reverse` answer 503 and `/version` reports
 `addressServerAvailable: false`, which hides the related UI.
 
 - `GET /address-search` proxies the address server's address search for the geo object forms, so the token never
@@ -246,7 +247,7 @@ their group is the target of a permission change. The connection is send-only. I
   an unambiguous street are skipped. The outcome lands in `address_sync_states` (shown by `GET /maps/{id}`) and is
   announced as a map event with action `address_sync`.
 - Runs are driven by hub events for geo objects and maps, debounced so bulk edits cause one run. `ReconcileAll`
-  runs at startup, after a hub resync and every `-address-sync-interval`. It also removes the objects of maps that
+  runs at startup, after a hub resync and every `ADDRESS_SYNC_INTERVAL`. It also removes the objects of maps that
   were deleted or switched off, since an event for them may have been missed.
 - Only the syncer's own goroutine talks to the address server, so runs never overlap.
 
@@ -270,7 +271,8 @@ through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`. The page an
 
 | Package | Responsibility |
 | --- | --- |
-| `cmd/tiles` | Config, startup and shutdown, the `healthcheck` subcommand, the wiring of tmd-kit's logout, logoutbus and servicebus |
+| `internal/config` | The environment variables: the `Config` struct, its defaults and validation |
+| `cmd/tiles` | Startup and shutdown, the `healthcheck` subcommand, the wiring of tmd-kit's logout, logoutbus and servicebus |
 | `internal/router` | The route table: every route, its auth guard, and the CORS wrapper |
 | `internal/store` | Postgres persistence, schema migration, read caches |
 | `internal/access` | Permission rules (`Policy`) and the test fake `accesstest` |
@@ -294,7 +296,7 @@ The packages every TMD service shares come from [tmd-kit](https://github.com/Nil
 | tmd-kit package | Used for |
 | --- | --- |
 | `buildinfo` | Build metadata set through `-ldflags` |
-| `logging` | The slog handler (`-log-format`, `-log-level`) |
+| `logging` | The slog handler (`LOG_FORMAT`, `LOG_LEVEL`) |
 | `health` | `/health`, `/ready`, `/api/status` and the `healthcheck` subcommand |
 | `oidcauth` | Verifying the provider's access tokens and back-channel logout tokens |
 | `logout` | Applying back-channel logouts: revokes access tokens, ends login sessions and closes `/ws` (`sessionEnder` in `cmd/tiles/logout.go`), the outbox |
@@ -311,7 +313,7 @@ A user who signs out at the provider is signed out everywhere. The provider send
 2. revokes the matching login sessions (`store.RevokeOIDCLoginSessions`),
 3. refuses the provider access tokens issued before it (`oidc.AccessTokenAuthenticator`),
 4. closes the `/ws` connections of the users it signed out (`events.Hub.DisconnectUser`, close code 1008), and
-5. with `-amqp-url`, publishes it to the RabbitMQ fanout exchange `oidc.logout`.
+5. with `AMQP_URL`, publishes it to the RabbitMQ fanout exchange `oidc.logout`.
 
 The API and address-serv do the same with the logouts they receive, and this server applies theirs from its own
 durable queue `oidc.logout.tiles`, which its replicas share. `provider_logouts` is also the outbox: a logout

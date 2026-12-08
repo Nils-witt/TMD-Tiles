@@ -208,33 +208,6 @@ func TestAddressWatcherRunKeepsTryingAfterFailure(t *testing.T) {
 	}
 }
 
-func TestDiscoveryConfigValidate(t *testing.T) {
-	t.Parallel()
-
-	secret := "0123456789abcdef0123456789abcdef"
-
-	tests := []struct {
-		name string
-		cfg  DiscoveryConfig
-		ok   bool
-	}{
-		{"off", DiscoveryConfig{}, true},
-		{"on", DiscoveryConfig{Secret: secret, URL: "http://tiles:80"}, true},
-		{"short secret", DiscoveryConfig{Secret: "short", URL: "http://tiles:80"}, false},
-		{"no URL", DiscoveryConfig{Secret: secret}, false},
-		{"bad URL", DiscoveryConfig{Secret: secret, URL: "tiles"}, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			if err := tt.cfg.Validate(); (err == nil) != tt.ok {
-				t.Errorf("Validate() = %v, want ok=%v", err, tt.ok)
-			}
-		})
-	}
-}
-
 func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()
 

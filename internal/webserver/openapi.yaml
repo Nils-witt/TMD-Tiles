@@ -8,7 +8,7 @@ info:
     disk, served back at `/maps/{id}/version/{version}/...`.
 
     Cross-origin (CORS) access is off by default and enabled per origin with
-    `-cors-allowed-origins`/`CORS_ALLOWED_ORIGINS`; `/login`, `/refresh` and
+    `CORS_ALLOWED_ORIGINS`; `/login`, `/refresh` and
     `/ui` are always same-origin only. The `/ws`
     WebSocket accepts the same origins in addition to its own.
   version: "1.0.0"
@@ -147,8 +147,8 @@ paths:
         returns a new one to use next time. Both continue the same login
         session, so a refresh token whose session was ended (by POST /logout
         or an OIDC back-channel logout) is rejected. A refresh token lives
-        -session-idle-timeout (24h by default), and a session ends
-        -session-max-lifetime (7 days by default) after sign-in however often
+        SESSION_IDLE_TIMEOUT (24h by default), and a session ends
+        SESSION_MAX_LIFETIME (7 days by default) after sign-in however often
         it is refreshed; the login JWT never outlives its session.
       security: []
       requestBody:
@@ -298,7 +298,7 @@ paths:
         under that provider session; a logout by `sub` alone ends all of
         that account's sessions. The provider's access tokens of the user
         issued before the logout are refused as bearer tokens, and the
-        user's `/ws` connections close with code 1008. With `-amqp-url`
+        user's `/ws` connections close with code 1008. With `AMQP_URL`
         the logout is also published to the other services (the API,
         address-serv) over RabbitMQ, and the logouts they receive are
         applied here the same way.
@@ -2185,7 +2185,7 @@ paths:
       description: >-
         Requires the acting user's `is_admin` permission. Returns the public
         half of the RSA-4096 key pair this server generated for itself on
-        first startup and persists across restarts (see the `-keys-dir`
+        first startup and persists across restarts (see the `KEYS_DIR`
         startup flag). Register it wherever this server needs to authenticate
         itself, e.g. as an API key for a user on a remote tile server
         instance this server syncs from.
@@ -2213,7 +2213,7 @@ paths:
         sign-in (entity type `user`, actions `provision`, `sync_groups`,
         `grant_admin` and `revoke_admin`, actor `oidc-sync`) and a reused
         refresh token (`reuse_refresh_token`, no actor). Entries older than
-        `-audit-log-retention` (365 days by default) are deleted.
+        `AUDIT_LOG_RETENTION` (365 days by default) are deleted.
       parameters:
         - name: actor
           in: query
@@ -3137,9 +3137,9 @@ components:
         token. API key tokens never reach admin-only routes, even when the
         key's user is an admin: those answer 403. Besides JWTs, an API token
         (`tsapi_...`, see the `apiToken` scheme) is accepted here too. If the server is configured with
-        `-oidc-access-token-audience`, a third kind is also accepted: an
+        `OIDC_ACCESS_TOKEN_AUDIENCE`, a third kind is also accepted: an
         access token issued by the OpenID Connect login provider or one of
-        `-oidc-access-token-issuers` (recognized by its `iss` claim),
+        `OIDC_ACCESS_TOKEN_ISSUERS` (recognized by its `iss` claim),
         verified against that issuer's published signing keys and required
         to carry the configured audience.
     tokenQuery:
@@ -4118,7 +4118,7 @@ components:
             Base URL of the remote tile server instance, e.g.
             "https://source.example.com". It must be an absolute https:// URL
             without credentials, query or fragment; plain http:// is
-            accepted only if the server runs with -sync-allow-http. Creating
+            accepted only if the server runs with SYNC_ALLOW_HTTP. Creating
             or updating a remote with any other URL answers 400.
         remoteApiKeyId:
           type: string

@@ -8,20 +8,20 @@ OIDC callback hands a fresh token pair to the browser.
 ## Must
 
 - **Terminate TLS** and redirect HTTP to HTTPS. Register an `https://`
-  `-oidc-redirect-url` with your provider.
+  `OIDC_REDIRECT_URL` with your provider.
 - **Set `X-Forwarded-Proto: https`.** The server sends
   `Strict-Transport-Security` and marks the OIDC sign-in cookies `Secure` only
   when it sees HTTPS, directly or through that header.
 - **Set `X-Forwarded-For`** (or `X-Real-IP`) to the client address, and pass
-  the proxy's address to `-trusted-proxies` (`TRUSTED_PROXIES`). Without it the
-  headers are ignored, and the request log and `-anonymous-allowed-subnets`
+  the proxy's address to `TRUSTED_PROXIES` (`TRUSTED_PROXIES`). Without it the
+  headers are ignored, and the request log and `ANONYMOUS_ALLOWED_SUBNETS`
   see only the proxy.
 - **Allow uploads up to 1 GiB** (`client_max_body_size 1g` in nginx). Tile
   zips are uploaded in one request; raise the read timeout of the proxy so a
   slow upload is not cut off.
 - **Pass WebSocket upgrades on `/ws`** with a long idle timeout (e.g. 1 h).
 - **Preserve `Host`, pass `OPTIONS` through, and add no `Access-Control-*`
-  headers**: the server answers CORS itself (`-cors-allowed-origins`).
+  headers**: the server answers CORS itself (`CORS_ALLOWED_ORIGINS`).
 - **Rate limit** (below).
 
 ## Should
@@ -106,7 +106,7 @@ server {
 }
 ```
 
-Set `-trusted-proxies` to the proxy's address so the request log shows the
+Set `TRUSTED_PROXIES` to the proxy's address so the request log shows the
 real client IP.
 
 With Traefik (as in the TMD compose stack), Traefik sets the forwarded headers

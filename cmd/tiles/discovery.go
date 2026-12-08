@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
-	"flag"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -15,6 +13,7 @@ import (
 	"nilswitt.dev/tmd-kit/buildinfo"
 	"nilswitt.dev/tmd-kit/servicebus"
 	"nilswitt.dev/tmd-tiles/internal/addresssync"
+	"nilswitt.dev/tmd-tiles/internal/config"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 )
 
@@ -28,85 +27,31 @@ const (
 	minTokenRequestGap = 5 * time.Second
 )
 
-// DiscoveryConfig lets this server announce itself over the message broker
-// (AMQP_URL) and find the address server there, with a token it hands out.
-// An empty Secret turns it off.
-type DiscoveryConfig struct {
-	// Secret is shared by every service; messages not signed with it are
-	// ignored.
-	Secret string
-	// URL is where the other services reach this server.
-	URL              string
-	AnnounceInterval time.Duration
-}
-
-// discoveryFlags defines the service discovery flags; the returned function
-// reads them once flag.Parse has run.
-func discoveryFlags() func() (DiscoveryConfig, error) {
-	secret := flag.String("service-discovery-secret", envOrDefault("SERVICE_DISCOVERY_SECRET", ""), "secret shared by the TMD services, at least 32 bytes; with -amqp-url this server announces itself and, without -address-server-url, finds the address server and gets its API token over the broker; empty turns it off (env SERVICE_DISCOVERY_SECRET)")
-	url := flag.String("service-url", envOrDefault("SERVICE_URL", ""), "base URL the other services reach this server at, e.g. http://tiles:80; announced with service discovery, required with -service-discovery-secret (env SERVICE_URL)")
-	interval := flag.String("service-announce-interval", envOrDefault("SERVICE_ANNOUNCE_INTERVAL", servicebus.DefaultAnnounceInterval.String()), "how often this server announces itself, as a Go duration (env SERVICE_ANNOUNCE_INTERVAL)")
-
-	return func() (DiscoveryConfig, error) {
-		announceInterval, err := time.ParseDuration(*interval)
-		if err != nil || announceInterval < time.Second {
-			return DiscoveryConfig{}, fmt.Errorf("service-announce-interval %q must be a Go duration of at least 1s", *interval)
-		}
-
-		return DiscoveryConfig{
-			Secret:           strings.TrimSpace(*secret),
-			URL:              strings.TrimSpace(*url),
-			AnnounceInterval: announceInterval,
-		}, nil
-	}
-}
-
-// Validate checks the secret and the announced URL when discovery is on.
-func (c DiscoveryConfig) Validate() error {
-	if c.Secret == "" {
-		return nil
-	}
-
-	if len(c.Secret) < servicebus.MinSecretLen {
-		return fmt.Errorf("service-discovery-secret must be at least %d bytes", servicebus.MinSecretLen)
-	}
-
-	if c.URL == "" {
-		return errors.New("service-url is required with service-discovery-secret")
-	}
-
-	if err := httputil.ValidateBaseURL(c.URL, true); err != nil {
-		return fmt.Errorf("service-url: %w", err)
-	}
-
-	return nil
-}
-
 // startDiscovery announces this server on the broker until ctx is done.
 // With watchAddress, it also points address at the address server it finds
 // there, with a token the address server issues for this instance.
-func startDiscovery(ctx context.Context, config *ApplicationConfig, serverUUID uuid.UUID, address *addresssync.Client) error {
-	cfg := config.Discovery
-	if cfg.Secret == "" || config.Logout.AMQPURL == "" {
+func startDiscovery(ctx context.Context, cfg *config.Config, serverUUID uuid.UUID, address *addresssync.Client) error {
+	d := cfg.Discovery
+	if d.Secret == "" || cfg.Logout.AMQPURL == "" {
 		return nil
 	}
 
 	bus, err := servicebus.New(servicebus.Options{
-		URL:    config.Logout.AMQPURL,
-		Secret: []byte(cfg.Secret),
-		Name:   "tmd-tiles discovery " + config.InstanceName,
+		URL:    cfg.Logout.AMQPURL,
+		Secret: []byte(d.Secret),
+		Name:   "tmd-tiles discovery " + cfg.InstanceName,
 		Self: servicebus.Announcement{
-			Service: discoveryServiceName, InstanceID: serverUUID.String(), Name: config.InstanceName,
-			URL: cfg.URL, Version: buildinfo.Get().Version,
+			Service: discoveryServiceName, InstanceID: serverUUID.String(), Name: cfg.InstanceName,
+			URL: d.URL, Version: buildinfo.Get().Version,
 		},
-		AnnounceInterval: cfg.AnnounceInterval,
+		AnnounceInterval: d.AnnounceInterval,
 	})
 	if err != nil {
 		return fmt.Errorf("service discovery: %w", err)
 	}
 
-	if config.AddressServer.Discover && address != nil {
-		w := newAddressWatcher(bus, address, config.AddressServer.AllowHTTP)
+	if cfg.AddressServer.Discover && address != nil {
+		w := newAddressWatcher(bus, address, cfg.AddressServer.AllowHTTP)
 		bus.Watch(addressServiceName, w.observe)
 		address.OnUnauthorized(w.rejected)
 
@@ -115,7 +60,7 @@ func startDiscovery(ctx context.Context, config *ApplicationConfig, serverUUID u
 
 	go bus.Run(ctx)
 
-	slog.Info("service discovery on", "service_url", cfg.URL, "find_address_server", config.AddressServer.Discover)
+	slog.Info("service discovery on", "service_url", d.URL, "find_address_server", cfg.AddressServer.Discover)
 
 	return nil
 }
@@ -166,7 +111,7 @@ func (w *addressWatcher) observe(a servicebus.Announcement) {
 	}
 
 	if err := httputil.ValidateBaseURL(a.URL, w.allowHTTP); err != nil {
-		slog.Warn("ignored an address server announcement", "url", a.URL, "error", err, "hint", "set -address-server-allow-http for an http:// URL")
+		slog.Warn("ignored an address server announcement", "url", a.URL, "error", err, "hint", "set ADDRESS_SERVER_ALLOW_HTTP for an http:// URL")
 		return
 	}
 

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"time"
 
@@ -12,20 +11,6 @@ import (
 // auditLogPruneInterval is how often audit log entries past their retention
 // are deleted.
 const auditLogPruneInterval = 24 * time.Hour
-
-// parseAuditLogRetention accepts a Go duration; 0 keeps entries forever.
-func parseAuditLogRetention(raw string) (time.Duration, error) {
-	retention, err := time.ParseDuration(raw)
-	if err != nil {
-		return 0, fmt.Errorf("audit-log-retention: %w", err)
-	}
-
-	if retention < 0 {
-		return 0, fmt.Errorf("audit-log-retention: %s is negative", retention)
-	}
-
-	return retention, nil
-}
 
 // pruneAuditLogs deletes audit log entries older than retention at once and
 // then every auditLogPruneInterval, until ctx ends. A retention of 0 keeps

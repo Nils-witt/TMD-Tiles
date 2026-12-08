@@ -25,7 +25,7 @@ func loadJWTSecret(configured, keysDir string) ([]byte, error) {
 	}
 
 	if created {
-		slog.Info("generated a jwt secret; when running several instances, give them the same -jwt-secret or keys directory",
+		slog.Info("generated a jwt secret; when running several instances, give them the same JWT_SECRET or keys directory",
 			"path", filepath.Join(keysDir, secrets.JWTSecretFileName))
 	}
 

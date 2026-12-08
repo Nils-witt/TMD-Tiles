@@ -329,7 +329,7 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any, wan
 		return fmt.Errorf("%s %s: %w", method, path, ErrNotConfigured)
 	}
 
-	//nolint:gosec // G704: baseURL is the operator's -address-server-url or a signed announcement's URL, both checked by httputil.ValidateBaseURL
+	//nolint:gosec // G704: baseURL is the operator's ADDRESS_SERVER_URL or a signed announcement's URL, both checked by httputil.ValidateBaseURL
 	req, err := http.NewRequestWithContext(ctx, method, baseURL+path, reqBody)
 	if err != nil {
 		return fmt.Errorf("build %s %s: %w", method, path, err)

@@ -116,7 +116,7 @@ func validateSyncRemoteRequest(w http.ResponseWriter, req syncRemoteRequest, all
 	if err := httputil.ValidateBaseURL(req.BaseURL, allowHTTP); err != nil {
 		hint := ""
 		if !allowHTTP {
-			hint = " (plain http needs -sync-allow-http)"
+			hint = " (plain http needs SYNC_ALLOW_HTTP)"
 		}
 
 		http.Error(w, "baseUrl: "+err.Error()+hint, http.StatusBadRequest)

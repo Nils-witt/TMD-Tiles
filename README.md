@@ -47,7 +47,7 @@ server serves it at `/openapi.yaml`. For how the server is put together internal
 | Dependency | Required | Used for |
 | --- | --- | --- |
 | PostgreSQL | yes | Maps, versions, layers, geo objects, users, permissions, audit log |
-| Disk (`-data-root`, `-keys-dir`) | yes | Tile files and archives; the server's key pair, UUID and login token secret |
+| Disk (`DATA_ROOT`, `KEYS_DIR`) | yes | Tile files and archives; the server's key pair, UUID and login token secret |
 | OpenID Connect provider (e.g. Authentik) | yes | The only way to sign in; optionally access tokens of other apps |
 | RabbitMQ | no | Back-channel logouts shared with the other TMD services, service discovery |
 | [TMD-Address](https://github.com/Nils-witt/TMD-Address) (address-serv) | no | Address suggestions in the geo object forms and the per-map address sync |
@@ -63,23 +63,23 @@ The UI is embedded with `go:embed`, so build it before building the Go binary:
 
 ```sh
 npm --prefix frontend ci && npm --prefix frontend run build
-go run ./cmd/tiles \
-  -db-dsn "postgres://user:pass@localhost:5432/tiles?sslmode=disable" \
-  -data-root ./data -port 8085 \
-  -oidc-issuer-url https://idp.example.com/realms/main \
-  -oidc-client-id tiles -oidc-client-secret "$OIDC_CLIENT_SECRET" \
-  -oidc-redirect-url http://localhost:8085/login/oidc/callback \
-  -oidc-admin-group tmd-admins
+DATABASE_URL="postgres://user:pass@localhost:5432/tiles?sslmode=disable" \
+DATA_ROOT=./data PORT=8085 \
+OIDC_ISSUER_URL=https://idp.example.com/realms/main \
+OIDC_CLIENT_ID=tiles OIDC_CLIENT_SECRET="$OIDC_CLIENT_SECRET" \
+OIDC_REDIRECT_URL=http://localhost:8085/login/oidc/callback \
+OIDC_ADMIN_GROUP=tmd-admins \
+  go run ./cmd/tiles
 ```
 
 `compose.yaml` provides a matching Postgres. The example connection strings use `sslmode=disable`, which only suits a
 local database; see [Production deployment](#production-deployment). OpenID Connect is the only way to sign in, so
-the server refuses to start without the four `-oidc-*` login options. Each account is created on its first login,
-with no permissions. To get a first admin, set `-oidc-admin-group` to a `groups` claim value: its members become
+the server refuses to start without the four `OIDC_*` login variables (`OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URL`). Each account is created on its first login,
+with no permissions. To get a first admin, set `OIDC_ADMIN_GROUP` to a `groups` claim value: its members become
 admins at their next login. Then open http://localhost:8085/ui/ and sign in.
 
 The server also generates its secret for signing login tokens and keeps it in `<keys-dir>/jwt.secret`. To set it
-yourself, pass `-jwt-secret` with at least 32 bytes, e.g. from `openssl rand -base64 32`. Several instances sharing one
+yourself, set `JWT_SECRET` to at least 32 bytes, e.g. from `openssl rand -base64 32`. Several instances sharing one
 database need the same secret.
 
 To run it in Docker:
@@ -99,42 +99,44 @@ For development, see [Development](#development).
 
 ## Configuration
 
-You can set every option as a flag or as an environment variable. `DATABASE_URL` and the four OpenID Connect login
-options are required.
+The server reads its configuration from environment variables only; it takes no command-line flags. `DATABASE_URL`
+and the four OpenID Connect login variables are required, and the server refuses to start when a value is missing or
+invalid, naming the variable or field. For local development, copy `.env.example` to `.env`: the server (run from the
+repository root) and `compose.yaml` read it, and real environment variables take precedence.
 
-| Flag | Env | Purpose |
-| --- | --- | --- |
-| `-jwt-secret` | `JWT_SECRET` | Secret for signing login tokens, at least 32 bytes. If unset, one is generated in the keys directory |
-| `-db-dsn` | `DATABASE_URL` | Postgres connection string |
-| `-data-root` | `DATA_ROOT` | Directory for tile files and archives |
-| `-keys-dir` | `KEYS_DIR` | This server's key pair and UUID (used for sync) and its generated login token secret |
-| `-port` | `PORT` | Listen port (default `80`) |
-| `-instance-name` | `INSTANCE_NAME` | Display name shown in the UI |
-| `-anonymous-disabled` | `ANONYMOUS_DISABLED` | Turn off anonymous tile access server-wide |
-| `-anonymous-allowed-subnets` | `ANONYMOUS_ALLOWED_SUBNETS` | CIDRs allowed to fetch tiles anonymously |
-| `-trusted-proxies` | `TRUSTED_PROXIES` | Reverse proxies whose `X-Forwarded-For` header is trusted for the client IP (request log, anonymous subnets) |
-| `-cors-allowed-origins` | `CORS_ALLOWED_ORIGINS` | Origins allowed to call the API cross-site |
-| `-log-format` | `LOG_FORMAT` | Log output format: `json` (default) or `text` |
-| `-log-level` | `LOG_LEVEL` | Minimum log level: `debug`, `info` (default), `warn` or `error` |
-| `-archive-file-mode`, `-archive-dir-mode` | `ARCHIVE_FILE_MODE`, `ARCHIVE_DIR_MODE` | Permissions of the pre-built version archives |
-| `-oidc-issuer-url`, `-oidc-client-id`, `-oidc-client-secret`, `-oidc-redirect-url` | `OIDC_*` | OpenID Connect login, required (set all four) |
-| `-oidc-access-token-audience`, `-oidc-access-token-issuers` | `OIDC_ACCESS_TOKEN_*` | Accept OIDC access tokens as bearer tokens: those of the login provider and of the listed issuers, for the one audience given |
-| `-oidc-admin-group` | `OIDC_ADMIN_GROUP` | `groups` claim value whose members are admins |
-| `-session-max-lifetime` | `SESSION_MAX_LIFETIME` | How long a login session lasts at most from sign-in, however often it is refreshed (default `168h`) |
-| `-session-idle-timeout` | `SESSION_IDLE_TIMEOUT` | How long a login session survives without being refreshed (default `24h`, at most the max lifetime) |
-| `-sync-allow-http` | `SYNC_ALLOW_HTTP` | Allow sync remotes with a plain `http://` base URL (by default only `https://`) |
-| `-address-server-url` | `ADDRESS_SERVER_URL` | Base URL of an [TMD-Address](https://github.com/Nils-witt/TMD-Address) instance. Enables address autocompletion in the geo object forms and the per-map address sync switch; empty (the default) disables both, unless service discovery finds the address server |
-| `-address-server-token` | `ADDRESS_SERVER_TOKEN` | API token (`asv_…`) used on the address server; required with `-address-server-url` |
-| `-address-server-allow-http` | `ADDRESS_SERVER_ALLOW_HTTP` | Allow a plain `http://` address server URL (by default only `https://`) |
-| `-address-sync-interval` | `ADDRESS_SYNC_INTERVAL` | How often every map with address sync on is pushed in full (default `15m`, at least `1m`); changes are also pushed as they happen |
-| `-amqp-url` | `AMQP_URL` | RabbitMQ `amqp://user:pass@host:5672/vhost` (or `amqps://`) sharing OIDC back-channel logouts with the other services (the API, address-serv). The logouts this server receives are published, and the ones they receive applied here. Empty: logouts stay on this server |
-| `-amqp-logout-exchange` | `AMQP_LOGOUT_EXCHANGE` | Fanout exchange every service publishes its logouts to (default `oidc.logout`); the same everywhere |
-| `-amqp-logout-queue` | `AMQP_LOGOUT_QUEUE` | This server's durable queue on that exchange, shared by its replicas (default `oidc.logout.tiles`) |
-| `-service-discovery-secret` | `SERVICE_DISCOVERY_SECRET` | Secret shared by the TMD services (at least 32 bytes). With `-amqp-url`, this server announces itself on the RabbitMQ topic exchange `tmd.services` and, unless `-address-server-url` is set, finds address-serv there and gets an API token from it automatically (renewed at half its lifetime and after a 401). Messages not signed with the secret are ignored. Empty (the default): off |
-| `-service-url` | `SERVICE_URL` | Base URL the other services reach this server at, e.g. `http://tiles:80`; announced, required with `-service-discovery-secret` |
-| `-service-announce-interval` | `SERVICE_ANNOUNCE_INTERVAL` | How often this server announces itself (default `1m`) |
-| `-oidc-logout-retention` | `OIDC_LOGOUT_RETENTION` | How long a back-channel logout is remembered (default `24h`); longer than the provider's access tokens live |
-| `-audit-log-retention` | `AUDIT_LOG_RETENTION` | How long audit log entries are kept (default `8760h`, 365 days; `0` keeps them forever) |
+| Variable | Purpose |
+| --- | --- |
+| `JWT_SECRET` | Secret for signing login tokens, at least 32 bytes. If unset, one is generated in the keys directory |
+| `DATABASE_URL` | Postgres connection string |
+| `DATA_ROOT` | Directory for tile files and archives |
+| `KEYS_DIR` | This server's key pair and UUID (used for sync) and its generated login token secret |
+| `PORT` | Listen port (default `80`) |
+| `INSTANCE_NAME` | Display name shown in the UI |
+| `ANONYMOUS_DISABLED` | Turn off anonymous tile access server-wide |
+| `ANONYMOUS_ALLOWED_SUBNETS` | CIDRs allowed to fetch tiles anonymously |
+| `TRUSTED_PROXIES` | Reverse proxies whose `X-Forwarded-For` header is trusted for the client IP (request log, anonymous subnets) |
+| `CORS_ALLOWED_ORIGINS` | Origins allowed to call the API cross-site |
+| `LOG_FORMAT` | Log output format: `json` (default) or `text` |
+| `LOG_LEVEL` | Minimum log level: `debug`, `info` (default), `warn` or `error` |
+| `ARCHIVE_FILE_MODE`, `ARCHIVE_DIR_MODE` | Permissions of the pre-built version archives |
+| `OIDC_*` | OpenID Connect login, required (set all four) |
+| `OIDC_ACCESS_TOKEN_*` | Accept OIDC access tokens as bearer tokens: those of the login provider and of the listed issuers, for the one audience given |
+| `OIDC_ADMIN_GROUP` | `groups` claim value whose members are admins |
+| `SESSION_MAX_LIFETIME` | How long a login session lasts at most from sign-in, however often it is refreshed (default `168h`) |
+| `SESSION_IDLE_TIMEOUT` | How long a login session survives without being refreshed (default `24h`, at most the max lifetime) |
+| `SYNC_ALLOW_HTTP` | Allow sync remotes with a plain `http://` base URL (by default only `https://`) |
+| `ADDRESS_SERVER_URL` | Base URL of an [TMD-Address](https://github.com/Nils-witt/TMD-Address) instance. Enables address autocompletion in the geo object forms and the per-map address sync switch; empty (the default) disables both, unless service discovery finds the address server |
+| `ADDRESS_SERVER_TOKEN` | API token (`asv_…`) used on the address server; required with `ADDRESS_SERVER_URL` |
+| `ADDRESS_SERVER_ALLOW_HTTP` | Allow a plain `http://` address server URL (by default only `https://`) |
+| `ADDRESS_SYNC_INTERVAL` | How often every map with address sync on is pushed in full (default `15m`, at least `1m`); changes are also pushed as they happen |
+| `AMQP_URL` | RabbitMQ `amqp://user:pass@host:5672/vhost` (or `amqps://`) sharing OIDC back-channel logouts with the other services (the API, address-serv). The logouts this server receives are published, and the ones they receive applied here. Empty: logouts stay on this server |
+| `AMQP_LOGOUT_EXCHANGE` | Fanout exchange every service publishes its logouts to (default `oidc.logout`); the same everywhere |
+| `AMQP_LOGOUT_QUEUE` | This server's durable queue on that exchange, shared by its replicas (default `oidc.logout.tiles`) |
+| `SERVICE_DISCOVERY_SECRET` | Secret shared by the TMD services (at least 32 bytes). With `AMQP_URL`, this server announces itself on the RabbitMQ topic exchange `tmd.services` and, unless `ADDRESS_SERVER_URL` is set, finds address-serv there and gets an API token from it automatically (renewed at half its lifetime and after a 401). Messages not signed with the secret are ignored. Empty (the default): off |
+| `SERVICE_URL` | Base URL the other services reach this server at, e.g. `http://tiles:80`; announced, required with `SERVICE_DISCOVERY_SECRET` |
+| `SERVICE_ANNOUNCE_INTERVAL` | How often this server announces itself (default `1m`) |
+| `OIDC_LOGOUT_RETENTION` | How long a back-channel logout is remembered (default `24h`); longer than the provider's access tokens live |
+| `AUDIT_LOG_RETENTION` | How long audit log entries are kept (default `8760h`, 365 days; `0` keeps them forever) |
 
 Run `tiles -h` to see the details of each option.
 
@@ -146,7 +148,7 @@ passwords. For a real deployment, also take care of the following.
 ### Reverse proxy and rate limiting
 
 The tile server speaks plain HTTP only and doesn't limit how often a client may call it. Run it behind a reverse proxy
-that terminates TLS, sets `X-Forwarded-Proto` and `X-Forwarded-For` (with `-trusted-proxies` set to its address),
+that terminates TLS, sets `X-Forwarded-Proto` and `X-Forwarded-For` (with `TRUSTED_PROXIES` set to its address),
 allows 1 GiB uploads, passes WebSocket upgrades on `/ws` and rate limits by client IP. The details and an nginx
 example are in [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md).
 
@@ -157,7 +159,7 @@ example are in [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md).
   `sslmode=disable` is only for a database on the same host or a private container network.
 - Give the tile server its own database and user. It creates and migrates its tables at every start, so the user needs
   to own that database. It needs no superuser rights.
-- Instances sharing one database must share `-jwt-secret` (or the keys directory).
+- Instances sharing one database must share `JWT_SECRET` (or the keys directory).
 
 ### Secrets and keys
 
@@ -182,10 +184,21 @@ the server, or to take a snapshot of the volumes. If an upload or deletion runs 
 may have versions without files or files without versions. Restore all three parts together, and test a restore
 from time to time.
 
+## Upgrading to environment-only configuration
+
+The command-line flags are gone: the server reads only the environment variables in [Configuration](#configuration),
+which have kept their names, and refuses to start when given any argument other than `healthcheck`. Move each flag to
+its variable, e.g. `-db-dsn` to `DATABASE_URL`. A few values are checked more strictly than before:
+
+- `DATABASE_URL` no longer defaults to a local placeholder; it is required.
+- Booleans (`ANONYMOUS_DISABLED`, `SYNC_ALLOW_HTTP`, `ADDRESS_SERVER_ALLOW_HTTP`) accept `true`/`false`, `1`/`0` and
+  the like; any other value stops the server, where it used to count as false.
+- `OIDC_ACCESS_TOKEN_AUDIENCE` takes a single audience.
+- `LOG_FORMAT` defaults to `json`.
+
 ## Upgrading from password login
 
-Password login, the seeded `admin` account and `-seed-username`/`-seed-password` are gone; remove those options, since
-unknown flags stop the server from starting. On every start, the server deletes the local accounts (those without an
+Password login, the seeded `admin` account and `-seed-username`/`-seed-password` are gone; remove those options. On every start, the server deletes the local accounts (those without an
 OpenID Connect identity, apart from the internal `sync` account) and drops the stored password hashes. The maps a local
 account owns go to the oldest OpenID Connect admin first. Everything else it held is deleted with it: its map
 permissions, group memberships, API keys and API and MCP tokens. If you need any of that, move it to an OpenID Connect

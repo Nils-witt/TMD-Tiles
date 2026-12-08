@@ -42,7 +42,7 @@ type SyncRemote struct {
 // TableName implements the gorm.Tabler interface.
 func (SyncRemote) TableName() string { return "sync_remotes" }
 
-// SyncLogEntry is never persisted. It lives here so internal/webserver can name
+// SyncLogEntry is never persisted. It lives here so internal/delivery/http/handler can name
 // it without importing internal/sync.
 type SyncLogEntry struct {
 	Time    time.Time `json:"time"`

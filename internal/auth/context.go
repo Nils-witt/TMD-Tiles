@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
-	"nilswitt.dev/tmd-tiles/internal/requestlog"
+	"nilswitt.dev/tmd-tiles/internal/delivery/http/requestlog"
 	"nilswitt.dev/tmd-tiles/internal/store"
 )
 

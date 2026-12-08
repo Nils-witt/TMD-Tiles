@@ -1,5 +1,5 @@
 // REST API response/request shapes, matching the Go handlers under
-// internal/webserver exactly (field names are JSON tags, not Go names).
+// internal/delivery/http/handler exactly (field names are JSON tags, not Go names).
 
 import type { GeoJSON } from 'geojson';
 

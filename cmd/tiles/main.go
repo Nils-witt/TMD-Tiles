@@ -28,13 +28,13 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/auth/oidc"
 	"nilswitt.dev/tmd-tiles/internal/config"
+	httpdelivery "nilswitt.dev/tmd-tiles/internal/delivery/http"
+	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler"
+	"nilswitt.dev/tmd-tiles/internal/delivery/http/spa"
 	"nilswitt.dev/tmd-tiles/internal/events"
-	"nilswitt.dev/tmd-tiles/internal/router"
 	"nilswitt.dev/tmd-tiles/internal/store"
 	"nilswitt.dev/tmd-tiles/internal/sync"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
-	"nilswitt.dev/tmd-tiles/internal/webserver"
-	"nilswitt.dev/tmd-tiles/internal/webserver/spa"
 )
 
 func main() {
@@ -181,7 +181,7 @@ func run(cfg *config.Config) error {
 	}()
 
 	go func() {
-		if err := webserver.BackfillMapVersionBounds(ctx, st, cfg.DataRoot); err != nil {
+		if err := handler.BackfillMapVersionBounds(ctx, st, cfg.DataRoot); err != nil {
 			slog.Error("failed to backfill map version bounds", "error", err)
 		}
 	}()
@@ -211,7 +211,7 @@ func run(cfg *config.Config) error {
 	status := health.NewStatus(buildinfo.Get(), serverUUID.String()).
 		With("instance_name", func(context.Context) any { return cfg.InstanceName })
 
-	handler := router.New(router.Deps{
+	routes := httpdelivery.New(httpdelivery.Deps{
 		Ready:            ready,
 		Status:           status,
 		Store:            st,
@@ -230,7 +230,7 @@ func run(cfg *config.Config) error {
 		DataRoot:         cfg.DataRoot,
 		KeysDir:          cfg.KeysDir,
 		ArchivePerms:     cfg.Archives.Perms(),
-		AnonymousTileAccess: webserver.AnonymousTileAccess{
+		AnonymousTileAccess: handler.AnonymousTileAccess{
 			Disabled:       cfg.Anonymous.Disabled,
 			AllowedSubnets: cfg.Anonymous.AllowedSubnets,
 			TrustedProxies: cfg.TrustedProxies,
@@ -239,7 +239,7 @@ func run(cfg *config.Config) error {
 		CORSAllowedOrigins: cfg.CORSAllowedOrigins,
 	})
 
-	return serve(ctx, newHTTPServer(":"+cfg.Port, handler), ready, syncManager, hub, cfg.InstanceName, serverUUID)
+	return serve(ctx, newHTTPServer(":"+cfg.Port, routes), ready, syncManager, hub, cfg.InstanceName, serverUUID)
 }
 
 func newHTTPServer(addr string, handler http.Handler) *http.Server {

@@ -86,7 +86,7 @@ func (s *Store) ListMapVersionAliases(ctx context.Context, mapID uuid.UUID) ([]M
 
 // SetMapVersionAlias returns ErrMapVersionAliasInvalid for an unknown map or
 // version. Callers must validate alias first (see validateAliasName in
-// internal/webserver).
+// internal/delivery/http/handler).
 func (s *Store) SetMapVersionAlias(ctx context.Context, mapID uuid.UUID, alias, version, actor string) (MapVersionAlias, error) {
 	a := MapVersionAlias{Alias: alias, Version: version, CreatedBy: actor, UpdatedBy: actor}
 

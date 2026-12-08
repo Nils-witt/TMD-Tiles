@@ -38,7 +38,7 @@ version. A web UI is built into the binary, and the data lives in Postgres.
 - **Web UI.** A React app at `/ui/` covers maps (with a preview), users, groups, API keys, API and MCP tokens, sync
   remotes and the audit log.
 
-The REST API is documented in [`internal/webserver/openapi.yaml`](internal/webserver/openapi.yaml), and a running
+The REST API is documented in [`internal/delivery/http/docs/openapi.yaml`](internal/delivery/http/docs/openapi.yaml), and a running
 server serves it at `/openapi.yaml`. For how the server is put together internally, see
 [`Architecture.md`](Architecture.md).
 

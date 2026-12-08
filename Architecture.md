@@ -3,7 +3,7 @@
 The tile server (`tmd-tiles`) is a single Go binary, `tiles`. It serves an HTTP API, a WebSocket feed, an MCP endpoint and an embedded React
 UI. Metadata lives in Postgres and tile files live on local disk under the data root. This document describes how
 those pieces fit together. For setup and configuration, see [`README.md`](README.md). For the REST contract, see
-[`internal/webserver/openapi.yaml`](internal/webserver/openapi.yaml).
+[`internal/delivery/http/docs/openapi.yaml`](internal/delivery/http/docs/openapi.yaml).
 
 ```mermaid
 flowchart LR
@@ -12,8 +12,8 @@ flowchart LR
     Remote["other tile server"] -->|REST + /ws| MUX
 
     subgraph Binary["tiles"]
-        MUX["Gin engine<br/>(internal/router)"] --> AUTH["auth.Middleware<br/>MCPTokenMiddleware"]
-        AUTH --> WEB["webserver handlers"]
+        MUX["Gin engine<br/>(internal/delivery/http)"] --> AUTH["auth.Middleware<br/>MCPTokenMiddleware"]
+        AUTH --> WEB["handlers<br/>(internal/delivery/http/handler)"]
         AUTH --> MCP["mcpserver"]
         MCP -->|in-process request| WEB
         WEB --> ACCESS["access.Policy"]
@@ -50,10 +50,10 @@ missing or invalid one. `run` then starts the server in this order:
 3. Creates the `events.Hub` and attaches it to the store as its publisher. This has to happen before anything else
    uses the store.
 4. Starts two backfills in the background. `tilearchive.EnsureTileIndexes` writes any missing `index.json` and
-   version archives, and `webserver.BackfillMapVersionBounds` computes any missing version bounds.
+   version archives, and `handler.BackfillMapVersionBounds` computes any missing version bounds.
 5. Starts `sync.Manager`, and the `addresssync.Syncer` if `ADDRESS_SERVER_URL` is set.
 6. Builds the OIDC authenticator, the SPA handler and the access-token authenticator.
-7. Builds the route table with `router.New` ([`internal/router`](internal/router)), which also wraps it in CORS
+7. Builds the route table with `httpdelivery.New` ([`internal/delivery/http`](internal/delivery/http)), which also wraps it in CORS
    handling and security headers, and starts listening.
 
 `httputil.SecurityHeaders` gives every response a deny-all Content-Security-Policy, `nosniff`, `X-Frame-Options: DENY`,
@@ -66,7 +66,7 @@ connections that `http.Server.Shutdown` would not wait for. Then it shuts down t
 
 ## Routing and auth
 
-All routes are registered in [`internal/router`](internal/router) on a [Gin](https://github.com/gin-gonic/gin)
+All routes are registered in [`internal/delivery/http`](internal/delivery/http) on a [Gin](https://github.com/gin-gonic/gin)
 engine. Handlers stay plain `http.Handler`s that read `r.PathValue`, so `mcpserver` can keep calling them in-process;
 the router copies Gin's path parameters into the request. The engine is set up to route like `http.ServeMux` did: it
 matches on escaped path segments, never redirects, answers 405 with an `Allow` header for a known path, and answers
@@ -76,12 +76,12 @@ HEAD wherever it answers GET. Routes are registered in one of three groups:
 | --- | --- |
 | `public` | No guard. The handler decides, e.g. `checkAuth` (`auth.Middleware` with the token optional) for tile files, which may be served anonymously, or `auth.MCPTokenMiddleware` on `/mcp`, which accepts MCP tokens and nothing else |
 | `authed` | `guardAuth`: `auth.Middleware` with a token required |
-| `admin` | `guardAuth` plus `adminOnly` (`webserver.AdminOnly`, the global `is_admin` flag) |
+| `admin` | `guardAuth` plus `adminOnly` (`handler.AdminOnly`, the global `is_admin` flag) |
 
 Gin's route tree can't hold a catch-all next to the literal sub-resources of a version (`bounds`, `geo-objects`, ...),
 so only the bare `/maps/{id}/version/{version}` is a tile-file route. Deeper tile files and everything else that no
 route matches reach the `NoRoute` fallback (`tileOrSPA`), which sends `/maps/{id}/version/{version}/...` to the tile
-handler and every other path to the SPA. [`route_precedence_test.go`](internal/router/route_precedence_test.go) locks
+handler and every other path to the SPA. [`route_precedence_test.go`](internal/delivery/http/route_precedence_test.go) locks
 in that precedence.
 
 `auth.Middleware` resolves a bearer token to a username (plus an API-key or API-token ID if there is one) and puts it
@@ -132,7 +132,7 @@ and sync, which never need those routes, so a leaked one can't manage users, key
 reason neither may manage API or MCP tokens (`requireInteractiveCaller`), so a leaked one can't mint more. Inside the
 regular routes an API token gets everything its owner gets, an admin's "sees every map" included.
 
-The `require*` helpers in `webserver` (`authz.go`, `maps.go`) only turn `Policy`'s answers into 403, 404 or 500
+The `require*` helpers in `handler` (`authz.go`, `maps.go`) only turn `Policy`'s answers into 403, 404 or 500
 responses. The REST handlers, the WebSocket event filter and the map copy all go through the same `Policy`, so they
 apply the same rules. `accesstest.Store` is an in-memory fake that lets the rules be tested without Postgres.
 
@@ -162,7 +162,7 @@ apply the same rules. `accesstest.Store` is an in-memory fake that lets the rule
   archives/<map uuid>_<version>.zip  pre-built download archive
 ```
 
-An upload (`POST /maps/{id}/upload`, [`upload.go`](internal/webserver/upload.go)) follows these steps:
+An upload (`POST /maps/{id}/upload`, [`upload.go`](internal/delivery/http/handler/upload.go)) follows these steps:
 
 1. Buffers the upload (up to 1 GiB) to a temp file.
 2. Extracts it into a staging directory, with zip-slip protection.
@@ -199,11 +199,11 @@ the same audit row and events as `Record`), and logs them:
 Sign-ins, failed sign-ins, sign-outs and rejected API-key or OIDC access tokens are only logged. Audit log entries
 older than `AUDIT_LOG_RETENTION` (365 days by default) are deleted daily.
 
-`events` has no dependencies on `store` or `webserver`, so both can publish to it without an import cycle. Events
+`events` has no dependencies on `store` or `handler`, so both can publish to it without an import cycle. Events
 carry only identifiers, never entity data, so clients refetch through the permission-checked REST API. Publishing
 never blocks. A subscriber that falls behind gets a `resync` message instead.
 
-`GET /ws` ([`ws.go`](internal/webserver/ws.go)) authenticates once, when the connection is upgraded. It filters
+`GET /ws` ([`ws.go`](internal/delivery/http/handler/ws.go)) authenticates once, when the connection is upgraded. It filters
 each event per subscriber with `mayReceive`, which checks admin status, map visibility and whether the user or
 their group is the target of a permission change. The connection is send-only. In the frontend,
 `RealtimeConnection.ts` and `realtimeInvalidation.ts` turn these events into TanStack Query invalidations.
@@ -255,14 +255,14 @@ their group is the target of a permission change. The connection is send-only. I
 
 [`internal/mcpserver`](internal/mcpserver) serves `/mcp`. Each tool is a thin adapter: it turns the call into an
 in-process request against the existing REST handler, using the already-authenticated context. All map, version and
-grant authorization therefore stays in `webserver` and `access`. What `mcpserver` adds is a check of the token's own
+grant authorization therefore stays in `handler` and `access`. What `mcpserver` adds is a check of the token's own
 grants before a tool runs: read, write or delete access per area (maps, layers, geo objects), and whether the token
 may create maps. A token holds none of these unless its owner granted them.
 
 ## Frontend
 
 `frontend/` is a Vite + React + MUI app. `frontend/embed.go` embeds its `dist/` folder, and
-[`internal/webserver/spa`](internal/webserver/spa) serves it. Real files are served directly, and any other path
+[`internal/delivery/http/spa`](internal/delivery/http/spa) serves it. Real files are served directly, and any other path
 falls back to `index.html` so the client-side router can handle `/ui/...` deep links and `/login`. API access goes
 through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`. The page and folder conventions are in
 [`frontend/README.md`](frontend/README.md).
@@ -273,15 +273,17 @@ through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`. The page an
 | --- | --- |
 | `internal/config` | The environment variables: the `Config` struct, its defaults and validation |
 | `cmd/tiles` | Startup and shutdown, the `healthcheck` subcommand, the wiring of tmd-kit's logout, logoutbus and servicebus |
-| `internal/router` | The route table: every route, its auth guard, and the CORS wrapper |
+| `internal/delivery/http` | The route table: every route, its auth guard, and the CORS wrapper |
 | `internal/store` | Postgres persistence, schema migration, read caches |
 | `internal/access` | Permission rules (`Policy`) and the test fake `accesstest` |
 | `internal/auth` | Refresh, logout, bearer-token middleware (including API tokens), MCP-token middleware |
 | `internal/auth/jwt` | Issuing and verifying login and API-key JWTs |
 | `internal/auth/oidc` | OIDC login, account provisioning, group sync, back-channel logout, access tokens |
-| `internal/webserver` | REST handlers (one file per resource), `/ws`, the OpenAPI spec |
-| `internal/webserver/auditlog` | `Record`: the audit entry plus the change event for each mutation |
-| `internal/webserver/spa` | Serving the embedded SPA |
+| `internal/delivery/http/handler` | REST handlers (one file per resource) and `/ws` |
+| `internal/delivery/http/docs` | The OpenAPI spec, served at `/openapi.yaml` |
+| `internal/delivery/http/requestlog` | The request log middleware |
+| `internal/delivery/http/handler/auditlog` | `Record`: the audit entry plus the change event for each mutation |
+| `internal/delivery/http/spa` | Serving the embedded SPA |
 | `internal/events` | Non-blocking fan-out of change events to subscribers |
 | `internal/mapdata` | Deleting maps and versions across rows and files |
 | `internal/tilearchive` | Disk layout, extraction, tile index, bounds, archives, copies |

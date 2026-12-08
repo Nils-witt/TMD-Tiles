@@ -1,0 +1,122 @@
+// Package http builds the HTTP route table on one Gin engine, each route in
+// the auth guard it needs, behind CORS. It is the only package that knows
+// every handler package, so they don't have to import each other to be wired
+// together.
+package http
+
+import (
+	"log/slog"
+	"net"
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"nilswitt.dev/tmd-kit/health"
+
+	"nilswitt.dev/tmd-tiles/internal/addresssync"
+	"nilswitt.dev/tmd-tiles/internal/auth"
+	"nilswitt.dev/tmd-tiles/internal/auth/jwt"
+	"nilswitt.dev/tmd-tiles/internal/auth/oidc"
+	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler"
+	"nilswitt.dev/tmd-tiles/internal/delivery/http/requestlog"
+	"nilswitt.dev/tmd-tiles/internal/events"
+	"nilswitt.dev/tmd-tiles/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/sync"
+	"nilswitt.dev/tmd-tiles/internal/tilearchive"
+)
+
+// corsExcludedPaths are only meant to be used same-origin, from the UI itself.
+var corsExcludedPaths = []string{"/login", "/logout", "/refresh", "/ui"}
+
+// Deps is what the route table is built from. AccessTokens is nil when not
+// configured.
+type Deps struct {
+	// Ready and Status serve tmd-kit's /ready and /api/status.
+	Ready     *health.Readiness
+	Status    *health.Status
+	Store     *store.Store
+	JWTSecret []byte
+	// SessionLifetimes bound login sessions started by OIDC login.
+	SessionLifetimes store.SessionLifetimes
+	OIDC             *oidc.Authenticator
+	// Logouts applies back-channel logouts (logout.Service).
+	Logouts      oidc.LogoutReceiver
+	AccessTokens auth.AccessTokenAuthenticator
+	SyncManager  *sync.Manager
+	// SyncAllowHTTP lets sync remotes be added with a plain http:// base URL.
+	SyncAllowHTTP bool
+	Hub           *events.Hub
+	// AddressServer is nil when no address server is configured, which turns
+	// off address search and the per-map address sync switch.
+	AddressServer *addresssync.Client
+
+	SPA http.Handler
+
+	ServerUUID   uuid.UUID
+	InstanceName string
+
+	DataRoot     string
+	KeysDir      string
+	ArchivePerms tilearchive.ArchivePerms
+
+	AnonymousTileAccess handler.AnonymousTileAccess
+
+	// TrustedProxies decide the client IP the request log shows.
+	TrustedProxies []*net.IPNet
+
+	// CORSAllowedOrigins may contain "*"; empty disables CORS.
+	CORSAllowedOrigins []string
+}
+
+// New wraps the route table in CORS, security headers and request logging. It
+// panics if a route conflicts with another; TestNew catches that before it
+// ships.
+func New(d Deps) http.Handler {
+	engine := newEngine()
+	r := &routes{Deps: d, engine: engine, public: routeGroup{engine}}
+	r.authed = routeGroup{engine.Group("", r.guardAuth())}
+	r.admin = routeGroup{r.authed.Group("", r.adminOnly())}
+
+	health.Register(engine, d.Ready, d.Status)
+	r.register()
+
+	cors := httputil.CORS(d.CORSAllowedOrigins, corsExcludedPaths, engine)
+
+	return requestlog.Middleware(slog.Default(), d.TrustedProxies, httputil.SecurityHeaders(cors))
+}
+
+// routes is split across register* methods only to keep each within funlen.
+// public, authed and admin register on the engine behind no guard, guardAuth,
+// and guardAuth plus adminOnly.
+type routes struct {
+	Deps
+
+	engine                *gin.Engine
+	public, authed, admin routeGroup
+}
+
+// tokenVerifier requires API-key JWTs to name this server as their audience.
+func (r *routes) tokenVerifier() jwt.Verifier {
+	return jwt.Verifier{LoginSecret: r.JWTSecret, Audience: r.ServerUUID.String(), Credentials: r.Store}
+}
+
+// guardAuth requires a valid token.
+func (r *routes) guardAuth() gin.HandlerFunc {
+	return fromMiddleware(func(next http.Handler) http.Handler {
+		return auth.Middleware(r.tokenVerifier(), r.Store, r.AccessTokens, next, true)
+	})
+}
+
+// adminOnly gates admin-only routes at registration rather than inside each
+// handler. It runs after guardAuth.
+func (r *routes) adminOnly() gin.HandlerFunc {
+	return fromMiddleware(func(next http.Handler) http.Handler {
+		return handler.AdminOnly(r.Store, next)
+	})
+}
+
+// checkAuth leaves the decision on anonymous access to the handler.
+func (r *routes) checkAuth(h http.Handler) http.Handler {
+	return auth.Middleware(r.tokenVerifier(), r.Store, r.AccessTokens, h, false)
+}

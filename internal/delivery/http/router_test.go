@@ -50,8 +50,7 @@ func TestNew(t *testing.T) {
 	}
 }
 
-// TestNewServesProbes checks that tmd-kit's probes answer without a token and
-// beside the old /healthz.
+// TestNewServesProbes checks that tmd-kit's probes answer without a token.
 func TestNewServesProbes(t *testing.T) {
 	t.Parallel()
 
@@ -63,7 +62,7 @@ func TestNewServesProbes(t *testing.T) {
 		ServerUUID: uuid.New(),
 	})
 
-	for _, path := range []string{health.LivePath, "/ready", "/api/status", "/healthz"} {
+	for _, path := range []string{health.LivePath, "/ready", "/api/status"} {
 		t.Run(path, func(t *testing.T) {
 			t.Parallel()
 

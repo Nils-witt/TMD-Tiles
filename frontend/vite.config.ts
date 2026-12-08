@@ -16,7 +16,6 @@ const proxiedPaths = [
   '/keys',
   '/server',
   '/version',
-  '/healthz',
 ];
 
 const targetConfig = { target: backendTarget, changeOrigin: true };

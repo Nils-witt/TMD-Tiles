@@ -1,8 +1,6 @@
 package http
 
 import (
-	"net/http"
-
 	"nilswitt.dev/tmd-kit/buildinfo"
 
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/auth"
@@ -13,12 +11,6 @@ import (
 )
 
 func (r *routes) register() {
-	// /healthz answers like tmd-kit's /health until the runtime interface
-	// phase removes it.
-	r.public.any("/healthz", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("ok"))
-	}))
 	r.public.any("/version", handler.VersionHandler(buildinfo.Get(), r.InstanceName, r.ServerUUID, r.addressServerAvailable))
 	r.public.any("/ui-config", handler.UIConfigHandler(r.UIConfig))
 	r.public.any("/login/oidc/backchannel-logout", handler.BackchannelLogoutHandler(r.Logouts))

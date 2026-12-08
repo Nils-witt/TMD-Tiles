@@ -27,7 +27,7 @@ func newPrecedenceEngine() http.Handler {
 	engine := newEngine()
 	g := routeGroup{engine}
 
-	g.any("/healthz", hit("healthz"))
+	g.any("/version", hit("version"))
 	g.get("/maps", hit("maps-list"))
 	g.post("/maps", hit("maps-create"))
 	g.get("/maps/:id", hit("maps-get"))
@@ -88,7 +88,7 @@ func TestRoutePrecedence(t *testing.T) {
 		{"a different method on the same path hits its own route", http.MethodPost, "/maps", http.StatusOK, "maps-create", ""},
 		{"versions is not mistaken for a version", http.MethodGet, "/maps/abc/versions", http.StatusOK, "versions", ""},
 		{"a literal sibling wins over a parameter", http.MethodGet, "/users/directory", http.StatusOK, "user-directory", ""},
-		{"a route for any method matches POST", http.MethodPost, "/healthz", http.StatusOK, "healthz", ""},
+		{"a route for any method matches POST", http.MethodPost, "/version", http.StatusOK, "version", ""},
 		{"an escaped slash stays inside one parameter", http.MethodGet, "/maps/a%2Fb", http.StatusOK, "maps-get", "a/b||"},
 	}
 

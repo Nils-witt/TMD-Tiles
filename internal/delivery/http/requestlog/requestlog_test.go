@@ -15,7 +15,7 @@ import (
 
 const (
 	proxyIP    = "10.0.0.1"
-	healthPath = "/healthz"
+	healthPath = "/health"
 )
 
 func TestMiddleware(t *testing.T) {

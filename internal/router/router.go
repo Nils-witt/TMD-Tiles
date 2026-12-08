@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"nilswitt.dev/tmd-kit/health"
 
 	"nilswitt.dev/tmd-tiles/internal/addresssync"
 	"nilswitt.dev/tmd-tiles/internal/auth"
@@ -31,6 +32,9 @@ var corsExcludedPaths = []string{"/login", "/logout", "/refresh", "/ui"}
 // Deps is what the route table is built from. AccessTokens is nil when not
 // configured.
 type Deps struct {
+	// Ready and Status serve tmd-kit's /ready and /api/status.
+	Ready     *health.Readiness
+	Status    *health.Status
 	Store     *store.Store
 	JWTSecret []byte
 	// SessionLifetimes bound login sessions started by OIDC login.
@@ -73,6 +77,8 @@ func New(d Deps) http.Handler {
 	r := &routes{Deps: d, engine: engine, public: routeGroup{engine}}
 	r.authed = routeGroup{engine.Group("", r.guardAuth())}
 	r.admin = routeGroup{r.authed.Group("", r.adminOnly())}
+
+	health.Register(engine, d.Ready, d.Status)
 	r.register()
 
 	cors := httputil.CORS(d.CORSAllowedOrigins, corsExcludedPaths, engine)

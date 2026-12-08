@@ -13,9 +13,9 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-kit/buildinfo"
+	"nilswitt.dev/tmd-kit/servicebus"
 	"nilswitt.dev/tmd-tiles/internal/addresssync"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
-	"nilswitt.dev/tmd-tiles/internal/servicebus"
 )
 
 const (

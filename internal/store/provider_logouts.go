@@ -8,7 +8,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"nilswitt.dev/tmd-tiles/internal/logout"
+	"nilswitt.dev/tmd-kit/logout"
 )
 
 // providerLogoutModel is a sign-out at the OpenID provider, received by this
@@ -32,11 +32,18 @@ func (m providerLogoutModel) logout() logout.Logout {
 	return logout.Logout{ID: m.ID, Issuer: m.Issuer, Subject: m.Subject, SID: m.SID, IssuedAt: m.IssuedAt, Origin: m.Origin}
 }
 
-var _ logout.Store = (*Store)(nil)
+// ProviderLogouts is the store of the back-channel logouts tmd-kit's
+// logout.Service keeps (see Store.ProviderLogouts).
+type ProviderLogouts struct{ s *Store }
 
-// AddProviderLogout stores l unless its ID is known; announce leaves it to be
-// announced. It reports whether l was new.
-func (s *Store) AddProviderLogout(ctx context.Context, l logout.Logout, announce bool) (bool, error) {
+var _ logout.Store = ProviderLogouts{}
+
+// ProviderLogouts returns the logouts table as a logout.Store.
+func (s *Store) ProviderLogouts() ProviderLogouts { return ProviderLogouts{s: s} }
+
+// Add stores l unless its ID is known; announce leaves it to be announced. It
+// reports whether l was new.
+func (p ProviderLogouts) Add(ctx context.Context, l logout.Logout, announce bool) (bool, error) {
 	row := providerLogoutModel{
 		ID: l.ID, Issuer: l.Issuer, Subject: l.Subject, SID: l.SID, IssuedAt: l.IssuedAt, Origin: l.Origin,
 		ReceivedAt: time.Now(),
@@ -45,7 +52,7 @@ func (s *Store) AddProviderLogout(ctx context.Context, l logout.Logout, announce
 		row.AnnouncedAt = &row.ReceivedAt
 	}
 
-	res := s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
+	res := p.s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
 	if res.Error != nil {
 		return false, fmt.Errorf("store provider logout: %w", res.Error)
 	}
@@ -53,18 +60,17 @@ func (s *Store) AddProviderLogout(ctx context.Context, l logout.Logout, announce
 	return res.RowsAffected == 1, nil
 }
 
-// ProviderLogoutsSince returns the logouts issued after t.
-func (s *Store) ProviderLogoutsSince(ctx context.Context, t time.Time) ([]logout.Logout, error) {
-	return s.findProviderLogouts(ctx, s.db.WithContext(ctx).Where("issued_at > ?", t))
+// Since returns the logouts issued after t.
+func (p ProviderLogouts) Since(ctx context.Context, t time.Time) ([]logout.Logout, error) {
+	return p.find(ctx, p.s.db.WithContext(ctx).Where("issued_at > ?", t))
 }
 
-// UnannouncedProviderLogouts returns the logouts still to announce, oldest
-// first.
-func (s *Store) UnannouncedProviderLogouts(ctx context.Context) ([]logout.Logout, error) {
-	return s.findProviderLogouts(ctx, s.db.WithContext(ctx).Where("announced_at IS NULL").Order("received_at"))
+// Unannounced returns the logouts still to announce, oldest first.
+func (p ProviderLogouts) Unannounced(ctx context.Context) ([]logout.Logout, error) {
+	return p.find(ctx, p.s.db.WithContext(ctx).Where("announced_at IS NULL").Order("received_at"))
 }
 
-func (s *Store) findProviderLogouts(_ context.Context, q *gorm.DB) ([]logout.Logout, error) {
+func (p ProviderLogouts) find(_ context.Context, q *gorm.DB) ([]logout.Logout, error) {
 	var rows []providerLogoutModel
 	if err := q.Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("list provider logouts: %w", err)
@@ -78,9 +84,9 @@ func (s *Store) findProviderLogouts(_ context.Context, q *gorm.DB) ([]logout.Log
 	return out, nil
 }
 
-// MarkProviderLogoutAnnounced records that the logout id was announced.
-func (s *Store) MarkProviderLogoutAnnounced(ctx context.Context, id string) error {
-	err := s.db.WithContext(ctx).Model(&providerLogoutModel{}).
+// MarkAnnounced records that the logout id was announced.
+func (p ProviderLogouts) MarkAnnounced(ctx context.Context, id string) error {
+	err := p.s.db.WithContext(ctx).Model(&providerLogoutModel{}).
 		Where("id = ? AND announced_at IS NULL", id).
 		Update("announced_at", gorm.Expr("now()")).Error
 	if err != nil {
@@ -90,9 +96,9 @@ func (s *Store) MarkProviderLogoutAnnounced(ctx context.Context, id string) erro
 	return nil
 }
 
-// DeleteProviderLogoutsBefore forgets the logouts issued before t.
-func (s *Store) DeleteProviderLogoutsBefore(ctx context.Context, t time.Time) error {
-	if err := s.db.WithContext(ctx).Where("issued_at < ?", t).Delete(&providerLogoutModel{}).Error; err != nil {
+// DeleteBefore forgets the logouts issued before t.
+func (p ProviderLogouts) DeleteBefore(ctx context.Context, t time.Time) error {
+	if err := p.s.db.WithContext(ctx).Where("issued_at < ?", t).Delete(&providerLogoutModel{}).Error; err != nil {
 		return fmt.Errorf("delete expired provider logouts: %w", err)
 	}
 

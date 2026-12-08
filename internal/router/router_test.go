@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"nilswitt.dev/tmd-kit/buildinfo"
+	"nilswitt.dev/tmd-kit/health"
 
 	"nilswitt.dev/tmd-tiles/internal/events"
 )
@@ -20,6 +22,8 @@ func TestNew(t *testing.T) {
 	})
 
 	handler := New(Deps{
+		Ready:      health.NewReadiness("test"),
+		Status:     health.NewStatus(buildinfo.Info{Version: "v1.0.0"}, "test"),
 		JWTSecret:  []byte("secret"),
 		Hub:        events.NewHub(),
 		SPA:        spaHandler,
@@ -44,5 +48,32 @@ func TestNew(t *testing.T) {
 
 	if rec.Header().Get("X-Matched") == "spa" {
 		t.Error("GET /ws fell through to the SPA handler")
+	}
+}
+
+// TestNewServesProbes checks that tmd-kit's probes answer without a token and
+// beside the old /healthz.
+func TestNewServesProbes(t *testing.T) {
+	t.Parallel()
+
+	handler := New(Deps{
+		Ready:      health.NewReadiness("test"),
+		Status:     health.NewStatus(buildinfo.Info{Version: "v1.0.0"}, "test"),
+		Hub:        events.NewHub(),
+		SPA:        http.NotFoundHandler(),
+		ServerUUID: uuid.New(),
+	})
+
+	for _, path := range []string{health.LivePath, "/ready", "/api/status", "/healthz"} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET %s = %d, want 200", path, rec.Code)
+			}
+		})
 	}
 }

@@ -148,7 +148,7 @@ func CallbackHandler(auth *Authenticator, secret []byte, st *store.Store, lifeti
 			return
 		}
 
-		username, err := resolveOIDCUsername(ctx, st, idToken, claims, true)
+		username, err := resolveOIDCUsername(ctx, st, idToken.Issuer, idToken.Subject, claims, true)
 		if err != nil {
 			slog.ErrorContext(ctx, "failed to resolve oidc account", "oidc_subject", idToken.Subject, "error", err)
 			http.Error(w, "failed to resolve account", http.StatusInternalServerError)
@@ -243,8 +243,8 @@ func (auth *Authenticator) exchangeAndVerify(ctx context.Context, code string, f
 // resolveOIDCUsername matches the subject regardless of issuer (see
 // store.FindUserByOIDCSubject) and provisions an account on first login. Groups
 // are only synced if syncGroups is set, since access tokens may not carry them.
-func resolveOIDCUsername(ctx context.Context, st *store.Store, idToken *oidc.IDToken, claims oidcClaims, syncGroups bool) (string, error) {
-	username, err := st.FindUserByOIDCSubject(ctx, idToken.Subject)
+func resolveOIDCUsername(ctx context.Context, st *store.Store, issuer, subject string, claims oidcClaims, syncGroups bool) (string, error) {
+	username, err := st.FindUserByOIDCSubject(ctx, subject)
 	if err == nil {
 		if syncGroups {
 			syncOIDCGroups(ctx, st, username, claims)
@@ -257,9 +257,9 @@ func resolveOIDCUsername(ctx context.Context, st *store.Store, idToken *oidc.IDT
 		return "", err
 	}
 
-	candidate := FirstNonEmpty(claims.PreferredUsername, claims.Email, idToken.Subject)
+	candidate := FirstNonEmpty(claims.PreferredUsername, claims.Email, subject)
 
-	u, err := st.CreateOIDCUser(ctx, candidate, idToken.Issuer, idToken.Subject)
+	u, err := st.CreateOIDCUser(ctx, candidate, issuer, subject)
 	if err != nil {
 		return "", err
 	}

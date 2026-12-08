@@ -113,6 +113,20 @@ func (s *Store) PublishEvent(ev events.Event) {
 	}
 }
 
+// Ping checks that the database answers: the readiness check.
+func (s *Store) Ping(ctx context.Context) error {
+	sqlDB, err := s.db.DB()
+	if err != nil {
+		return fmt.Errorf("ping database: %w", err)
+	}
+
+	if err := sqlDB.PingContext(ctx); err != nil {
+		return fmt.Errorf("ping database: %w", err)
+	}
+
+	return nil
+}
+
 // Close closes the connection pool.
 func (s *Store) Close() {
 	if sqlDB, err := s.db.DB(); err == nil {

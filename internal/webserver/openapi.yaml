@@ -58,10 +58,58 @@ security:
   - apiToken: []
 
 paths:
+  /health:
+    get:
+      tags: [health]
+      summary: Liveness check
+      description: The process is up and serving HTTP. No dependency is checked (tmd-kit).
+      security: []
+      responses:
+        "200":
+          description: Server is up
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+
+  /ready:
+    get:
+      tags: [health]
+      summary: Readiness check
+      description: >-
+        Whether this instance should get requests: its database answers. A
+        stopping instance answers 503 (tmd-kit).
+      security: []
+      responses:
+        "200":
+          description: The instance is ready
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ready" }
+        "503":
+          description: The instance is shutting down or its database is unreachable
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /api/status:
+    get:
+      tags: [health]
+      summary: Build and instance
+      description: The build of the running binary and the instance answering, as every TMD service reports it (tmd-kit).
+      security: []
+      responses:
+        "200":
+          description: Build information and the instance
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Status" }
+
   /healthz:
     get:
       tags: [health]
-      summary: Health check
+      summary: Health check (deprecated)
+      description: Answers like /health; it will be removed. Use /health.
+      deprecated: true
       security: []
       responses:
         "200":
@@ -3093,7 +3141,7 @@ components:
         access token issued by the OpenID Connect login provider or one of
         `-oidc-access-token-issuers` (recognized by its `iss` claim),
         verified against that issuer's published signing keys and required
-        to carry at least one of the configured audiences.
+        to carry the configured audience.
     tokenQuery:
       type: apiKey
       in: query
@@ -3147,6 +3195,39 @@ components:
             $ref: "#/components/schemas/ErrorMessage"
 
   schemas:
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, example: ok }
+    Ready:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, example: ready }
+        instance: { type: string, description: The server UUID of the answering instance. }
+    Status:
+      type: object
+      required: [version, commit, instance]
+      properties:
+        version: { type: string, description: 'The release tag, or "dev".', example: v1.4.0 }
+        commit: { type: string }
+        commit_time: { type: string }
+        build_time: { type: string }
+        modified: { type: boolean }
+        go_version: { type: string }
+        instance: { type: string, description: The server UUID of the answering instance. }
+        instance_name: { type: string, description: The INSTANCE_NAME shown in the UI. }
+    Problem:
+      type: object
+      description: RFC 9457 problem details.
+      required: [type, title, status]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
     RealtimeMessage:
       type: object
       required: [type]

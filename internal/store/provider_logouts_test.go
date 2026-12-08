@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"nilswitt.dev/tmd-tiles/internal/logout"
+	"nilswitt.dev/tmd-kit/logout"
 )
 
 func TestProviderLogouts(t *testing.T) {
@@ -18,28 +18,28 @@ func TestProviderLogouts(t *testing.T) {
 	now := time.Now().Add(1000 * 24 * time.Hour).UTC().Truncate(time.Microsecond)
 	l := logout.Logout{ID: uniqueName("logout"), Issuer: "https://idp/", Subject: "alice", SID: "s1", IssuedAt: now, Origin: "tiles"}
 
-	if added, err := s.AddProviderLogout(ctx, l, true); err != nil || !added {
-		t.Fatalf("AddProviderLogout = %v, %v", added, err)
+	if added, err := s.ProviderLogouts().Add(ctx, l, true); err != nil || !added {
+		t.Fatalf("Add = %v, %v", added, err)
 	}
 
-	if added, err := s.AddProviderLogout(ctx, l, true); err != nil || added {
-		t.Fatalf("AddProviderLogout again = %v, %v; want not added", added, err)
+	if added, err := s.ProviderLogouts().Add(ctx, l, true); err != nil || added {
+		t.Fatalf("Add again = %v, %v; want not added", added, err)
 	}
 
 	received := logout.Logout{ID: uniqueName("logout"), Issuer: "https://idp/", SID: "s2", IssuedAt: now.Add(time.Second), Origin: "api"}
-	if _, err := s.AddProviderLogout(ctx, received, false); err != nil {
+	if _, err := s.ProviderLogouts().Add(ctx, received, false); err != nil {
 		t.Fatal(err)
 	}
 
 	assertOutbox(t, s, l.ID, received.ID)
 	assertSince(t, s, l)
 
-	if err := s.DeleteProviderLogoutsBefore(ctx, now.Add(time.Hour)); err != nil {
+	if err := s.ProviderLogouts().DeleteBefore(ctx, now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 
-	if list, err := s.ProviderLogoutsSince(ctx, now.Add(-time.Second)); err != nil || len(list) != 0 {
-		t.Fatalf("after DeleteProviderLogoutsBefore: %+v, %v", list, err)
+	if list, err := s.ProviderLogouts().Since(ctx, now.Add(-time.Second)); err != nil || len(list) != 0 {
+		t.Fatalf("after DeleteBefore: %+v, %v", list, err)
 	}
 }
 
@@ -48,15 +48,15 @@ func TestProviderLogouts(t *testing.T) {
 func assertOutbox(t *testing.T, s *Store, toAnnounce, received string) {
 	t.Helper()
 
-	if !containsLogout(t, s.UnannouncedProviderLogouts, toAnnounce) || containsLogout(t, s.UnannouncedProviderLogouts, received) {
+	if !containsLogout(t, s.ProviderLogouts().Unannounced, toAnnounce) || containsLogout(t, s.ProviderLogouts().Unannounced, received) {
 		t.Fatal("UnannouncedProviderLogouts lists the wrong logouts")
 	}
 
-	if err := s.MarkProviderLogoutAnnounced(t.Context(), toAnnounce); err != nil {
+	if err := s.ProviderLogouts().MarkAnnounced(t.Context(), toAnnounce); err != nil {
 		t.Fatal(err)
 	}
 
-	if containsLogout(t, s.UnannouncedProviderLogouts, toAnnounce) {
+	if containsLogout(t, s.ProviderLogouts().Unannounced, toAnnounce) {
 		t.Fatal("an announced logout is still unannounced")
 	}
 }
@@ -64,7 +64,7 @@ func assertOutbox(t *testing.T, s *Store, toAnnounce, received string) {
 func assertSince(t *testing.T, s *Store, want logout.Logout) {
 	t.Helper()
 
-	list, err := s.ProviderLogoutsSince(t.Context(), want.IssuedAt.Add(-time.Second))
+	list, err := s.ProviderLogouts().Since(t.Context(), want.IssuedAt.Add(-time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -26,7 +26,10 @@ OIDC callback hands a fresh token pair to the browser.
 
 ## Should
 
-- Use `GET /healthz` as the health check (`tiles status` probes it).
+- Use `GET /health` as the health check (`tiles healthcheck` probes it) and
+  `GET /ready` for readiness (it fails while the database is unreachable).
+  `/healthz` still answers like `/health` until it is removed. Forward
+  `/api/status` too: it reports the version and instance, without a token.
 - Not cache `/ui/`, the API or `/version`. Tiles may be cached by clients;
   don't cache them in the proxy unless the map is anonymous, since access
   depends on the token.

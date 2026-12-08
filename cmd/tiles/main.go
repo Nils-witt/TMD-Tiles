@@ -7,18 +7,26 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/google/uuid"
+	"nilswitt.dev/tmd-kit/buildinfo"
+	"nilswitt.dev/tmd-kit/health"
+	"nilswitt.dev/tmd-kit/logout"
+	"nilswitt.dev/tmd-kit/oidcauth"
+	"nilswitt.dev/tmd-kit/serverid"
+	"nilswitt.dev/tmd-kit/serverkey"
 
 	"nilswitt.dev/tmd-tiles/frontend"
 	"nilswitt.dev/tmd-tiles/internal/addresssync"
@@ -26,10 +34,7 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/auth/oidc"
 	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
-	"nilswitt.dev/tmd-tiles/internal/logout"
 	"nilswitt.dev/tmd-tiles/internal/router"
-	"nilswitt.dev/tmd-tiles/internal/serverid"
-	"nilswitt.dev/tmd-tiles/internal/serverkey"
 	"nilswitt.dev/tmd-tiles/internal/store"
 	"nilswitt.dev/tmd-tiles/internal/sync"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
@@ -204,9 +209,8 @@ func parseSubnets(raw string) ([]*net.IPNet, error) {
 }
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "status" {
-		statusCmd(os.Args[2:])
-		return
+	if len(os.Args) > 1 && os.Args[1] == health.CommandName {
+		os.Exit(healthcheck(os.Stdout))
 	}
 
 	dataRoot := flag.String("data-root", envOrDefault("DATA_ROOT", "./data/overlays"), "directory to serve files from (env DATA_ROOT)")
@@ -232,9 +236,9 @@ func main() {
 	oidcClientID := flag.String("oidc-client-id", envOrDefault("OIDC_CLIENT_ID", ""), "OpenID Connect client id (env OIDC_CLIENT_ID)")
 	oidcClientSecret := flag.String("oidc-client-secret", envOrDefault("OIDC_CLIENT_SECRET", ""), "OpenID Connect client secret (env OIDC_CLIENT_SECRET)")
 	oidcRedirectURL := flag.String("oidc-redirect-url", envOrDefault("OIDC_REDIRECT_URL", ""), "OpenID Connect redirect URL, must exactly match what's registered with the provider, e.g. https://tiles.example.com/login/oidc/callback (env OIDC_REDIRECT_URL)")
-	oidcAccessTokenAudience := flag.String("oidc-access-token-audience", envOrDefault("OIDC_ACCESS_TOKEN_AUDIENCE", ""), "comma-separated audiences; if set, also accept JWT access tokens from the OpenID Connect login provider and -oidc-access-token-issuers directly as API bearer tokens, provided their aud claim contains at least one of these values (often the client id or a dedicated API audience) (env OIDC_ACCESS_TOKEN_AUDIENCE)")
-	oidcAccessTokenIssuers := flag.String("oidc-access-token-issuers", envOrDefault("OIDC_ACCESS_TOKEN_ISSUERS", ""), "comma-separated issuer URLs whose JWT access tokens are accepted as API bearer tokens in addition to -oidc-issuer-url's; each is discovered via its /.well-known/openid-configuration; requires -oidc-access-token-audience, but not OpenID Connect login (env OIDC_ACCESS_TOKEN_ISSUERS)")
-	logFormat := flag.String("log-format", envOrDefault("LOG_FORMAT", logFormatText), "log output format, text or json (env LOG_FORMAT)")
+	oidcAccessTokenAudience := flag.String("oidc-access-token-audience", envOrDefault("OIDC_ACCESS_TOKEN_AUDIENCE", ""), "audience; if set, also accept JWT access tokens from the OpenID Connect login provider and -oidc-access-token-issuers directly as API bearer tokens, provided their aud claim contains it (often a client id or a dedicated API audience) (env OIDC_ACCESS_TOKEN_AUDIENCE)")
+	oidcAccessTokenIssuers := flag.String("oidc-access-token-issuers", envOrDefault("OIDC_ACCESS_TOKEN_ISSUERS", ""), "comma-separated issuer URLs whose JWT access tokens are accepted as API bearer tokens in addition to -oidc-issuer-url's; each is discovered via its /.well-known/openid-configuration; requires -oidc-access-token-audience (env OIDC_ACCESS_TOKEN_ISSUERS)")
+	logFormat := flag.String("log-format", envOrDefault("LOG_FORMAT", logFormatJSON), "log output format, text or json (env LOG_FORMAT)")
 	logLevel := flag.String("log-level", envOrDefault("LOG_LEVEL", "info"), "minimum log level: debug, info, warn or error (env LOG_LEVEL)")
 	oidcAdminGroup := flag.String("oidc-admin-group", envOrDefault("OIDC_ADMIN_GROUP", ""), "groups claim value whose members are admins: the group linked to it is given admin on every startup, and membership follows the claim at each login (env OIDC_ADMIN_GROUP)")
 
@@ -392,40 +396,19 @@ func startAddressSync(ctx context.Context, config AddressServerConfig, st *store
 	return client
 }
 
-// statusCmd probes /healthz on a local port and exits 0 if a server is up, 1 if
-// not, without touching the database.
-func statusCmd(args []string) {
-	fs := flag.NewFlagSet("status", flag.ExitOnError)
-	port := fs.String("port", envOrDefault("PORT", "80"), "port the local server is expected to listen on (env PORT)")
-	_ = fs.Parse(args)
+// healthcheck probes GET /health of the server listening on PORT, without
+// reading the rest of the configuration, and returns the exit code: 0 when
+// it is up. It is the image's HEALTHCHECK.
+func healthcheck(w io.Writer) int {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 
-	url := "http://127.0.0.1:" + *port + "/healthz"
-	client := http.Client{Timeout: 2 * time.Second}
-
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
-	if err != nil {
-		fmt.Printf("tiles is not running on port %s: %v\n", *port, err)
-		os.Exit(1)
+	if err := health.Probe(ctx, ":"+envOrDefault("PORT", "80"), health.LivePath); err != nil {
+		_, _ = fmt.Fprintln(w, err)
+		return 1
 	}
 
-	resp, err := client.Do(req)
-	if err != nil {
-		fmt.Printf("tiles is not running on port %s: %v\n", *port, err)
-		os.Exit(1)
-	}
-
-	statusCode := resp.StatusCode
-	if err := resp.Body.Close(); err != nil {
-		fmt.Printf("tiles is not running on port %s: %v\n", *port, err)
-		os.Exit(1)
-	}
-
-	if statusCode != http.StatusOK {
-		fmt.Printf("tiles is not running on port %s: /healthz returned %d\n", *port, statusCode)
-		os.Exit(1)
-	}
-
-	fmt.Printf("tiles is running on port %s\n", *port)
+	return 0
 }
 
 // ensureServerUUID warns when a legacy non-v7 UUID was replaced: every sync
@@ -550,7 +533,13 @@ func run(config *ApplicationConfig) error {
 		return fmt.Errorf("build frontend handler: %w", err)
 	}
 
+	ready := health.NewReadiness(serverUUID.String(), health.Check{Name: "database", Check: st.Ping})
+	status := health.NewStatus(buildinfo.Get(), serverUUID.String()).
+		With("instance_name", func(context.Context) any { return config.InstanceName })
+
 	handler := router.New(router.Deps{
+		Ready:            ready,
+		Status:           status,
 		Store:            st,
 		JWTSecret:        secret,
 		SessionLifetimes: config.SessionLifetimes,
@@ -576,8 +565,11 @@ func run(config *ApplicationConfig) error {
 		CORSAllowedOrigins: config.CORSAllowedOrigins,
 	})
 
-	addr := ":" + config.Port
-	srv := &http.Server{
+	return serve(ctx, newHTTPServer(":"+config.Port, handler), ready, syncManager, hub, config.InstanceName, serverUUID)
+}
+
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
 		Addr:              addr,
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -586,19 +578,33 @@ func run(config *ApplicationConfig) error {
 		IdleTimeout:       2 * time.Minute,
 		ErrorLog:          slog.NewLogLogger(slog.Default().Handler(), slog.LevelError),
 	}
+}
 
+// serve listens until ctx is done, then answers not ready, stops the sync
+// workers and the live connections, and shuts the server down.
+func serve(
+	ctx context.Context,
+	srv *http.Server,
+	ready *health.Readiness,
+	syncManager *sync.Manager,
+	hub *events.Hub,
+	instanceName string,
+	serverUUID uuid.UUID,
+) error {
 	go func() {
 		<-ctx.Done()
+		ready.Drain()
 		syncManager.Stop()
 
 		// srv.Shutdown doesn't wait for hijacked (WebSocket) connections, so
 		// close them explicitly, telling each client the server is going away.
 		hub.Close()
 
-		_ = srv.Shutdown(context.Background())
+		// ctx is done; shutting down must not inherit its cancellation.
+		_ = srv.Shutdown(context.WithoutCancel(ctx))
 	}()
 
-	slog.Info("tiles listening", "instance_name", config.InstanceName, "server_uuid", serverUUID, "addr", addr)
+	slog.Info("tiles listening", "instance_name", instanceName, "server_uuid", serverUUID, "addr", srv.Addr)
 
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("serve: %w", err)
@@ -661,32 +667,73 @@ func newAuthenticators(ctx context.Context, config *ApplicationConfig, st *store
 		return authenticators{}, fmt.Errorf("init oidc: %w", err)
 	}
 
-	logouts, err := startLogouts(ctx, config.Logout, st, hub, config.InstanceName)
+	verifier, err := newOIDCVerifier(ctx, config.OIDC)
 	if err != nil {
 		return authenticators{}, err
 	}
 
-	accessTokens, err := newAccessTokenAuthenticator(ctx, st, oidcAuth, config.OIDC, logouts)
+	logouts, err := startLogouts(ctx, config.Logout, verifier, st, hub, config.InstanceName)
 	if err != nil {
 		return authenticators{}, err
 	}
 
-	return authenticators{oidc: oidcAuth, logouts: logouts, accessTokens: accessTokens}, nil
-}
+	a := authenticators{oidc: oidcAuth, logouts: logouts}
 
-// newAccessTokenAuthenticator returns an untyped nil when access tokens aren't
-// enabled.
-func newAccessTokenAuthenticator(ctx context.Context, st *store.Store, oidcAuth *oidc.Authenticator, oidcConfig auth.ApplicationOIDCConfig, revocations oidc.Revocations) (auth.AccessTokenAuthenticator, error) {
-	a, err := oidc.NewAccessTokenAuthenticator(ctx, st, oidcAuth, oidcConfig.AccessTokenIssuers, oidcConfig.AccessTokenAudiences)
-	if err != nil {
-		return nil, fmt.Errorf("init oidc access tokens: %w", err)
+	// Access tokens stay off without an audience to accept them for.
+	if len(config.OIDC.AccessTokenAudiences) > 0 {
+		issuers := append([]string{config.OIDC.IssuerURL}, config.OIDC.AccessTokenIssuers...)
+		accessTokens := oidc.NewAccessTokenAuthenticator(verifier, issuers, st)
+		accessTokens.SetRevocations(logouts)
+		a.accessTokens = accessTokens
 	}
-
-	if a == nil {
-		return nil, nil
-	}
-
-	a.SetRevocations(revocations)
 
 	return a, nil
+}
+
+// newOIDCVerifier builds tmd-kit's verifier of the login provider's
+// back-channel logout tokens and, with an audience, of the access tokens of
+// the login provider and the additional issuers.
+func newOIDCVerifier(ctx context.Context, config auth.ApplicationOIDCConfig) (*oidcauth.Verifier, error) {
+	opts, err := verifierOptions(config)
+	if err != nil {
+		return nil, err
+	}
+
+	v, err := oidcauth.New(ctx, opts)
+	if err != nil {
+		return nil, fmt.Errorf("init oidc verifier: %w", err)
+	}
+
+	return v, nil
+}
+
+// verifierOptions maps the OIDC flags onto tmd-kit's verifier, which accepts
+// one audience. Without one, the client ID only serves the logout tokens.
+func verifierOptions(config auth.ApplicationOIDCConfig) (oidcauth.Options, error) {
+	audiences := config.AccessTokenAudiences
+
+	switch {
+	case len(audiences) > 1:
+		return oidcauth.Options{}, errors.New("oidc-access-token-audience takes a single audience")
+	case len(audiences) == 0 && len(config.AccessTokenIssuers) > 0:
+		return oidcauth.Options{}, errors.New("oidc-access-token-issuers requires oidc-access-token-audience to be set")
+	}
+
+	audience := config.ClientID
+	if len(audiences) == 1 {
+		audience = audiences[0]
+	}
+
+	// The login provider is the verifier's own issuer; tmd-kit refuses an
+	// issuer given twice.
+	trusted := slices.DeleteFunc(slices.Clone(config.AccessTokenIssuers), func(iss string) bool {
+		return iss == config.IssuerURL
+	})
+
+	return oidcauth.Options{
+		Issuer:         config.IssuerURL,
+		Audience:       audience,
+		ClientID:       config.ClientID,
+		TrustedIssuers: trusted,
+	}, nil
 }

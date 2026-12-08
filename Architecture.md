@@ -270,16 +270,13 @@ through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`. The page an
 
 | Package | Responsibility |
 | --- | --- |
-| `cmd/tiles` | Config, startup and shutdown, and the `status` subcommand |
+| `cmd/tiles` | Config, startup and shutdown, the `healthcheck` subcommand, the wiring of tmd-kit's logout, logoutbus and servicebus |
 | `internal/router` | The route table: every route, its auth guard, and the CORS wrapper |
 | `internal/store` | Postgres persistence, schema migration, read caches |
 | `internal/access` | Permission rules (`Policy`) and the test fake `accesstest` |
 | `internal/auth` | Refresh, logout, bearer-token middleware (including API tokens), MCP-token middleware |
 | `internal/auth/jwt` | Issuing and verifying login and API-key JWTs |
 | `internal/auth/oidc` | OIDC login, account provisioning, group sync, back-channel logout, access tokens |
-| `internal/logout` | Applies back-channel logouts: revokes login sessions and access tokens, closes `/ws`, the outbox |
-| `internal/logoutbus` | Shares back-channel logouts with the other services over RabbitMQ |
-| `internal/servicebus` | Service discovery over RabbitMQ: announces this server and gets address-serv's URL and an API token (`cmd/tiles/discovery.go`); address-serv, the API and the units server keep their own copies, which share the wire format but not the connection code (this one uses `amqpconn`) |
 | `internal/webserver` | REST handlers (one file per resource), `/ws`, the OpenAPI spec |
 | `internal/webserver/auditlog` | `Record`: the audit entry plus the change event for each mutation |
 | `internal/webserver/spa` | Serving the embedded SPA |
@@ -289,15 +286,26 @@ through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`. The page an
 | `internal/sync` | Mirroring from remote instances |
 | `internal/addresssync` | Address search and pushing geo objects to an address server |
 | `internal/mcpserver` | MCP tools on top of the REST handlers |
-| `internal/serverkey`, `internal/serverid` | This server's persistent key pair and UUID |
 | `internal/secrets` | The generated login JWT secret in the keys directory |
 | `internal/httputil` | JSON I/O, path parameters, CORS, security headers, client-IP resolution |
-| `tmd-kit/buildinfo` | Build metadata set through `-ldflags` (shared with every TMD service) |
+
+The packages every TMD service shares come from [tmd-kit](https://github.com/Nils-witt/TMD-Kit):
+
+| tmd-kit package | Used for |
+| --- | --- |
+| `buildinfo` | Build metadata set through `-ldflags` |
+| `logging` | The slog handler (`-log-format`, `-log-level`) |
+| `health` | `/health`, `/ready`, `/api/status` and the `healthcheck` subcommand |
+| `oidcauth` | Verifying the provider's access tokens and back-channel logout tokens |
+| `logout` | Applying back-channel logouts: revokes access tokens, ends login sessions and closes `/ws` (`sessionEnder` in `cmd/tiles/logout.go`), the outbox |
+| `logoutbus` | Sharing back-channel logouts with the other services over RabbitMQ |
+| `servicebus` | Service discovery over RabbitMQ: announces this server and gets address-serv's URL and an API token (`cmd/tiles/discovery.go`) |
+| `serverkey`, `serverid` | This server's persistent key pair and UUID |
 
 ## Back-channel logout across services
 
 A user who signs out at the provider is signed out everywhere. The provider sends a logout token to
-`/login/oidc/backchannel-logout`, and `logout.Service` then:
+`/login/oidc/backchannel-logout`, and tmd-kit's `logout.Service` verifies it (`oidcauth`) and then:
 
 1. stores it in `provider_logouts`, so it survives a restart and the other replicas load it within 5 seconds,
 2. revokes the matching login sessions (`store.RevokeOIDCLoginSessions`),

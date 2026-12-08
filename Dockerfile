@@ -34,5 +34,5 @@ VOLUME ["/data"]
 EXPOSE 80
 USER nonroot:nonroot
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD ["/tiles", "status"]
+    CMD ["/tiles", "healthcheck"]
 ENTRYPOINT ["/tiles"]

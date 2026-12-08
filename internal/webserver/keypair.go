@@ -9,8 +9,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"nilswitt.dev/tmd-kit/serverkey"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
-	"nilswitt.dev/tmd-tiles/internal/serverkey"
 	"nilswitt.dev/tmd-tiles/internal/store"
 )
 

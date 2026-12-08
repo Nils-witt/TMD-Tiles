@@ -10,8 +10,10 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"nilswitt.dev/tmd-kit/tokens/mcptoken"
+
 	"nilswitt.dev/tmd-tiles/internal/auth"
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/kittokens"
 )
 
 const (
@@ -21,10 +23,10 @@ const (
 	argName  = "name"
 )
 
-var fullAccess = store.MCPTokenGrants{
-	Maps:       store.MCPTokenAccess{Read: true, Write: true, Delete: true},
-	Layers:     store.MCPTokenAccess{Read: true, Write: true, Delete: true},
-	GeoObjects: store.MCPTokenAccess{Read: true, Write: true, Delete: true},
+var fullAccess = kittokens.Grants{
+	Maps:       kittokens.Access{Read: true, Write: true, Delete: true},
+	Layers:     kittokens.Access{Read: true, Write: true, Delete: true},
+	GeoObjects: kittokens.Access{Read: true, Write: true, Delete: true},
 	CreateMaps: true,
 	AllMaps:    true,
 }
@@ -71,12 +73,41 @@ func echoHandlers() Handlers {
 	}
 }
 
-func connect(t *testing.T, h Handlers, grants store.MCPTokenGrants) *mcp.ClientSession {
+func connect(t *testing.T, h Handlers, grants kittokens.Grants) *mcp.ClientSession {
 	t.Helper()
 
 	return connectAs(t, h, func(ctx context.Context) context.Context {
-		return auth.ContextWithMCPToken(ctx, store.ResolvedMCPToken{Username: testUser, Grants: grants})
+		return auth.ContextWithMCPToken(ctx, testUser, mcptoken.Token{ID: "t1", Scopes: scopesOf(grants)})
 	})
+}
+
+// scopesOf returns the scopes kittokens.GrantsOf reads as g.
+func scopesOf(g kittokens.Grants) []string {
+	var scopes []string
+
+	add := func(on bool, scope string) {
+		if on {
+			scopes = append(scopes, scope)
+		}
+	}
+
+	add(g.Maps.Read, kittokens.ScopeMapsRead)
+	add(g.Maps.Write, kittokens.ScopeMapsWrite)
+	add(g.Maps.Delete, kittokens.ScopeMapsDelete)
+	add(g.Layers.Read, kittokens.ScopeLayersRead)
+	add(g.Layers.Write, kittokens.ScopeLayersWrite)
+	add(g.Layers.Delete, kittokens.ScopeLayersDelete)
+	add(g.GeoObjects.Read, kittokens.ScopeGeoObjectsRead)
+	add(g.GeoObjects.Write, kittokens.ScopeGeoObjectsWrite)
+	add(g.GeoObjects.Delete, kittokens.ScopeGeoObjectsDelete)
+	add(g.CreateMaps, kittokens.ScopeCreateMaps)
+	add(g.AllMaps, kittokens.ScopeAllMaps)
+
+	for _, id := range g.MapIDs {
+		scopes = append(scopes, kittokens.MapScope(id))
+	}
+
+	return scopes
 }
 
 func connectAs(t *testing.T, h Handlers, authenticate func(context.Context) context.Context) *mcp.ClientSession {
@@ -131,7 +162,7 @@ func TestNewHandlerListsAllTools(t *testing.T) {
 
 	// Even a token without any grant sees every tool; calling one it lacks
 	// the grants for fails instead (see TestToolGrants).
-	session := connect(t, echoHandlers(), store.MCPTokenGrants{})
+	session := connect(t, echoHandlers(), kittokens.Grants{})
 
 	res, err := session.ListTools(t.Context(), nil)
 	if err != nil {

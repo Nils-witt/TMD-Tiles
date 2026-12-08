@@ -60,18 +60,6 @@ func RequireAdmin(w http.ResponseWriter, r *http.Request, st *store.Store) bool 
 	return RequirePermission(w, r, st, func(p store.Permissions) bool { return p.IsAdmin })
 }
 
-// requireInteractiveCaller answers 403 for an API key or API token, on the
-// routes that manage credentials: one that could mint a long-lived token would
-// escape its own lifetime, scope or revocation.
-func requireInteractiveCaller(w http.ResponseWriter, r *http.Request) bool {
-	if auth.IsDelegatedCredential(r.Context()) {
-		http.Error(w, "api keys and api tokens can't manage tokens", http.StatusForbidden)
-		return false
-	}
-
-	return true
-}
-
 // requireMapSharer answers 403 unless the caller is an admin or owns a map:
 // only they choose whom to grant a map to, so only they need the names of all
 // users and groups.

@@ -173,18 +173,28 @@ export interface ApiKey {
   scoped: boolean;
 }
 
-/** A long-lived token for the MCP endpoint (/mcp), limited to its grants. The token
- * itself is only ever returned once, on creation (see CreatedMcpToken). */
-export interface McpToken {
+/** What tmd-kit's token routes say of every token, API or MCP. The token
+ * itself is only ever returned once, on creation. */
+export interface KitToken {
   id: string;
   name: string;
+  /** The owner's OIDC subject, or "service:<name>" for a service account. */
+  owner: string;
+  ownerKind: string;
   /** Prefix and last characters, to tell tokens apart. */
   hint: string;
-  grants: McpTokenGrants;
   createdAt: string;
   /** Absent: valid until revoked. */
   expiresAt?: string;
   lastUsedAt?: string;
+}
+
+/** A long-lived token for the MCP endpoint (/mcp), limited to its scopes. */
+export interface McpToken extends KitToken {
+  /** The scopes as granted, e.g. "maps:read" or "map:<uuid>". */
+  scopes: string[];
+  /** The scopes read as grants, for display. */
+  grants: McpTokenGrants;
 }
 
 /** What an MCP token may do within one area. Write and delete each imply read. */
@@ -195,7 +205,8 @@ export interface McpTokenAccess {
 }
 
 /** What an MCP token may do, never beyond its owner. Everything starts out off,
- * and can't be changed once the token exists. */
+ * and can't be changed once the token exists. The server knows them as scopes
+ * (see lib/mcpTokenGrants). */
 export interface McpTokenGrants {
   maps: McpTokenAccess;
   layers: McpTokenAccess;
@@ -213,23 +224,15 @@ export interface CreatedMcpToken extends McpToken {
   token: string;
 }
 
-/** A long-lived bearer token for the REST API that acts as its owner, with the
- * owner's current permissions, except on admin routes and token management.
- * The token itself is only ever returned once, on creation (see
- * CreatedApiToken). */
-export interface ApiToken {
-  id: string;
-  /** The owner, whom the token authenticates as. */
-  username: string;
+/** A scope MCP tokens may be granted, as the server describes it. */
+export interface McpScope {
   name: string;
-  /** Prefix and last characters, to tell tokens apart. */
-  hint: string;
-  createdAt: string;
-  /** Who issued it: the owner, or an admin acting for them. */
-  createdBy: string;
-  /** Absent: valid until revoked. */
-  expiresAt?: string;
+  description: string;
 }
+
+/** A long-lived bearer token for the REST API that acts as its owner, with the
+ * owner's current permissions, except on admin routes and token management. */
+export type ApiToken = KitToken;
 
 export interface CreatedApiToken extends ApiToken {
   token: string;

@@ -120,25 +120,21 @@ func GeoObject(action string, mapID uuid.UUID, version string, objectID uuid.UUI
 	}
 }
 
-// MCPToken is a change to owner's MCP token tokenID. Its event reaches the
-// owner.
-func MCPToken(action string, tokenID uuid.UUID, owner, detail string) Change {
-	id := tokenID.String()
-
+// MCPToken is a change to the MCP token tokenID (tmd-kit's) of the user owner.
+// Its event reaches the owner.
+func MCPToken(action, tokenID, owner, detail string) Change {
 	return Change{
-		entity: events.EntityMCPToken, action: action, entityID: id, detail: withDetail("owner="+owner, detail),
-		id: id, username: owner,
+		entity: events.EntityMCPToken, action: action, entityID: tokenID, detail: withDetail("owner="+owner, detail),
+		id: tokenID, username: owner,
 	}
 }
 
-// APIToken is a change to owner's API token tokenID. Its event reaches the
-// owner.
-func APIToken(action string, tokenID uuid.UUID, owner, detail string) Change {
-	id := tokenID.String()
-
+// APIToken is a change to the API token tokenID (tmd-kit's) of the user owner.
+// Its event reaches the owner.
+func APIToken(action, tokenID, owner, detail string) Change {
 	return Change{
-		entity: events.EntityAPIToken, action: action, entityID: id, detail: withDetail("owner="+owner, detail),
-		id: id, username: owner,
+		entity: events.EntityAPIToken, action: action, entityID: tokenID, detail: withDetail("owner="+owner, detail),
+		id: tokenID, username: owner,
 	}
 }
 

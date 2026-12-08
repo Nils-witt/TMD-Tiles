@@ -6,7 +6,7 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-tiles/internal/auth"
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/kittokens"
 )
 
 // Principal is who a request acts as: a user, plus the credential that
@@ -21,9 +21,9 @@ type Principal struct {
 	// lives in the Store (see Store.APIKeyCanAccessMap).
 	APIKeyID uuid.NullUUID
 
-	// MCPToken is set when an MCP token authenticated the request; its map
-	// list travels with it (see store.MCPTokenGrants.MapAllowed).
-	MCPToken *store.ResolvedMCPToken
+	// MCPGrants is set when an MCP token authenticated the request: its
+	// scopes, including the maps it reaches (see kittokens.Grants.MapAllowed).
+	MCPGrants *kittokens.Grants
 }
 
 // PrincipalFromContext returns the Principal the auth middleware stored in
@@ -36,7 +36,8 @@ func PrincipalFromContext(ctx context.Context) Principal {
 	}
 
 	if token, ok := auth.MCPTokenFromContext(ctx); ok {
-		p.MCPToken = &token
+		g := kittokens.GrantsOf(token.Scopes)
+		p.MCPGrants = &g
 	}
 
 	return p
@@ -45,5 +46,5 @@ func PrincipalFromContext(ctx context.Context) Principal {
 // tokenAllowsMap needs no lookup, so callers check it before anything that
 // does.
 func (p Principal) tokenAllowsMap(mapID uuid.UUID) bool {
-	return p.MCPToken == nil || p.MCPToken.Grants.MapAllowed(mapID)
+	return p.MCPGrants == nil || p.MCPGrants.MapAllowed(mapID)
 }

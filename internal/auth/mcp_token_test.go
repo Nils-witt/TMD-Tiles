@@ -8,7 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-kit/tokens"
+	"nilswitt.dev/tmd-kit/tokens/mcptoken"
 )
 
 // fakeMCPTokens resolves goodMCPToken to a token of testUsername and fails
@@ -16,20 +17,21 @@ import (
 type fakeMCPTokens struct{}
 
 const (
-	goodMCPToken   = store.MCPTokenPrefix + "good"
-	brokenMCPToken = store.MCPTokenPrefix + "broken"
+	testMCPPrefix  = "tmd_tiles_mcp_"
+	goodMCPToken   = testMCPPrefix + "good"
+	brokenMCPToken = testMCPPrefix + "broken"
 
 	errMCPTokenRequired = "an mcp token is required\n" //nolint:gosec // G101: a response body, not a credential
 )
 
-func (fakeMCPTokens) ResolveMCPToken(_ context.Context, token string) (store.ResolvedMCPToken, error) {
+func (fakeMCPTokens) AuthenticateMCPToken(_ context.Context, token string) (string, mcptoken.Token, error) {
 	switch token {
 	case goodMCPToken:
-		return store.ResolvedMCPToken{Username: testUsername, Grants: store.MCPTokenGrants{CreateMaps: true}}, nil
+		return testUsername, mcptoken.Token{ID: "t1", Owner: "sub-1", Scopes: []string{"maps:create"}}, nil
 	case brokenMCPToken:
-		return store.ResolvedMCPToken{}, errors.New("db down")
+		return "", mcptoken.Token{}, errors.New("db down")
 	default:
-		return store.ResolvedMCPToken{}, store.ErrInvalidMCPToken
+		return "", mcptoken.Token{}, tokens.ErrUnauthenticated
 	}
 }
 
@@ -38,7 +40,7 @@ func TestMCPTokenMiddleware(t *testing.T) {
 
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, _ := MCPTokenFromContext(r.Context())
-		_, _ = fmt.Fprintf(w, "next:%s:%v", UsernameFromContext(r.Context()), token.Grants.CreateMaps)
+		_, _ = fmt.Fprintf(w, "next:%s:%s:%v:%v", UsernameFromContext(r.Context()), token.ID, token.Scopes, IsDelegatedCredential(r.Context()))
 	})
 	h := MCPTokenMiddleware(fakeMCPTokens{}, next)
 
@@ -49,8 +51,8 @@ func TestMCPTokenMiddleware(t *testing.T) {
 		wantStatus int
 		wantBody   string
 	}{
-		{name: "valid mcp token", header: "Bearer " + goodMCPToken, wantStatus: http.StatusOK, wantBody: "next:" + testUsername + ":true"},
-		{name: "invalid mcp token", header: "Bearer " + store.MCPTokenPrefix + "nope", wantStatus: http.StatusUnauthorized, wantBody: "invalid or expired token\n"},
+		{name: "valid mcp token", header: "Bearer " + goodMCPToken, wantStatus: http.StatusOK, wantBody: "next:" + testUsername + ":t1:[maps:create]:false"},
+		{name: "invalid mcp token", header: "Bearer " + testMCPPrefix + "nope", wantStatus: http.StatusUnauthorized, wantBody: "invalid or expired token\n"},
 		{name: "lookup failure", header: "Bearer " + brokenMCPToken, wantStatus: http.StatusInternalServerError, wantBody: "failed to check token\n"},
 		{name: "jwt is refused", header: "Bearer eyJhbGciOiJIUzI1NiJ9.e30.x", wantStatus: http.StatusUnauthorized, wantBody: errMCPTokenRequired},
 		{name: "no token is refused", wantStatus: http.StatusUnauthorized, wantBody: errMCPTokenRequired},

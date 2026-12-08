@@ -43,7 +43,7 @@ tags:
   - name: realtime
     description: WebSocket that pushes entity-change notices to clients
   - name: mcp
-    description: Model Context Protocol server for AI agents, limited by per-token grants
+    description: Model Context Protocol server for AI agents, limited by per-token scopes
   - name: api-tokens
     description: >-
       Long-lived bearer tokens for scripts and map clients, acting with their
@@ -362,7 +362,7 @@ paths:
         Messages carry identifiers only; fetch the data through the normal
         endpoints. Map-related messages reach only users who can view the
         map; `user`, `group`, `api_key`, `api_key_scope`, `sync_remote` and
-        `audit_log` messages reach admins only, `mcp_token` messages the
+        `audit_log` messages reach admins only, `mcp_token` and `api_token` messages the
         token's owner and admins. A `resync` message means
         messages were dropped because the client fell behind; refetch
         everything. Messages sent while disconnected are not replayed.
@@ -420,16 +420,22 @@ paths:
 
 
         Every tool is listed to every token, but a call additionally needs
-        the token's grant (see `MCPTokenGrants`): read access to the tool's
-        area for list_ and get_ tools, write access for tools that create or
-        change something, delete access for delete_ tools, and createMaps
-        for creating or copying a map. A call without it, or for a map the
-        token doesn't reach, returns a tool error. A tool result over 2 MiB
-        is returned as a tool error.
+        the token's scope (see `GET /api/mcp-tokens/scopes`): `<area>:read`
+        for list_ and get_ tools, `<area>:write` for tools that create or
+        change something and `<area>:delete` for delete_ tools (write and
+        delete each imply read; the areas are `maps`, `layers` and
+        `geo-objects`), and `maps:create` for creating or copying a map. A
+        token reaches the maps of its `map:<uuid>` scopes, or with `maps:*`
+        every map its owner sees; a map it creates or copies is added to its
+        scopes. A call without the scope, or for a map the token doesn't
+        reach, returns a tool error. The token never does more than its
+        owner may at the time of the call. A tool result over 2 MiB is
+        returned as a tool error.
 
 
-        Only an MCP token is accepted here; login, API-key and OIDC tokens
-        are refused with 401.
+        Only an MCP token (`tmd_tiles_mcp_...`) in the Authorization header
+        is accepted here; any other bearer token, and an MCP token as
+        `?token=`, is refused with 401.
       security:
         - mcpToken: []
       requestBody:
@@ -465,43 +471,38 @@ paths:
             Any method but POST. The server is stateless, so there is no SSE
             stream to GET and no session to DELETE.
 
-  /mcp-tokens:
+  /api/tokens:
     get:
-      tags: [mcp]
-      summary: List your MCP tokens
+      tags: [api-tokens]
+      summary: List your API tokens
       description: >-
-        The caller's own active (not revoked, not expired) MCP tokens,
-        without the tokens themselves. Refused with 403 for an API-key or
-        API-token caller.
+        The caller's own active (not revoked, not expired) API tokens,
+        without the tokens themselves. Like every token route (tmd-kit's),
+        it needs a sign-in with the OpenID provider: an API token, API-key
+        token or read-only issuer's access token is refused with 403.
       security:
         - bearerAuth: []
       responses:
         "200":
-          description: Array of MCP tokens, most recently created first
+          description: The tokens, most recently created first
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/MCPToken"
+                $ref: "#/components/schemas/APITokenList"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/KitProblem"
     post:
-      tags: [mcp]
-      summary: Create an MCP token
+      tags: [api-tokens]
+      summary: Create an API token
       description: >-
-        Issues the caller a long-lived token that authenticates as them on
-        `/mcp` and nowhere else, limited to `grants`. A token can do nothing
-        it isn't granted, reading included, and never more than its owner
-        can; grants can't be changed later. The token is in this response
-        only; the server keeps just its hash. Tokens are always issued to
-        the caller, so not even an admin can create one for someone else. A
-        user may hold at most 25 active tokens. Refused with 403 for an
-        API-key caller, whose access is meant to be short-lived and possibly
-        scoped, and for an API-token caller; an MCP token can't be used here
-        either.
+        Issues the caller a long-lived token (`tmd_tiles_api_...`) that
+        authenticates as them on the REST API and `/ws`, with whatever
+        permissions they hold at the time of each request. It is refused on
+        admin-only routes (403) even if the caller is an admin, can't manage
+        tokens, and doesn't work on `/mcp`. The token is in this response
+        only; the server keeps just its hash.
       security:
         - bearerAuth: []
       requestBody:
@@ -509,22 +510,188 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [name]
-              properties:
-                name:
-                  type: string
-                  maxLength: 100
-                expiresAt:
-                  type: string
-                  format: date-time
-                  nullable: true
-                  description: Must be in the future. Omitted or null, the token is valid until revoked.
-                grants:
-                  $ref: "#/components/schemas/MCPTokenGrants"
+              $ref: "#/components/schemas/TokenRequest"
       responses:
         "201":
           description: The created token, including the token itself
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedAPIToken"
+        "400":
+          $ref: "#/components/responses/KitProblem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/KitProblem"
+
+  /api/tokens/{id}:
+    parameters:
+      - $ref: "#/components/parameters/TokenId"
+    delete:
+      tags: [api-tokens]
+      summary: Revoke one of your API tokens
+      description: It stops working at once.
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/KitProblem"
+        "404":
+          $ref: "#/components/responses/KitProblem"
+
+  /api/service-accounts/{name}/tokens:
+    parameters:
+      - $ref: "#/components/parameters/ServiceAccountName"
+    get:
+      tags: [api-tokens]
+      summary: List a service account's API tokens
+      description: >-
+        For members of the admin group (`ADMIN_GROUP`, from the access
+        token's groups claim) only. The service account's account
+        (`service:<name>`) is created on first use of any of these routes,
+        without permissions; admins grant it rights like any other
+        account's.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The tokens, most recently created first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/APITokenList"
+        "400":
+          $ref: "#/components/responses/KitProblem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/KitProblem"
+    post:
+      tags: [api-tokens]
+      summary: Create an API token for a service account
+      description: >-
+        For members of the admin group only. The token acts as the account
+        `service:<name>`, with whatever permissions it holds; it is shown
+        only to the admin, in this response.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TokenRequest"
+      responses:
+        "201":
+          description: The created token, including the token itself
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedAPIToken"
+        "400":
+          $ref: "#/components/responses/KitProblem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/KitProblem"
+
+  /api/service-accounts/{name}/tokens/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ServiceAccountName"
+      - $ref: "#/components/parameters/TokenId"
+    delete:
+      tags: [api-tokens]
+      summary: Revoke a service account's API token
+      description: For members of the admin group only. It stops working at once.
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/KitProblem"
+        "404":
+          $ref: "#/components/responses/KitProblem"
+
+  /api/mcp-tokens:
+    get:
+      tags: [mcp]
+      summary: List your MCP tokens
+      description: >-
+        The caller's own active (not revoked, not expired) MCP tokens with
+        their scopes as granted, without the tokens themselves. Needs a
+        sign-in with the OpenID provider (403 otherwise).
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The tokens, most recently created first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tokens:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/MCPToken"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/KitProblem"
+    post:
+      tags: [mcp]
+      summary: Create an MCP token
+      description: >-
+        Issues the caller a long-lived token (`tmd_tiles_mcp_...`) that
+        authenticates as them on `/mcp` and nowhere else, limited to
+        `scopes` (at least one; see `GET /api/mcp-tokens/scopes`). A token
+        can do nothing it isn't granted, reading included, and never more
+        than its owner can at the time; scopes can't be changed later,
+        except that a map the token creates or copies is added. A
+        `map:<uuid>` scope must name a map the caller sees; at most 1000
+        maps. The token is in this response only; the server keeps just
+        its hash.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/TokenRequest"
+                - type: object
+                  required: [scopes]
+                  properties:
+                    scopes:
+                      type: array
+                      minItems: 1
+                      items:
+                        type: string
+                      example: ["maps:read", "layers:write", "map:019a0000-0000-7000-8000-000000000001"]
+      responses:
+        "201":
+          description: The created token, including the token itself
+          headers:
+            Location:
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -536,33 +703,47 @@ paths:
                         type: string
                         description: The bearer token. Shown once.
         "400":
-          description: >-
-            Missing or too long name, an expiry not in the future, more than
-            1000 map ids, or a map id that doesn't exist or the caller can't
-            see
-          content:
-            text/plain:
-              schema:
-                type: string
+          $ref: "#/components/responses/KitProblem"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
-        "409":
-          description: The caller already holds the maximum number of tokens
-          content:
-            text/plain:
-              schema:
-                type: string
+          $ref: "#/components/responses/KitProblem"
 
-  /mcp-tokens/{id}:
+  /api/mcp-tokens/scopes:
+    get:
+      tags: [mcp]
+      summary: List the scopes an MCP token may be granted
+      description: >-
+        A name with a placeholder in braces (`map:{id}`) stands for every
+        value of it, e.g. `map:019a…`.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The scopes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scopes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                          example: "maps:read"
+                        description:
+                          type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/KitProblem"
+
+  /api/mcp-tokens/{id}:
     parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
+      - $ref: "#/components/parameters/TokenId"
     delete:
       tags: [mcp]
       summary: Revoke one of your MCP tokens
@@ -575,240 +756,9 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/KitProblem"
         "404":
-          $ref: "#/components/responses/NotFound"
-
-  /users/{username}/mcp-tokens:
-    parameters:
-      - name: username
-        in: path
-        required: true
-        schema:
-          type: string
-    get:
-      tags: [mcp]
-      summary: List a user's MCP tokens
-      description: Requires the acting user's `is_admin` permission.
-      security:
-        - bearerAuth: []
-      responses:
-        "200":
-          description: Array of MCP tokens
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/MCPToken"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-  /users/{username}/mcp-tokens/{id}:
-    parameters:
-      - name: username
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-    delete:
-      tags: [mcp]
-      summary: Revoke a user's MCP token
-      description: Requires the acting user's `is_admin` permission, e.g. to revoke a leaked token.
-      security:
-        - bearerAuth: []
-      responses:
-        "204":
-          description: Revoked
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-
-  /api-tokens:
-    get:
-      tags: [api-tokens]
-      summary: List your API tokens
-      description: >-
-        The caller's own active (not revoked, not expired) API tokens,
-        without the tokens themselves. Refused with 403 for an API-key or
-        API-token caller.
-      security:
-        - bearerAuth: []
-      responses:
-        "200":
-          description: Array of API tokens, most recently created first
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/APIToken"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-    post:
-      tags: [api-tokens]
-      summary: Create an API token
-      description: >-
-        Issues the caller a long-lived token (`tsapi_...`) that authenticates
-        as them on the REST API and `/ws`, with whatever permissions they
-        hold at the time of each request. It is refused on admin-only routes
-        (403) even if the caller is an admin, can't manage API or MCP tokens,
-        and doesn't work on `/mcp`. The token is in this response only; the
-        server keeps just its hash. Refused with 403 for an API-key or
-        API-token caller, so a token can't mint more.
-      security:
-        - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/APITokenRequest"
-      responses:
-        "201":
-          description: The created token, including the token itself
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CreatedAPIToken"
-        "400":
-          description: Missing or too long name, or an expiry not in the future
-          content:
-            text/plain:
-              schema:
-                type: string
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-  /api-tokens/{id}:
-    parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-    delete:
-      tags: [api-tokens]
-      summary: Revoke one of your API tokens
-      description: It stops working at once. Refused with 403 for an API-key or API-token caller.
-      security:
-        - bearerAuth: []
-      responses:
-        "204":
-          description: Revoked
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-
-  /users/{username}/api-tokens:
-    parameters:
-      - name: username
-        in: path
-        required: true
-        schema:
-          type: string
-    get:
-      tags: [api-tokens]
-      summary: List a user's API tokens
-      description: Requires the acting user's `is_admin` permission.
-      security:
-        - bearerAuth: []
-      responses:
-        "200":
-          description: Array of API tokens, most recently created first
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/APIToken"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-    post:
-      tags: [api-tokens]
-      summary: Create an API token for a user
-      description: >-
-        Requires the acting user's `is_admin` permission. Issues a token
-        acting as `username`, just like `POST /api-tokens` would for them;
-        `createdBy` names the admin. The token is shown only to the admin, in
-        this response.
-      security:
-        - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/APITokenRequest"
-      responses:
-        "201":
-          description: The created token, including the token itself
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CreatedAPIToken"
-        "400":
-          description: Missing or too long name, or an expiry not in the future
-          content:
-            text/plain:
-              schema:
-                type: string
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-
-  /users/{username}/api-tokens/{id}:
-    parameters:
-      - name: username
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-    delete:
-      tags: [api-tokens]
-      summary: Revoke a user's API token
-      description: Requires the acting user's `is_admin` permission, e.g. to revoke a leaked token.
-      security:
-        - bearerAuth: []
-      responses:
-        "204":
-          description: Revoked
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
+          $ref: "#/components/responses/KitProblem"
 
   /maps:
     get:
@@ -3029,8 +2979,10 @@ components:
         minutes between `iat` and `exp`): the caller mints and signs a fresh
         one for each use rather than reusing a single long-lived token. API
         key tokens never reach admin-only routes, even when the key's user
-        is an admin: those answer 403. Or an API token (`tsapi_...`, see the
-        `apiToken` scheme).
+        is an admin: those answer 403. Or an API token (`tmd_tiles_api_...`,
+        see the `apiToken` scheme). Any other `tmd_` token, such as an MCP
+        token or another service's, and the tokens of before tmd-kit
+        (`tsapi_...`, `tsmcp_...`) are refused with 401.
     tokenQuery:
       type: apiKey
       in: query
@@ -3043,18 +2995,34 @@ components:
       type: http
       scheme: bearer
       description: >-
-        A long-lived MCP token (`tsmcp_...`, see `POST /mcp-tokens`). Accepted
-        by `/mcp` only, and only in the Authorization header.
+        A long-lived MCP token (`tmd_tiles_mcp_...`, see `POST
+        /api/mcp-tokens`). Accepted by `/mcp` only, and only in the
+        Authorization header.
     apiToken:
       type: http
       scheme: bearer
       description: >-
-        A long-lived API token (`tsapi_...`, see `POST /api-tokens`), in the
-        Authorization header or as `?token=`. It acts with its owner's
-        current permissions everywhere but on admin-only routes and the API
-        and MCP token routes (403), and `/mcp` (401).
+        A long-lived API token (`tmd_tiles_api_...`, see `POST /api/tokens`),
+        in the Authorization header or as `?token=`. It acts with its
+        owner's current permissions everywhere but on admin-only routes and
+        the token routes (403), and `/mcp` (401).
 
   parameters:
+    TokenId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ServiceAccountName:
+      name: name
+      in: path
+      required: true
+      description: The service account, without `service:`.
+      schema:
+        type: string
+        pattern: "^[a-z][a-z0-9-]{0,62}$"
     MapId:
       name: id
       in: path
@@ -3064,6 +3032,16 @@ components:
         format: uuid
 
   responses:
+    KitProblem:
+      description: >-
+        Refused by tmd-kit's token routes: 400 for an invalid request, 403
+        without a sign-in with the OpenID provider (or, on the service
+        account routes, outside the admin group), 404 for a token that isn't
+        the owner's
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
     Unauthorized:
       description: Missing, invalid, or expired token
       content:
@@ -3145,6 +3123,7 @@ components:
             - api_key
             - api_key_scope
             - mcp_token
+            - api_token
             - sync_remote
             - audit_log
         action:
@@ -3876,67 +3855,68 @@ components:
           type: string
           format: date-time
 
+    KitToken:
+      type: object
+      description: A static token as tmd-kit's token routes describe it.
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        owner:
+          type: string
+          description: The owner's OIDC subject, or `service:<name>` for a service account.
+        owner_kind:
+          type: string
+          enum: [user, service]
+        hint:
+          type: string
+          description: The token's prefix and last characters, to tell tokens apart.
+          example: "tmd_tiles_api_…a1B2"
+        created_by:
+          type: string
+          description: The OIDC subject of who issued the token.
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Null for a token that is valid until revoked.
+        last_used_at:
+          type: string
+          format: date-time
+          nullable: true
+
     MCPToken:
+      allOf:
+        - $ref: "#/components/schemas/KitToken"
+        - type: object
+          properties:
+            scopes:
+              type: array
+              description: The scopes as granted, sorted.
+              items:
+                type: string
+
+    APITokenList:
       type: object
       properties:
-        id:
-          type: string
-          format: uuid
-        username:
-          type: string
-        name:
-          type: string
-        hint:
-          type: string
-          description: The token's prefix and last four characters, to tell tokens apart.
-          example: "tsmcp_…a1B2"
-        createdAt:
-          type: string
-          format: date-time
-        expiresAt:
-          type: string
-          format: date-time
-          description: Absent for a token that is valid until revoked.
-        lastUsedAt:
-          type: string
-          format: date-time
-        grants:
-          $ref: "#/components/schemas/MCPTokenGrants"
+        tokens:
+          type: array
+          items:
+            $ref: "#/components/schemas/KitToken"
 
-    APIToken:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-        username:
-          type: string
-          description: The owner, whom the token authenticates as.
-        name:
-          type: string
-        hint:
-          type: string
-          description: The token's prefix and last four characters, to tell tokens apart.
-          example: "tsapi_…a1B2"
-        createdAt:
-          type: string
-          format: date-time
-        createdBy:
-          type: string
-          description: Who issued the token, the owner or an admin.
-        expiresAt:
-          type: string
-          format: date-time
-          description: Absent for a token that is valid until revoked.
-
-    APITokenRequest:
+    TokenRequest:
       type: object
       required: [name]
       properties:
         name:
           type: string
-          maxLength: 100
-        expiresAt:
+          maxLength: 200
+        expires_at:
           type: string
           format: date-time
           nullable: true
@@ -3944,55 +3924,12 @@ components:
 
     CreatedAPIToken:
       allOf:
-        - $ref: "#/components/schemas/APIToken"
+        - $ref: "#/components/schemas/KitToken"
         - type: object
           properties:
             token:
               type: string
               description: The bearer token. Shown once.
-
-    MCPTokenGrants:
-      type: object
-      description: >-
-        What an MCP token may do, on top of (never beyond) what its owner
-        may do. Everything defaults to false and an empty map list, so a
-        token without grants can do nothing. Write and delete each imply
-        read, and are stored that way. A map the token creates or copies is
-        added to `mapIds`, unless `allMaps` is set.
-      properties:
-        maps:
-          $ref: "#/components/schemas/MCPTokenAccess"
-        layers:
-          $ref: "#/components/schemas/MCPTokenAccess"
-        geoObjects:
-          $ref: "#/components/schemas/MCPTokenAccess"
-        createMaps:
-          type: boolean
-          description: Allows creating maps, and copying them with read access to maps.
-        allMaps:
-          type: boolean
-          description: The token reaches every map its owner can see; `mapIds` is then ignored and returned empty.
-        mapIds:
-          type: array
-          description: The maps the token reaches when `allMaps` is false. Each must be visible to the caller.
-          items:
-            type: string
-            format: uuid
-
-    MCPTokenAccess:
-      type: object
-      description: >-
-        Access to one area: maps (with their versions, aliases and owner),
-        layers, or geo objects (with their groups).
-      properties:
-        read:
-          type: boolean
-        write:
-          type: boolean
-          description: Creating and changing. Implies read.
-        delete:
-          type: boolean
-          description: Implies read.
 
     KeyPair:
       type: object

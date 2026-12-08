@@ -27,6 +27,7 @@ import (
 	"nilswitt.dev/tmd-kit/serverkey"
 
 	"nilswitt.dev/tmd-tiles/frontend"
+	"nilswitt.dev/tmd-tiles/internal/access"
 	"nilswitt.dev/tmd-tiles/internal/addresssync"
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/auth/oidc"
@@ -35,6 +36,7 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/spa"
 	"nilswitt.dev/tmd-tiles/internal/events"
+	"nilswitt.dev/tmd-tiles/internal/kittokens"
 	"nilswitt.dev/tmd-tiles/internal/store"
 	"nilswitt.dev/tmd-tiles/internal/sync"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
@@ -202,6 +204,13 @@ func run(cfg *config.Config) error {
 		return err
 	}
 
+	tokenServices, err := kittokens.NewServices(st.Pool(), st, access.New(st).UserCanViewMapID, slog.Default())
+	if err != nil {
+		return err
+	}
+
+	startUserEvents(ctx, cfg.Logout.AMQPURL, st, cfg.InstanceName)
+
 	spaHandler, err := spa.Handler(frontend.DistFS, authn.providerOrigins())
 	if err != nil {
 		return fmt.Errorf("build frontend handler: %w", err)
@@ -218,6 +227,10 @@ func run(cfg *config.Config) error {
 		UIConfig:      uiConfig(cfg.OIDC),
 		Logouts:       authn.logouts,
 		AccessTokens:  authn.accessTokens,
+		APITokens:     kittokens.NewAPITokens(tokenServices.API, st),
+		MCPTokens:     kittokens.NewMCPTokens(tokenServices.MCP, st),
+		Tokens:        tokenServices,
+		AdminGroup:    cfg.OIDC.AdminGroup,
 		SyncManager:   syncManager,
 		SyncAllowHTTP: cfg.SyncAllowHTTP,
 		Hub:           hub,

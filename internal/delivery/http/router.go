@@ -21,6 +21,7 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/requestlog"
 	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/kittokens"
 	"nilswitt.dev/tmd-tiles/internal/store"
 	"nilswitt.dev/tmd-tiles/internal/sync"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
@@ -40,7 +41,16 @@ type Deps struct {
 	// Logouts applies back-channel logouts (logout.Service).
 	Logouts      oidc.LogoutReceiver
 	AccessTokens auth.AccessTokenAuthenticator
-	SyncManager  *sync.Manager
+	// APITokens and MCPTokens authenticate tmd-kit's static tokens, which
+	// Tokens issues on tmd-kit's token routes. Without Tokens.API those
+	// routes are off.
+	APITokens auth.APITokenAuthenticator
+	MCPTokens auth.MCPTokenAuthenticator
+	Tokens    kittokens.Services
+	// AdminGroup is the groups claim value whose members manage service
+	// accounts' tokens.
+	AdminGroup  string
+	SyncManager *sync.Manager
 	// SyncAllowHTTP lets sync remotes be added with a plain http:// base URL.
 	SyncAllowHTTP bool
 	Hub           *events.Hub
@@ -101,7 +111,7 @@ func (r *routes) tokenVerifier() jwt.Verifier {
 // guardAuth requires a valid token.
 func (r *routes) guardAuth() gin.HandlerFunc {
 	return fromMiddleware(func(next http.Handler) http.Handler {
-		return auth.Middleware(r.tokenVerifier(), r.Store, r.AccessTokens, next, true)
+		return auth.Middleware(r.tokenVerifier(), r.APITokens, r.AccessTokens, next, true)
 	})
 }
 
@@ -115,5 +125,5 @@ func (r *routes) adminOnly() gin.HandlerFunc {
 
 // checkAuth leaves the decision on anonymous access to the handler.
 func (r *routes) checkAuth(h http.Handler) http.Handler {
-	return auth.Middleware(r.tokenVerifier(), r.Store, r.AccessTokens, h, false)
+	return auth.Middleware(r.tokenVerifier(), r.APITokens, r.AccessTokens, h, false)
 }

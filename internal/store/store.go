@@ -43,8 +43,6 @@ type Store struct {
 	mapAliasCache       *ttlCache[mapAliasKey, string]
 	apiKeyCache         *ttlCache[uuid.UUID, apiKeySigningKey]
 	apiKeyScopeCache    *ttlCache[apiKeyScopeKey, apiKeyScopeEntry]
-	mcpTokenCache       *ttlCache[string, resolvedMCPToken]
-	apiTokenCache       *ttlCache[string, resolvedAPIToken]
 
 	// publisher is nil until SetPublisher, discarding events.
 	publisher events.Publisher
@@ -84,8 +82,6 @@ func NewStore(ctx context.Context, dsn string) (*Store, error) {
 		mapAliasCache:       newTTLCache[mapAliasKey, string](cacheTTL),
 		apiKeyCache:         newTTLCache[uuid.UUID, apiKeySigningKey](cacheTTL),
 		apiKeyScopeCache:    newTTLCache[apiKeyScopeKey, apiKeyScopeEntry](cacheTTL),
-		mcpTokenCache:       newTTLCache[string, resolvedMCPToken](cacheTTL),
-		apiTokenCache:       newTTLCache[string, resolvedAPIToken](cacheTTL),
 	}, nil
 }
 
@@ -115,6 +111,12 @@ func (s *Store) Ping(ctx context.Context) error {
 // Close closes the connection pool.
 func (s *Store) Close() {
 	s.db.Close()
+}
+
+// Pool is the connection pool, for tmd-kit's token services, which keep
+// their tables in this database (see Migrate).
+func (s *Store) Pool() *pgxpool.Pool {
+	return s.db
 }
 
 // querier is what the pool and a transaction share, so a helper can run

@@ -116,8 +116,8 @@ func (pol Policy) ScopeAllowsVersion(ctx context.Context, p Principal, mapID uui
 // ScopeAllowsMap), reusing maps' backing array. A user's own access token
 // keeps them all.
 func (pol Policy) FilterMapsByScope(ctx context.Context, p Principal, maps []store.MapRecord) ([]store.MapRecord, error) {
-	if p.MCPToken != nil {
-		maps = slices.DeleteFunc(maps, func(m store.MapRecord) bool { return !p.MCPToken.Grants.MapAllowed(m.UUID) })
+	if p.MCPGrants != nil {
+		maps = slices.DeleteFunc(maps, func(m store.MapRecord) bool { return !p.MCPGrants.MapAllowed(m.UUID) })
 	}
 
 	if !p.APIKeyID.Valid {
@@ -255,6 +255,21 @@ func (pol Policy) UserCanViewMap(ctx context.Context, username string, m store.M
 	}
 
 	return mp.GrantsVisibility(), nil
+}
+
+// UserCanViewMapID is UserCanViewMap for the map id, false for a map that
+// doesn't exist.
+func (pol Policy) UserCanViewMapID(ctx context.Context, username string, id uuid.UUID) (bool, error) {
+	m, err := pol.st.GetMap(ctx, id)
+	if errors.Is(err, store.ErrMapNotFound) {
+		return false, nil
+	}
+
+	if err != nil {
+		return false, err
+	}
+
+	return pol.UserCanViewMap(ctx, username, m)
 }
 
 // CanViewAllVersions reports whether p may see every version of mapID rather

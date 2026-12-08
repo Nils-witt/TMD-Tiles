@@ -9,37 +9,41 @@ import ApiTokenSecretDialog from '../../api-tokens/ApiTokenSecretDialog';
 import ApiTokensTable from '../../api-tokens/ApiTokensTable';
 import CreateApiTokenDialog from '../../api-tokens/CreateApiTokenDialog';
 import { useApi } from '../../../hooks/useApi';
-import { useUserApiTokens } from '../../../hooks/useApiTokens';
+import { useServiceAccountTokens } from '../../../hooks/useApiTokens';
 import { useConfirm } from '../../../hooks/useConfirm';
-import './ApiTokensModal.scss';
+import './ServiceAccountTokensModal.scss';
 
-/** Lets an admin see, issue and revoke the API tokens of `username`. A token
- * issued here acts as that user and is shown only to the admin. */
-export default function ApiTokensModal({
-  username,
+/** The account name prefix of service accounts ("service:<name>"). */
+export const SERVICE_ACCOUNT_PREFIX = 'service:';
+
+/** Lets an admin (a member of the admin group) see, issue and revoke the API
+ * tokens of the service account `name`. Its account is created on first use,
+ * without permissions; a token acts as it. */
+export default function ServiceAccountTokensModal({
+  name,
   onClose,
 }: {
-  username: string | null;
+  name: string | null;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const api = useApi();
   const confirm = useConfirm();
-  const { tokens, error: loadError, loading, reloadTokens } = useUserApiTokens(username);
+  const { tokens, error: loadError, loading, reloadTokens } = useServiceAccountTokens(name);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [createdToken, setCreatedToken] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const onCreate = async (values: ApiTokenInput) => {
-    if (!username) return;
-    const created = await api.createUserApiToken(username, values);
+    if (!name) return;
+    const created = await api.createServiceAccountToken(name, values);
     setCreatedToken(created.token);
     await reloadTokens();
   };
 
   const onRevoke = async (token: ApiToken) => {
-    if (!username) return;
+    if (!name) return;
     const ok = await confirm({
       title: t('apiTokens.revokeTitle'),
       message: t('apiTokens.revokeMessage', { name: token.name }),
@@ -49,7 +53,7 @@ export default function ApiTokensModal({
     if (!ok) return;
     setError(null);
     try {
-      await api.deleteUserApiToken(username, token.id);
+      await api.deleteServiceAccountToken(name, token.id);
       await reloadTokens();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -59,10 +63,8 @@ export default function ApiTokensModal({
   return (
     <>
       <Modal
-        open={!!username}
-        title={
-          username ? t('apiTokens.modalTitle', { username }) : t('apiTokens.modalTitleDefault')
-        }
+        open={!!name}
+        title={name ? t('apiTokens.modalTitle', { name }) : t('apiTokens.modalTitleDefault')}
         onClose={onClose}
         headerExtra={
           <Button
@@ -82,8 +84,12 @@ export default function ApiTokensModal({
             loading={loading}
             onRevoke={(tok) => void onRevoke(tok)}
           />
-          <Typography variant="body2" color="text.secondary" className="api-tokens-modal__note">
-            {t('apiTokens.modalNote')}
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            className="service-account-tokens-modal__note"
+          >
+            {t('apiTokens.modalNote', { name: SERVICE_ACCOUNT_PREFIX + (name ?? '') })}
           </Typography>
         </Stack>
       </Modal>

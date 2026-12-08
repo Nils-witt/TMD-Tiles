@@ -9,14 +9,18 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 
+	kitauth "nilswitt.dev/tmd-kit/auth"
+	"nilswitt.dev/tmd-kit/oidcauth"
+	"nilswitt.dev/tmd-kit/tokens"
+
 	authjwt "nilswitt.dev/tmd-tiles/internal/auth/jwt"
-	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 const (
@@ -200,9 +204,13 @@ type probe struct {
 	called     bool
 	username   string
 	apiKeyID   uuid.UUID
-	apiTokenID uuid.UUID
+	apiTokenID string
 	readOnly   bool
 	delegated  bool
+	// method and manager are what tmd-kit's token routes see: the kit
+	// principal's method, and whether it may manage tokens.
+	method  kitauth.Method
+	manager bool
 }
 
 func (p *probe) handler() http.Handler {
@@ -213,6 +221,10 @@ func (p *probe) handler() http.Handler {
 		p.apiTokenID, _ = APITokenIDFromContext(r.Context())
 		p.readOnly = IsReadOnly(r.Context())
 		p.delegated = IsDelegatedCredential(r.Context())
+
+		if kp, ok := kitauth.FromContext(r.Context()); ok {
+			p.method, p.manager = kp.Method, kp.IsOIDC()
+		}
 
 		w.WriteHeader(http.StatusOK)
 	})
@@ -231,9 +243,9 @@ type fakeAccessTokens struct{}
 func (fakeAccessTokens) AuthenticateAccessToken(_ context.Context, raw string) (AccessToken, bool, error) {
 	switch raw {
 	case fullAccess:
-		return AccessToken{Username: "bob"}, true, nil
+		return AccessToken{Username: "bob", Principal: oidcauth.Principal{Subject: "sub-bob"}}, true, nil
 	case readOnly:
-		return AccessToken{Username: "carol", ReadOnly: true}, true, nil
+		return AccessToken{Username: "carol", ReadOnly: true, Principal: oidcauth.Principal{Subject: "sub-carol", ReadOnly: true}}, true, nil
 	case rejected:
 		return AccessToken{}, true, errors.New("expired")
 	default:
@@ -242,23 +254,29 @@ func (fakeAccessTokens) AuthenticateAccessToken(_ context.Context, raw string) (
 }
 
 var (
-	testAPITokenID       = uuid.MustParse("019a0000-0000-7000-8000-0000000000bb")
-	testAPIToken         = store.APITokenPrefix + "valid"
-	testFailingAPIToken  = store.APITokenPrefix + "failing"
+	testAPITokenID       = "019a0000-0000-7000-8000-0000000000bb"
+	testAPIToken         = testAPIPrefix + "valid"
+	testFailingAPIToken  = testAPIPrefix + "failing"
 	testAPITokenOwner    = "dave"
 	errAPITokenStoreDown = errors.New("database down")
 )
 
+const testAPIPrefix = "tmd_tiles_api_"
+
 type fakeAPITokens struct{}
 
-func (fakeAPITokens) ResolveAPIToken(_ context.Context, raw string) (store.ResolvedAPIToken, error) {
+func (fakeAPITokens) IsAPIToken(raw string) bool {
+	return strings.HasPrefix(raw, testAPIPrefix)
+}
+
+func (fakeAPITokens) AuthenticateAPIToken(_ context.Context, raw string) (string, tokens.Token, error) {
 	switch raw {
 	case testAPIToken:
-		return store.ResolvedAPIToken{ID: testAPITokenID, Username: testAPITokenOwner}, nil
+		return testAPITokenOwner, tokens.Token{ID: testAPITokenID, Owner: "sub-dave", OwnerKind: tokens.OwnerUser}, nil
 	case testFailingAPIToken:
-		return store.ResolvedAPIToken{}, errAPITokenStoreDown
+		return "", tokens.Token{}, errAPITokenStoreDown
 	default:
-		return store.ResolvedAPIToken{}, store.ErrInvalidAPIToken
+		return "", tokens.Token{}, tokens.ErrUnauthenticated
 	}
 }
 
@@ -285,25 +303,34 @@ func TestMiddleware(t *testing.T) {
 			name: "api key token", header: apiKeyToken, requireToken: true, wantStatus: http.StatusOK,
 			want: probe{called: true, username: testAPIKeyUsername, apiKeyID: f.keyID, delegated: true},
 		},
-		{name: "access token", header: fullAccess, requireToken: true, wantStatus: http.StatusOK, want: probe{called: true, username: "bob"}},
-		{name: "access token as ?token=", query: fullAccess, requireToken: true, wantStatus: http.StatusOK, want: probe{called: true, username: "bob"}},
+		{
+			name: "access token", header: fullAccess, requireToken: true, wantStatus: http.StatusOK,
+			want: probe{called: true, username: "bob", method: kitauth.MethodOIDC, manager: true},
+		},
+		{
+			name: "access token as ?token=", query: fullAccess, requireToken: true, wantStatus: http.StatusOK,
+			want: probe{called: true, username: "bob", method: kitauth.MethodOIDC, manager: true},
+		},
 		{name: "rejected access token", header: rejected, wantStatus: http.StatusUnauthorized},
 		{
 			name: "read-only access token may read", header: readOnly, requireToken: true, wantStatus: http.StatusOK,
-			want: probe{called: true, username: "carol", readOnly: true, delegated: true},
+			want: probe{called: true, username: "carol", readOnly: true, delegated: true, method: kitauth.MethodOIDC},
 		},
 		{name: "read-only access token may not write", method: http.MethodPost, header: readOnly, requireToken: true, wantStatus: http.StatusForbidden},
 		{
 			name: "api token", header: testAPIToken, requireToken: true, wantStatus: http.StatusOK,
-			want: probe{called: true, username: testAPITokenOwner, apiTokenID: testAPITokenID, delegated: true},
+			want: probe{called: true, username: testAPITokenOwner, apiTokenID: testAPITokenID, delegated: true, method: kitauth.MethodAPIToken},
 		},
 		{
 			name: "api token as ?token=", query: testAPIToken, wantStatus: http.StatusOK,
-			want: probe{called: true, username: testAPITokenOwner, apiTokenID: testAPITokenID, delegated: true},
+			want: probe{called: true, username: testAPITokenOwner, apiTokenID: testAPITokenID, delegated: true, method: kitauth.MethodAPIToken},
 		},
-		{name: "unknown api token", header: store.APITokenPrefix + "unknown", wantStatus: http.StatusUnauthorized},
+		{name: "unknown api token", header: testAPIPrefix + "unknown", wantStatus: http.StatusUnauthorized},
+		{name: "pre-kit api token is refused", header: "tsapi_old", wantStatus: http.StatusUnauthorized},
 		{name: "api token store failure", header: testFailingAPIToken, requireToken: true, wantStatus: http.StatusInternalServerError},
-		{name: "mcp token is refused", header: store.MCPTokenPrefix + "x", requireToken: true, wantStatus: http.StatusUnauthorized},
+		{name: "mcp token is refused", header: "tmd_tiles_mcp_x", requireToken: true, wantStatus: http.StatusUnauthorized},
+		{name: "mcp token as ?token= is refused", query: "tmd_tiles_mcp_x", wantStatus: http.StatusUnauthorized},
+		{name: "another service's api token is refused", header: "tmd_api_api_x", requireToken: true, wantStatus: http.StatusUnauthorized},
 	}
 
 	for _, tc := range tests {

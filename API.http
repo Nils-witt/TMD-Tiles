@@ -1,6 +1,8 @@
 ### The server has no sign-in of its own. Send an access token of the OIDC
-### provider (OIDC_ISSUER, with OIDC_AUDIENCE in aud), an API token (tsapi_…)
-### or an API-key JWT. authToken is configured in http-client.env.json.
+### provider (OIDC_ISSUER, with OIDC_AUDIENCE in aud), an API token
+### (tmd_tiles_api_…) or an API-key JWT. authToken is configured in
+### http-client.env.json. The token routes (/api/tokens, /api/mcp-tokens,
+### /api/service-accounts/…) need the provider's access token.
 
 ### Sign-in settings of the web UI (no token)
 GET http://localhost:8085/ui-config
@@ -12,3 +14,32 @@ Authorization: Bearer {{$auth.token("authToken")}}
 ### List maps
 GET http://localhost:8085/maps
 Authorization: Bearer {{$auth.token("authToken")}}
+
+### Your API tokens
+GET http://localhost:8085/api/tokens
+Authorization: Bearer {{$auth.token("authToken")}}
+
+### Create an API token (the secret is in the response only)
+POST http://localhost:8085/api/tokens
+Authorization: Bearer {{$auth.token("authToken")}}
+Content-Type: application/json
+
+{"name": "QGIS", "expires_at": null}
+
+### The scopes an MCP token may be granted
+GET http://localhost:8085/api/mcp-tokens/scopes
+Authorization: Bearer {{$auth.token("authToken")}}
+
+### Create an MCP token that reads every map you see
+POST http://localhost:8085/api/mcp-tokens
+Authorization: Bearer {{$auth.token("authToken")}}
+Content-Type: application/json
+
+{"name": "agent", "scopes": ["maps:read", "layers:read", "maps:*"]}
+
+### Create an API token of the service account "ci" (admin group only)
+POST http://localhost:8085/api/service-accounts/ci/tokens
+Authorization: Bearer {{$auth.token("authToken")}}
+Content-Type: application/json
+
+{"name": "deploy"}

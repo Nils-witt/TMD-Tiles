@@ -158,36 +158,14 @@ func (r *routes) registerServiceRoutes() {
 	r.authed.get("/address-search", handler.AddressSearchHandler(r.addressSearcher()))
 	r.authed.get("/address-reverse", handler.AddressReverseHandler(r.addressReverseGeocoder()))
 	r.registerMCPRoutes()
-	r.registerAPITokenRoutes()
+	r.registerTokenRoutes()
 }
 
 // The /mcp request is authenticated once by an MCP token, so its REST handlers
 // run unwrapped (see mcpHandlers). Its method is unpinned so a GET gets the MCP
-// handler's 405 rather than the SPA. The token routes take only regular tokens,
-// so an MCP token can't mint more.
+// handler's 405 rather than the SPA.
 func (r *routes) registerMCPRoutes() {
-	st := r.Store
-
-	r.public.any("/mcp", auth.MCPTokenMiddleware(st, mcpserver.NewHandler(r.mcpHandlers())))
-
-	r.authed.get("/mcp-tokens", handler.MCPTokensListHandler(st))
-	r.authed.post("/mcp-tokens", handler.MCPTokenCreateHandler(st))
-	r.authed.delete("/mcp-tokens/:id", handler.MCPTokenDeleteHandler(st))
-	r.admin.get("/users/:username/mcp-tokens", handler.UserMCPTokensListHandler(st))
-	r.admin.delete("/users/:username/mcp-tokens/:id", handler.UserMCPTokenDeleteHandler(st))
-}
-
-// registerAPITokenRoutes: an API token itself is refused on all of them (see
-// handler.RequireAdmin and requireInteractiveCaller), so it can't mint more.
-func (r *routes) registerAPITokenRoutes() {
-	st := r.Store
-
-	r.authed.get("/api-tokens", handler.APITokensListHandler(st))
-	r.authed.post("/api-tokens", handler.APITokenCreateHandler(st))
-	r.authed.delete("/api-tokens/:id", handler.APITokenDeleteHandler(st))
-	r.admin.get("/users/:username/api-tokens", handler.UserAPITokensListHandler(st))
-	r.admin.post("/users/:username/api-tokens", handler.UserAPITokenCreateHandler(st))
-	r.admin.delete("/users/:username/api-tokens/:id", handler.UserAPITokenDeleteHandler(st))
+	r.public.any("/mcp", auth.MCPTokenMiddleware(r.MCPTokens, mcpserver.NewHandler(r.mcpHandlers())))
 }
 
 // mcpHandlers keeps the admin-only gate on deleting a version, which the REST

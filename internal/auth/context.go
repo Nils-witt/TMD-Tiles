@@ -4,8 +4,11 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	kitauth "nilswitt.dev/tmd-kit/auth"
+	"nilswitt.dev/tmd-kit/tokens"
+	"nilswitt.dev/tmd-kit/tokens/mcptoken"
+
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/requestlog"
-	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 type contextKey string
@@ -13,9 +16,6 @@ type contextKey string
 const (
 	usernameContextKey contextKey = "username"
 	apiKeyIDContextKey contextKey = "apiKeyID"
-	mcpTokenContextKey contextKey = "mcpToken"
-	apiTokenContextKey contextKey = "apiTokenID"
-	readOnlyContextKey contextKey = "readOnly"
 )
 
 // UsernameFromContext returns the username stored in ctx by
@@ -47,47 +47,84 @@ func ContextWithAPIKeyID(ctx context.Context, id uuid.UUID) context.Context {
 	return context.WithValue(ctx, apiKeyIDContextKey, id)
 }
 
+// ContextWithAccessToken returns a copy of ctx authenticated by the access
+// token t: its username, and its tmd-kit principal for the token routes.
+func ContextWithAccessToken(ctx context.Context, t AccessToken) context.Context {
+	p := t.Principal
+
+	return kitauth.WithPrincipal(ContextWithUsername(ctx, t.Username), kitauth.Principal{
+		Method: kitauth.MethodOIDC, Subject: p.Subject, OwnerKind: tokens.OwnerUser,
+		ReadOnly: t.ReadOnly, OIDC: &p, ExpiresAt: p.ExpiresAt,
+	})
+}
+
+// ContextWithAPIToken returns a copy of ctx authenticated by the static API
+// token t of the user username.
+func ContextWithAPIToken(ctx context.Context, username string, t tokens.Token) context.Context {
+	return kitauth.WithPrincipal(ContextWithUsername(ctx, username), tokenPrincipal(kitauth.MethodAPIToken, t, nil))
+}
+
+// ContextWithMCPToken returns a copy of ctx authenticated by the MCP token t
+// of the user username, retrievable via MCPTokenFromContext.
+func ContextWithMCPToken(ctx context.Context, username string, t mcptoken.Token) context.Context {
+	return kitauth.WithPrincipal(ContextWithUsername(ctx, username), tokenPrincipal(kitauth.MethodMCPToken, t.Token, t.Scopes))
+}
+
+func tokenPrincipal(method kitauth.Method, t tokens.Token, scopes []string) kitauth.Principal {
+	p := kitauth.Principal{
+		Method: method, Subject: t.Owner, OwnerKind: t.OwnerKind, TokenID: t.ID, Scopes: scopes,
+	}
+	if t.ExpiresAt != nil {
+		p.ExpiresAt = *t.ExpiresAt
+	}
+
+	return p
+}
+
+// MCPToken is the MCP token a request on /mcp authenticated with.
+type MCPToken struct {
+	ID       string
+	Username string
+	// Scopes are those of its grants its owner holds now (see
+	// kittokens.GrantsOf).
+	Scopes []string
+}
+
 // MCPTokenFromContext returns the MCP token stored in ctx by
 // ContextWithMCPToken: present only on a request MCPTokenMiddleware
 // authenticated.
-func MCPTokenFromContext(ctx context.Context) (store.ResolvedMCPToken, bool) {
-	token, ok := ctx.Value(mcpTokenContextKey).(store.ResolvedMCPToken)
-	return token, ok
+func MCPTokenFromContext(ctx context.Context) (MCPToken, bool) {
+	p, ok := kitauth.FromContext(ctx)
+	if !ok || p.Method != kitauth.MethodMCPToken {
+		return MCPToken{}, false
+	}
+
+	return MCPToken{ID: p.TokenID, Username: UsernameFromContext(ctx), Scopes: p.Scopes}, true
 }
 
-// ContextWithMCPToken returns a copy of ctx carrying token, retrievable via
-// MCPTokenFromContext, and token's owner, retrievable via
-// UsernameFromContext.
-func ContextWithMCPToken(ctx context.Context, token store.ResolvedMCPToken) context.Context {
-	return context.WithValue(ContextWithUsername(ctx, token.Username), mcpTokenContextKey, token)
-}
+// APITokenIDFromContext returns the id of the static API token stored in ctx
+// by ContextWithAPIToken: present only on a request authenticated by one.
+func APITokenIDFromContext(ctx context.Context) (string, bool) {
+	p, ok := kitauth.FromContext(ctx)
+	if !ok || p.Method != kitauth.MethodAPIToken {
+		return "", false
+	}
 
-// APITokenIDFromContext returns the id of the API token stored in ctx by
-// ContextWithAPIToken: present only on a request authenticated by one.
-func APITokenIDFromContext(ctx context.Context) (uuid.UUID, bool) {
-	id, ok := ctx.Value(apiTokenContextKey).(uuid.UUID)
-	return id, ok
-}
-
-// ContextWithAPIToken returns a copy of ctx carrying token's id, retrievable
-// via APITokenIDFromContext, and token's owner, retrievable via
-// UsernameFromContext.
-func ContextWithAPIToken(ctx context.Context, token store.ResolvedAPIToken) context.Context {
-	return context.WithValue(ContextWithUsername(ctx, token.Username), apiTokenContextKey, token.ID)
+	return p.TokenID, true
 }
 
 // IsReadOnly reports whether ctx was authenticated by a read-only issuer's
 // access token.
 func IsReadOnly(ctx context.Context) bool {
-	readOnly, _ := ctx.Value(readOnlyContextKey).(bool)
-	return readOnly
+	p, ok := kitauth.FromContext(ctx)
+	return ok && p.ReadOnly
 }
 
 // IsDelegatedCredential reports whether ctx was authenticated by a credential
 // that acts for a user without being their interactive session: an API key,
 // an API token or a read-only issuer's access token. Such a credential may
-// not manage credentials or use admin routes, so a leaked one can't mint
-// more or take over the server.
+// not use admin routes, so a leaked one can't take over the server; tmd-kit's
+// token routes refuse it too (auth.Principal.IsOIDC), so it can't mint more.
 func IsDelegatedCredential(ctx context.Context) bool {
 	_, isAPIKey := APIKeyIDFromContext(ctx)
 	_, isAPIToken := APITokenIDFromContext(ctx)

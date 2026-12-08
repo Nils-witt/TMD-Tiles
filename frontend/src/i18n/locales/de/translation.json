@@ -134,7 +134,7 @@
   },
   "mcpTokens": {
     "title": "MCP-Tokens",
-    "intro": "Langlebige Tokens, mit denen KI-Agenten über den MCP-Endpunkt (/mcp) mit Ihren Karten arbeiten können. Ein Token handelt als Sie, aber nur mit dem Zugriff, den Sie ihm beim Erstellen gewähren: Standardmäßig kann es nichts lesen oder ändern. Der Zugriff lässt sich nachträglich nicht ändern.",
+    "intro": "Langlebige Tokens, mit denen KI-Agenten über den MCP-Endpunkt (/mcp) mit Ihren Karten arbeiten können. Ein Token handelt als Sie, aber nur mit dem Zugriff, den Sie ihm beim Erstellen gewähren: Standardmäßig kann es nichts lesen oder ändern. Der Zugriff lässt sich nachträglich nicht ändern. Ältere Tokens, die mit „tsmcp_“ beginnen, funktionieren nicht mehr: Erstellen Sie neue.",
     "newToken": "Neues Token",
     "newTitle": "Neues MCP-Token",
     "namePlaceholder": "z. B. Claude auf meinem Laptop",
@@ -182,12 +182,11 @@
   },
   "apiTokens": {
     "title": "API-Tokens",
-    "intro": "Langlebige Tokens für Skripte und Kartenprogramme, die die REST-API nutzen. Ein Token handelt als Sie, mit den Berechtigungen, die Sie jeweils haben, kann aber keine Admin-Seiten nutzen und keine Tokens verwalten. Senden Sie es als „Authorization: Bearer <token>“ oder hängen Sie „?token=<token>“ an eine URL an.",
+    "intro": "Langlebige Tokens für Skripte und Kartenprogramme, die die REST-API nutzen. Ein Token handelt als Sie, mit den Berechtigungen, die Sie jeweils haben, kann aber keine Admin-Seiten nutzen und keine Tokens verwalten. Senden Sie es als „Authorization: Bearer <token>“ oder hängen Sie „?token=<token>“ an eine URL an. Ältere Tokens, die mit „tsapi_“ beginnen, funktionieren nicht mehr: Erstellen Sie neue.",
     "newToken": "Neues Token",
     "newTitle": "Neues API-Token",
     "namePlaceholder": "z. B. QGIS auf meinem Laptop",
     "empty": "Noch keine API-Tokens.",
-    "createdBy": "Erstellt von",
     "revokeAria": "API-Token {{name}} widerrufen",
     "revokeTitle": "API-Token widerrufen?",
     "revokeMessage": "Skripte und Programme, die „{{name}}“ verwenden, verlieren sofort den Zugriff. Dies kann nicht rückgängig gemacht werden.",
@@ -195,9 +194,14 @@
     "secretWarning": "Dieses Token wird genau einmal angezeigt. Der Server speichert nur einen Hash davon, ein verlorenes Token kann daher nicht wiederhergestellt werden — widerrufen Sie es und erstellen Sie ein neues.",
     "usage": "Senden Sie es als „Authorization: Bearer <token>“ oder als „?token=<token>“, wo kein Header gesetzt werden kann, etwa in Kachel-URLs. Zum Beispiel:",
     "exampleLabel": "Beispiel",
-    "modalTitle": "API-Tokens von {{username}}",
-    "modalTitleDefault": "API-Tokens",
-    "modalNote": "Ein hier erstelltes Token handelt als dieser Benutzer, mit dessen Berechtigungen. Es wird nur Ihnen angezeigt, und nur einmal."
+    "modalTitle": "Tokens des Dienstkontos {{name}}",
+    "modalTitleDefault": "Tokens von Dienstkonten",
+    "modalNote": "Ein hier erstelltes Token handelt als das Konto {{name}}, das zunächst keine Berechtigungen hat: Vergeben Sie sie auf der Benutzerseite wie bei jedem anderen Konto. Es wird nur Ihnen angezeigt, und nur einmal.",
+    "serviceAccountButton": "Tokens von Dienstkonten",
+    "serviceAccountTitle": "Dienstkonto",
+    "serviceAccountName": "Name",
+    "serviceAccountNameHelp": "Kleinbuchstaben, Ziffern und Bindestriche. Das Konto wird bei der ersten Verwendung ohne Berechtigungen angelegt. Nur Mitglieder der Admin-Gruppe verwalten Dienstkonten.",
+    "serviceAccountOpen": "Öffnen"
   },
   "audit": {
     "loadMore": "Mehr laden",

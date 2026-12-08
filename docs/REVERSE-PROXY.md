@@ -31,8 +31,14 @@ sign-in, callback or refresh routes of its own. The UI's own routes are
 - **Keep the query string out of your access log** for `/ws` and the tile
   paths (`/maps/{id}/version/{version}/…`). A browser can't send an
   `Authorization` header on a WebSocket, so the web UI puts its access token
-  in `?token=`, and map clients do the same with API tokens in tile URLs.
-  The server leaves the query out of its own request log.
+  in `?token=`, and map clients do the same with API tokens
+  (`tmd_tiles_api_…`) in tile URLs. The server leaves the query out of its
+  own request log. MCP tokens (`tmd_tiles_mcp_…`) are only accepted in the
+  `Authorization` header, on `/mcp`.
+- **Pass `/api/tokens`, `/api/mcp-tokens` and `/api/service-accounts/`** to
+  the server like the rest of the API: they are tmd-kit's token routes
+  (they replaced `/api-tokens`, `/mcp-tokens` and
+  `/users/{username}/api-tokens`), and the UI manages tokens there.
 - **Keep the `Content-Security-Policy` the server sends on `/ui/`**. It allows
   the UI to connect only to this origin and to the provider's (`OIDC_ISSUER`
   and the token endpoint it publishes), which the UI needs to sign in and
@@ -59,6 +65,8 @@ strictest on the endpoints that need no token:
 - `/login/oidc/backchannel-logout`, `/ui-config` and the `/ws` handshake: a
   few requests per minute per IP is plenty
 - `/mcp`: AI agents make bursts of calls, so give it a moderate limit
+- `/api/tokens`, `/api/mcp-tokens` and `/api/service-accounts/`: people
+  create tokens rarely, so a strict limit costs nothing
 - everything else, tiles included: opening a map loads hundreds of tiles at
   once, so allow a large burst
 
@@ -95,6 +103,11 @@ server {
     proxy_request_buffering off; # stream uploads instead of spooling 1 GiB
 
     location ~ ^/(ui-config|login/oidc/backchannel-logout)$ {
+        limit_req zone=tiles_auth burst=10 nodelay;
+        proxy_pass http://tiles:80;
+    }
+
+    location ~ ^/api/(tokens|mcp-tokens|service-accounts)(/|$) {
         limit_req zone=tiles_auth burst=10 nodelay;
         proxy_pass http://tiles:80;
     }
@@ -136,5 +149,6 @@ uploads).
 The tile server has no client certificate header of its own. To let Universam
 users who sign in with a client certificate load map overlays, the mTLS proxy
 must authenticate them to the tile server itself, e.g. by setting
-`Authorization: Bearer tsapi_…` with an API token of a dedicated user that can
-read the overlay maps. The SPA reaches that proxy as `mtlsTilesBaseUrl`.
+`Authorization: Bearer tmd_tiles_api_…` with an API token of a service account
+(`service:<name>`, issued by an admin on the users page) that can read the
+overlay maps. Tokens of the form `tsapi_…` no longer work. The SPA reaches that proxy as `mtlsTilesBaseUrl`.

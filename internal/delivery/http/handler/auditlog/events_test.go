@@ -84,19 +84,19 @@ func changeCases() []changeCase {
 			events.Event{Entity: "geo_object", Action: actionUpdate, ID: testObjID, MapID: testMapID, Version: "7"},
 		},
 		{
-			"mcp token targets its owner", MCPToken(actionCreate, objID, testUser, `name="owner=evil"`), testObjID, "owner=" + testUser + ` name="owner=evil"`,
+			"mcp token targets its owner", MCPToken(actionCreate, testObjID, testUser, `name="owner=evil"`), testObjID, "owner=" + testUser + ` name="owner=evil"`,
 			events.Event{Entity: "mcp_token", Action: actionCreate, ID: testObjID, Username: testUser},
 		},
 		{
-			"mcp token revoke", MCPToken(actionRevoke, objID, testUser, ""), testObjID, "owner=" + testUser,
+			"mcp token revoke", MCPToken(actionRevoke, testObjID, testUser, ""), testObjID, "owner=" + testUser,
 			events.Event{Entity: "mcp_token", Action: actionRevoke, ID: testObjID, Username: testUser},
 		},
 		{
-			"api token targets its owner", APIToken(actionCreate, objID, testUser, `name="owner=evil"`), testObjID, "owner=" + testUser + ` name="owner=evil"`,
+			"api token targets its owner", APIToken(actionCreate, testObjID, testUser, `name="owner=evil"`), testObjID, "owner=" + testUser + ` name="owner=evil"`,
 			events.Event{Entity: "api_token", Action: actionCreate, ID: testObjID, Username: testUser},
 		},
 		{
-			"api token revoke", APIToken(actionRevoke, objID, testUser, ""), testObjID, "owner=" + testUser,
+			"api token revoke", APIToken(actionRevoke, testObjID, testUser, ""), testObjID, "owner=" + testUser,
 			events.Event{Entity: "api_token", Action: actionRevoke, ID: testObjID, Username: testUser},
 		},
 		{

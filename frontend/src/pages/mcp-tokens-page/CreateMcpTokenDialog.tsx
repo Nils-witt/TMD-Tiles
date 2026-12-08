@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { McpTokenGrants } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
-import { NO_GRANTS } from '../../lib/mcpTokenGrants';
+import { NO_GRANTS, grantsToScopes } from '../../lib/mcpTokenGrants';
 import {
   DEFAULT_TOKEN_LIFETIME,
   TOKEN_LIFETIMES,
@@ -87,7 +87,12 @@ function CreateMcpTokenForm({
         <Button onClick={onClose} disabled={submitting}>
           {t('common.cancel')}
         </Button>
-        <Button type="submit" variant="contained" disabled={submitting || !name.trim()}>
+        <Button
+          type="submit"
+          variant="contained"
+          // The server refuses a token without a single scope.
+          disabled={submitting || !name.trim() || grantsToScopes(grants).length === 0}
+        >
           {t('common.create')}
         </Button>
       </Stack>

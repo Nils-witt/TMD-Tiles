@@ -40,8 +40,8 @@ export default function ApiTokensTable({
             <TableCell>{t('common.name')}</TableCell>
             <TableCell>{t('mcpTokens.hint')}</TableCell>
             <TableCell>{t('mapsList.columns.created')}</TableCell>
-            <TableCell>{t('apiTokens.createdBy')}</TableCell>
             <TableCell>{t('mcpTokens.expires')}</TableCell>
+            <TableCell>{t('apiKeysTable.lastUsed')}</TableCell>
             <TableCell>{t('common.actions')}</TableCell>
           </TableRow>
         </TableHead>
@@ -51,9 +51,11 @@ export default function ApiTokensTable({
               <TableCell>{tok.name}</TableCell>
               <TableCell className="api-tokens-table__hint">{tok.hint}</TableCell>
               <TableCell>{fmtDate(tok.createdAt)}</TableCell>
-              <TableCell>{tok.createdBy}</TableCell>
               <TableCell>
                 {tok.expiresAt ? fmtDate(tok.expiresAt) : t('mcpTokens.lifetimeNever')}
+              </TableCell>
+              <TableCell>
+                {tok.lastUsedAt ? fmtDate(tok.lastUsedAt) : t('apiKeysTable.never')}
               </TableCell>
               <TableCell>
                 <Button

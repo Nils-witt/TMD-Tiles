@@ -134,7 +134,7 @@
   },
   "mcpTokens": {
     "title": "MCP tokens",
-    "intro": "Long-lived tokens that let AI agents work with your maps through the MCP endpoint (/mcp). A token acts as you, but only within the access you grant it when you create it: by default it can't read or change anything. Its access can't be changed later.",
+    "intro": "Long-lived tokens that let AI agents work with your maps through the MCP endpoint (/mcp). A token acts as you, but only within the access you grant it when you create it: by default it can't read or change anything. Its access can't be changed later. Older tokens starting with “tsmcp_” no longer work: create new ones.",
     "newToken": "New token",
     "newTitle": "New MCP token",
     "namePlaceholder": "e.g. Claude on my laptop",
@@ -182,12 +182,11 @@
   },
   "apiTokens": {
     "title": "API tokens",
-    "intro": "Long-lived tokens for scripts and map clients that use the REST API. A token acts as you, with whatever permissions you have at the time, but it can't use admin pages or manage tokens. Send it as “Authorization: Bearer <token>” or append “?token=<token>” to a URL.",
+    "intro": "Long-lived tokens for scripts and map clients that use the REST API. A token acts as you, with whatever permissions you have at the time, but it can't use admin pages or manage tokens. Send it as “Authorization: Bearer <token>” or append “?token=<token>” to a URL. Older tokens starting with “tsapi_” no longer work: create new ones.",
     "newToken": "New token",
     "newTitle": "New API token",
     "namePlaceholder": "e.g. QGIS on my laptop",
     "empty": "No API tokens yet.",
-    "createdBy": "Created by",
     "revokeAria": "Revoke API token {{name}}",
     "revokeTitle": "Revoke API token?",
     "revokeMessage": "Scripts and clients using “{{name}}” lose access immediately. This can't be undone.",
@@ -195,9 +194,14 @@
     "secretWarning": "This token is shown exactly once. The server only keeps a hash of it, so a lost token can't be recovered — revoke it and create a new one.",
     "usage": "Send it as “Authorization: Bearer <token>”, or as “?token=<token>” where a header can't be set, such as in tile URLs. For example:",
     "exampleLabel": "Example",
-    "modalTitle": "API tokens of {{username}}",
-    "modalTitleDefault": "API tokens",
-    "modalNote": "A token you create here acts as this user, with their permissions. It is shown only to you, once."
+    "modalTitle": "Tokens of service account {{name}}",
+    "modalTitleDefault": "Service account tokens",
+    "modalNote": "A token you create here acts as the account {{name}}, which starts without permissions: grant it some on the users page like any other account. It is shown only to you, once.",
+    "serviceAccountButton": "Service account tokens",
+    "serviceAccountTitle": "Service account",
+    "serviceAccountName": "Name",
+    "serviceAccountNameHelp": "Lowercase letters, digits and dashes. The account is created on first use, without permissions. Only members of the admin group manage service accounts.",
+    "serviceAccountOpen": "Open"
   },
   "audit": {
     "loadMore": "Load more",

@@ -5,12 +5,15 @@ import { useTranslation } from 'react-i18next';
 import type { AccountPermissions, User } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
 import ApiKeysModal from '../features/users/api-keys-modal/ApiKeysModal';
-import ApiTokensModal from '../features/users/api-tokens-modal/ApiTokensModal';
+import ServiceAccountTokensModal, {
+  SERVICE_ACCOUNT_PREFIX,
+} from '../features/users/service-account-tokens-modal/ServiceAccountTokensModal';
 import { useApi } from '../hooks/useApi';
 import { useCurrentPermissions } from '../hooks/useCurrentPermissions';
 import { useConfirm } from '../hooks/useConfirm';
 import { useUsers } from '../hooks/useUsers';
 import type { SortDirection } from '../lib/sort';
+import ServiceAccountDialog from './users-page/ServiceAccountDialog';
 import UserDialog from './users-page/UserDialog';
 import UsersListCard from './users-page/UsersListCard';
 import { filterUsers, sortUsers, type UserSortKey } from './users-page/userSort';
@@ -31,7 +34,9 @@ export default function UsersPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [apiKeysUser, setApiKeysUser] = useState<string | null>(null);
-  const [apiTokensUser, setApiTokensUser] = useState<string | null>(null);
+  // The service account whose tokens are shown, without "service:".
+  const [serviceAccount, setServiceAccount] = useState<string | null>(null);
+  const [serviceAccountDialogOpen, setServiceAccountDialogOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
@@ -131,6 +136,9 @@ export default function UsersPage() {
           onChange={(e) => setSearch(e.target.value)}
         />
         <Box sx={{ display: 'flex', gap: 2 }}>
+          <Button variant="outlined" onClick={() => setServiceAccountDialogOpen(true)}>
+            {t('apiTokens.serviceAccountButton')}
+          </Button>
           {selected.size > 0 && (
             <Button
               variant="outlined"
@@ -155,7 +163,9 @@ export default function UsersPage() {
         onSort={onSort}
         onEdit={openDialog}
         onOpenApiKeys={(u) => setApiKeysUser(u.username)}
-        onOpenApiTokens={(u) => setApiTokensUser(u.username)}
+        onOpenServiceAccountTokens={(u) =>
+          setServiceAccount(u.username.slice(SERVICE_ACCOUNT_PREFIX.length))
+        }
         onDelete={(u) => void onDelete(u)}
       />
       <UserDialog
@@ -165,7 +175,19 @@ export default function UsersPage() {
         onSubmit={onSubmit}
       />
       <ApiKeysModal username={apiKeysUser} onClose={() => setApiKeysUser(null)} />
-      <ApiTokensModal username={apiTokensUser} onClose={() => setApiTokensUser(null)} />
+      <ServiceAccountDialog
+        open={serviceAccountDialogOpen}
+        onClose={() => setServiceAccountDialogOpen(false)}
+        onOpen={setServiceAccount}
+      />
+      <ServiceAccountTokensModal
+        name={serviceAccount}
+        onClose={() => {
+          setServiceAccount(null);
+          // Opening a new service account's tokens created its account.
+          void reloadUsers();
+        }}
+      />
     </Box>
   );
 }

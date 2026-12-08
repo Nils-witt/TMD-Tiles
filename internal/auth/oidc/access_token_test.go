@@ -187,20 +187,20 @@ func TestAccessTokenAuthenticatorRefusesRevokedTokens(t *testing.T) {
 
 	// A token verified before the logout is refused from the cache, too.
 	cachedRevoked := f.loginToken(t, map[string]any{claimSID: "s1", "jti": "cached"})
-	f.a.store(sha256.Sum256([]byte(cachedRevoked)), cachedAccessToken{username: testAccessUser, subject: subject, sid: "s1"}, time.Now().Add(time.Hour))
+	f.a.store(sha256.Sum256([]byte(cachedRevoked)), cachedAccessToken{username: testAccessUser, principal: oidcauth.Principal{Subject: subject, SID: "s1"}}, time.Now().Add(time.Hour))
 
 	if _, _, err := f.a.AuthenticateAccessToken(t.Context(), cachedRevoked); !errors.Is(err, errSignedOut) {
 		t.Fatalf("cached revoked token: err %v; want errSignedOut", err)
 	}
 
 	otherSession := f.loginToken(t, map[string]any{claimSID: "s2"})
-	f.a.store(sha256.Sum256([]byte(otherSession)), cachedAccessToken{username: testAccessUser, readOnly: true, subject: subject, sid: "s2"}, time.Now().Add(time.Hour))
+	f.a.store(sha256.Sum256([]byte(otherSession)), cachedAccessToken{username: testAccessUser, principal: oidcauth.Principal{Subject: subject, SID: "s2", ReadOnly: true}}, time.Now().Add(time.Hour))
 
 	if token, _, err := f.a.AuthenticateAccessToken(t.Context(), otherSession); err != nil || token.Username != testAccessUser {
 		t.Fatalf("token of another session: %q, %v; want alice", token.Username, err)
 	}
 
-	if token, _, _ := f.a.AuthenticateAccessToken(t.Context(), otherSession); !token.ReadOnly {
-		t.Fatal("a cached read-only token must stay read-only")
+	if token, _, _ := f.a.AuthenticateAccessToken(t.Context(), otherSession); !token.ReadOnly || token.Principal.Subject != subject {
+		t.Fatalf("a cached token must keep its principal: read-only %v, subject %q", token.ReadOnly, token.Principal.Subject)
 	}
 }

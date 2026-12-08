@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"nilswitt.dev/tmd-kit/tokens"
 )
 
 var (
@@ -176,7 +177,13 @@ func (s *Store) EnsureSyncUser(ctx context.Context) error {
 
 // DeleteUser returns ErrUserNotFound or ErrUserOwnsMaps.
 func (s *Store) DeleteUser(ctx context.Context, username string) error {
-	tag, err := s.db.Exec(ctx, `DELETE FROM users WHERE username = $1`, username)
+	var subject string
+
+	err := s.db.QueryRow(ctx, `DELETE FROM users WHERE username = $1 RETURNING oidc_subject`, username).Scan(&subject)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrUserNotFound
+	}
+
 	if err != nil {
 		if isPgErrCode(err, "23503") {
 			return ErrUserOwnsMaps
@@ -185,11 +192,16 @@ func (s *Store) DeleteUser(ctx context.Context, username string) error {
 		return fmt.Errorf("delete user: %w", err)
 	}
 
-	if tag.RowsAffected() == 0 {
-		return ErrUserNotFound
-	}
-
 	s.permsCache.invalidate(username)
+
+	// tmd-kit's tokens name their owner by OIDC subject, not by a foreign
+	// key: without this, the user's next sign-in would provision the
+	// account afresh and bring their tokens back to life.
+	if subject != "" {
+		if _, err := tokens.NewStore(s.db).RevokeOwner(ctx, subject); err != nil {
+			return fmt.Errorf("delete user: revoke tokens: %w", err)
+		}
+	}
 
 	return nil
 }

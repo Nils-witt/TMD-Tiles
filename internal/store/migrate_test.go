@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 )
 
 // schemaV7 is pg_dump --schema-only of a database v7.0.0's AutoMigrate created,
@@ -149,6 +150,56 @@ func TestMigrateAdoptsV7Schema(t *testing.T) {
 	if err := upgraded.Migrate(t.Context()); err != nil {
 		t.Fatalf("Migrate again: %v", err)
 	}
+}
+
+// TestMigrateKitTokensDown checks that 00003 goes back to the old token
+// tables and that the next Migrate brings tmd-kit's back.
+func TestMigrateKitTokensDown(t *testing.T) {
+	t.Parallel()
+
+	s := openStore(t, newEmptyDatabase(t))
+	if err := s.Migrate(t.Context()); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+
+	db := stdlib.OpenDBFromPool(s.db)
+
+	t.Cleanup(func() { _ = db.Close() })
+
+	provider, err := newMigrationProvider(db)
+	if err != nil {
+		t.Fatalf("newMigrationProvider: %v", err)
+	}
+
+	if _, err := provider.DownTo(t.Context(), 2); err != nil {
+		t.Fatalf("DownTo 2: %v", err)
+	}
+
+	if got := apiTokenOwnerColumn(t, s); got != "username" {
+		t.Errorf("after the down migration api_tokens is owned by %q, want username", got)
+	}
+
+	if err := s.Migrate(t.Context()); err != nil {
+		t.Fatalf("Migrate again: %v", err)
+	}
+
+	if got := apiTokenOwnerColumn(t, s); got != "owner" {
+		t.Errorf("after migrating again api_tokens is owned by %q, want owner", got)
+	}
+}
+
+// apiTokenOwnerColumn tells the old api_tokens (username) from tmd-kit's
+// (owner).
+func apiTokenOwnerColumn(t *testing.T, s *Store) string {
+	t.Helper()
+
+	got, err := queryColumn[string](t.Context(), s.db, `SELECT column_name::text FROM information_schema.columns
+		WHERE table_schema = 'public' AND table_name = 'api_tokens' AND column_name IN ('username', 'owner')`)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("api_tokens owner column: %v, %v", got, err)
+	}
+
+	return got[0]
 }
 
 func TestMigrateRefusesPreV7Database(t *testing.T) {

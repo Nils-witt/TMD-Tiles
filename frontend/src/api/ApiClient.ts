@@ -29,6 +29,7 @@ import type {
   GeoObjectGroup,
   Group,
   GroupInput,
+  KitToken,
   MapAlias,
   MapBounds,
   MapGrant,
@@ -39,6 +40,7 @@ import type {
   MapPermission,
   MapSummary,
   MapVersion,
+  McpScope,
   McpToken,
   McpTokenGrants,
   NearbyAddress,
@@ -50,6 +52,7 @@ import type {
   User,
   VersionInfo,
 } from './types';
+import { grantsToScopes, scopesToGrants } from '../lib/mcpTokenGrants';
 
 export class ApiError extends Error {
   /** HTTP status of the failed response; 0 if there was none. */
@@ -90,6 +93,58 @@ export interface ApiClientOptions {
 }
 
 const enc = encodeURIComponent;
+
+const API_TOKENS_PATH = '/api/tokens';
+const MCP_TOKENS_PATH = '/api/mcp-tokens';
+const serviceAccountTokensPath = (name: string) => `/api/service-accounts/${enc(name)}/tokens`;
+
+/** A token as tmd-kit's token routes send it. */
+interface KitTokenWire {
+  id: string;
+  name: string;
+  owner: string;
+  owner_kind: string;
+  hint: string;
+  created_at: string;
+  expires_at: string | null;
+  last_used_at: string | null;
+}
+
+interface KitMcpTokenWire extends KitTokenWire {
+  scopes: string[];
+}
+
+function fromTokenWire(w: KitTokenWire): KitToken {
+  return {
+    id: w.id,
+    name: w.name,
+    owner: w.owner,
+    ownerKind: w.owner_kind,
+    hint: w.hint,
+    createdAt: w.created_at,
+    expiresAt: w.expires_at ?? undefined,
+    lastUsedAt: w.last_used_at ?? undefined,
+  };
+}
+
+function fromMcpTokenWire(w: KitMcpTokenWire): McpToken {
+  return { ...fromTokenWire(w), scopes: w.scopes, grants: scopesToGrants(w.scopes) };
+}
+
+/** The message of a failed response: an RFC 9457 problem's detail (as
+ * tmd-kit's routes answer), else the body as it is. */
+async function errorText(res: Response): Promise<string> {
+  const text = await res.text();
+  if (res.headers.get('Content-Type')?.startsWith('application/problem+json')) {
+    try {
+      const problem = JSON.parse(text) as { detail?: string; title?: string };
+      return problem.detail || problem.title || text;
+    } catch {
+      return text;
+    }
+  }
+  return text;
+}
 
 /** GET /ui-config, which the UI needs before anyone can sign in. */
 export async function fetchUIConfig(): Promise<UIConfig> {
@@ -144,7 +199,7 @@ export class ApiClient {
     }
 
     if (!res.ok) {
-      const text = await res.text();
+      const text = await errorText(res);
       throw new ApiError(text || `request failed with status ${res.status}`, res.status);
     }
 
@@ -601,52 +656,76 @@ export class ApiClient {
     return this.del(`/users/${enc(username)}/api-keys/${keyId}/scopes`);
   }
 
-  // ---- MCP tokens (the caller's own) -------------------------------------
+  // ---- tokens (tmd-kit's token routes) ------------------------------------
 
-  listMcpTokens(): Promise<McpToken[]> {
-    return this.getJson('/mcp-tokens');
+  /** The caller's own active MCP tokens. */
+  async listMcpTokens(): Promise<McpToken[]> {
+    const res = await this.getJson<{ tokens: KitMcpTokenWire[] }>(MCP_TOKENS_PATH);
+    return res.tokens.map(fromMcpTokenWire);
   }
 
   /** `expiresAt` null: valid until revoked. */
-  createMcpToken(input: {
+  async createMcpToken(input: {
     name: string;
     expiresAt: string | null;
     grants: McpTokenGrants;
   }): Promise<CreatedMcpToken> {
-    return this.sendJsonForJson('/mcp-tokens', 'POST', input);
+    const created = await this.sendJsonForJson<KitMcpTokenWire & { token: string }>(
+      MCP_TOKENS_PATH,
+      'POST',
+      { name: input.name, expires_at: input.expiresAt, scopes: grantsToScopes(input.grants) },
+    );
+    return { ...fromMcpTokenWire(created), token: created.token };
   }
 
   deleteMcpToken(id: string): Promise<void> {
-    return this.del(`/mcp-tokens/${enc(id)}`);
+    return this.del(`${MCP_TOKENS_PATH}/${enc(id)}`);
   }
 
-  // ---- API tokens --------------------------------------------------------
+  /** The scopes an MCP token may be granted. */
+  async listMcpScopes(): Promise<McpScope[]> {
+    const res = await this.getJson<{ scopes: McpScope[] }>(`${MCP_TOKENS_PATH}/scopes`);
+    return res.scopes;
+  }
 
   /** The caller's own active API tokens. */
   listApiTokens(): Promise<ApiToken[]> {
-    return this.getJson('/api-tokens');
+    return this.listKitTokens(API_TOKENS_PATH);
   }
 
   createApiToken(input: ApiTokenInput): Promise<CreatedApiToken> {
-    return this.sendJsonForJson('/api-tokens', 'POST', input);
+    return this.createKitToken(API_TOKENS_PATH, input);
   }
 
   deleteApiToken(id: string): Promise<void> {
-    return this.del(`/api-tokens/${enc(id)}`);
+    return this.del(`${API_TOKENS_PATH}/${enc(id)}`);
   }
 
-  /** GET /users/{username}/api-tokens (admin-only). */
-  listUserApiTokens(username: string): Promise<ApiToken[]> {
-    return this.getJson(`/users/${enc(username)}/api-tokens`);
+  /** The API tokens of the service account `name` (admin group only). Its
+   * account is created on first use. */
+  listServiceAccountTokens(name: string): Promise<ApiToken[]> {
+    return this.listKitTokens(serviceAccountTokensPath(name));
   }
 
-  /** POST /users/{username}/api-tokens (admin-only): a token acting as `username`. */
-  createUserApiToken(username: string, input: ApiTokenInput): Promise<CreatedApiToken> {
-    return this.sendJsonForJson(`/users/${enc(username)}/api-tokens`, 'POST', input);
+  createServiceAccountToken(name: string, input: ApiTokenInput): Promise<CreatedApiToken> {
+    return this.createKitToken(serviceAccountTokensPath(name), input);
   }
 
-  deleteUserApiToken(username: string, id: string): Promise<void> {
-    return this.del(`/users/${enc(username)}/api-tokens/${enc(id)}`);
+  deleteServiceAccountToken(name: string, id: string): Promise<void> {
+    return this.del(`${serviceAccountTokensPath(name)}/${enc(id)}`);
+  }
+
+  private async listKitTokens(path: string): Promise<ApiToken[]> {
+    const res = await this.getJson<{ tokens: KitTokenWire[] }>(path);
+    return res.tokens.map(fromTokenWire);
+  }
+
+  private async createKitToken(path: string, input: ApiTokenInput): Promise<CreatedApiToken> {
+    const created = await this.sendJsonForJson<KitTokenWire & { token: string }>(path, 'POST', {
+      name: input.name,
+      expires_at: input.expiresAt,
+    });
+    return { ...fromTokenWire(created), token: created.token };
   }
 
   // ---- groups ------------------------------------------------------------

@@ -62,12 +62,10 @@ type Revocations interface {
 
 type cachedAccessToken struct {
 	username string
-	readOnly bool
 	expires  time.Time
-	// subject, sid and issuedAt are what a logout revokes the token by.
-	subject  string
-	sid      string
-	issuedAt time.Time
+	// principal holds the subject, sid and issue time a logout revokes the
+	// token by.
+	principal oidcauth.Principal
 }
 
 // NewAccessTokenAuthenticator accepts the access tokens verifier verifies,
@@ -106,11 +104,11 @@ func (a *AccessTokenAuthenticator) AuthenticateAccessToken(ctx context.Context, 
 
 	key := sha256.Sum256([]byte(raw))
 	if e, ok := a.cached(key); ok {
-		if a.isRevoked(e.subject, e.sid, e.issuedAt) {
+		if a.isRevoked(e.principal.Subject, e.principal.SID, e.principal.IssuedAt) {
 			return auth.AccessToken{}, true, errSignedOut
 		}
 
-		return auth.AccessToken{Username: e.username, ReadOnly: e.readOnly}, true, nil
+		return accessToken(e.username, e.principal), true, nil
 	}
 
 	p, err := a.verify(ctx, raw)
@@ -132,11 +130,13 @@ func (a *AccessTokenAuthenticator) AuthenticateAccessToken(ctx context.Context, 
 		return auth.AccessToken{}, true, errors.New("failed to resolve account")
 	}
 
-	a.store(key, cachedAccessToken{
-		username: username, readOnly: p.ReadOnly, subject: p.Subject, sid: p.SID, issuedAt: p.IssuedAt,
-	}, p.ExpiresAt)
+	a.store(key, cachedAccessToken{username: username, principal: p}, p.ExpiresAt)
 
-	return auth.AccessToken{Username: username, ReadOnly: p.ReadOnly}, true, nil
+	return accessToken(username, p), true, nil
+}
+
+func accessToken(username string, p oidcauth.Principal) auth.AccessToken {
+	return auth.AccessToken{Username: username, ReadOnly: p.ReadOnly, Principal: p}
 }
 
 // handles picks the tokens by their unverified iss claim. It only chooses the

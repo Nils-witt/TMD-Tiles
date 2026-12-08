@@ -33,6 +33,53 @@ export function withAccess(
   return { ...access, [kind]: on, read: access.read || on };
 }
 
+/** The scope prefix of an area, as the server names it. */
+const AREA_SCOPES: Record<McpArea, string> = {
+  maps: 'maps',
+  layers: 'layers',
+  geoObjects: 'geo-objects',
+};
+
+const CREATE_MAPS_SCOPE = 'maps:create';
+const ALL_MAPS_SCOPE = 'maps:*';
+const MAP_SCOPE_PREFIX = 'map:';
+
+/** The scopes the server grants for `grants`: write and delete stand for read
+ * as well, so read is only sent on its own. */
+export function grantsToScopes(grants: McpTokenGrants): string[] {
+  const scopes: string[] = [];
+  for (const area of MCP_AREAS) {
+    const access = grants[area];
+    if (access.read && !access.write && !access.delete) scopes.push(`${AREA_SCOPES[area]}:read`);
+    if (access.write) scopes.push(`${AREA_SCOPES[area]}:write`);
+    if (access.delete) scopes.push(`${AREA_SCOPES[area]}:delete`);
+  }
+  if (grants.createMaps) scopes.push(CREATE_MAPS_SCOPE);
+  if (grants.allMaps) scopes.push(ALL_MAPS_SCOPE);
+  else for (const id of grants.mapIds) scopes.push(MAP_SCOPE_PREFIX + id);
+  return scopes;
+}
+
+/** Reads the server's scopes back as grants, ignoring any it doesn't know. */
+export function scopesToGrants(scopes: readonly string[]): McpTokenGrants {
+  const held = new Set(scopes);
+  const access = (area: McpArea): McpTokenAccess => {
+    const write = held.has(`${AREA_SCOPES[area]}:write`);
+    const del = held.has(`${AREA_SCOPES[area]}:delete`);
+    return { read: held.has(`${AREA_SCOPES[area]}:read`) || write || del, write, delete: del };
+  };
+  return {
+    maps: access('maps'),
+    layers: access('layers'),
+    geoObjects: access('geoObjects'),
+    createMaps: held.has(CREATE_MAPS_SCOPE),
+    allMaps: held.has(ALL_MAPS_SCOPE),
+    mapIds: scopes
+      .filter((s) => s.startsWith(MAP_SCOPE_PREFIX))
+      .map((s) => s.slice(MAP_SCOPE_PREFIX.length)),
+  };
+}
+
 /** Whether `grants` allow anything at all. */
 export function grantsAnything(grants: McpTokenGrants): boolean {
   return grants.createMaps || MCP_AREAS.some((area) => grants[area].read);

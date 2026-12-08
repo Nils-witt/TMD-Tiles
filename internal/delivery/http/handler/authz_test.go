@@ -7,13 +7,13 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"nilswitt.dev/tmd-kit/tokens"
 
 	"nilswitt.dev/tmd-tiles/internal/auth"
-	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 // credentialContexts are the ways a request can be authenticated, for the
-// guards that refuse API keys and API tokens.
+// guard that refuses delegated credentials.
 var credentialContexts = []struct {
 	name        string
 	ctx         func(context.Context) context.Context
@@ -22,7 +22,10 @@ var credentialContexts = []struct {
 	{name: "login token", ctx: func(ctx context.Context) context.Context { return ctx }},
 	{name: "api key", ctx: func(ctx context.Context) context.Context { return auth.ContextWithAPIKeyID(ctx, uuid.New()) }, isDelegated: true},
 	{name: "api token", ctx: func(ctx context.Context) context.Context {
-		return auth.ContextWithAPIToken(ctx, store.ResolvedAPIToken{ID: uuid.New(), Username: "admin"})
+		return auth.ContextWithAPIToken(ctx, "admin", tokens.Token{ID: uuid.NewString(), Owner: "sub-admin"})
+	}, isDelegated: true},
+	{name: "read-only access token", ctx: func(ctx context.Context) context.Context {
+		return auth.ContextWithAccessToken(ctx, auth.AccessToken{Username: "admin", ReadOnly: true})
 	}, isDelegated: true},
 }
 
@@ -53,29 +56,6 @@ func TestAdminOnlyRefusesDelegatedCredentials(t *testing.T) {
 
 			if w.Code != http.StatusForbidden {
 				t.Errorf("status = %d, want %d", w.Code, http.StatusForbidden)
-			}
-		})
-	}
-}
-
-func TestRequireInteractiveCaller(t *testing.T) {
-	t.Parallel()
-
-	for _, tt := range credentialContexts {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			wantOK, wantCode := true, http.StatusOK
-			if tt.isDelegated {
-				wantOK, wantCode = false, http.StatusForbidden
-			}
-
-			ctx := tt.ctx(auth.ContextWithUsername(t.Context(), "alice"))
-			rec := httptest.NewRecorder()
-			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api-tokens", http.NoBody)
-
-			if got := requireInteractiveCaller(rec, req); got != wantOK || rec.Code != wantCode {
-				t.Errorf("got %v with status %d, want %v with %d", got, rec.Code, wantOK, wantCode)
 			}
 		})
 	}

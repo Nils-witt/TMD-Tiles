@@ -20,10 +20,13 @@ version. A web UI is built into the binary, and the data lives in Postgres.
     `groups` claim, and back-channel logouts are shared with the other services over RabbitMQ
   - access tokens of other applications' issuers, with full access or read-only (GET and HEAD)
   - RS256-signed API keys, which can be limited to certain maps and versions
-  - long-lived API tokens (`tsapi_…`) for scripts and map clients. Each belongs to a user and acts with that user's
-    permissions, except on admin-only routes and token management. Users create their own on the API tokens page,
-    and admins can issue and revoke them for any user. A token works in the `Authorization: Bearer` header or as
-    `?token=` (e.g. in tile URLs), and can expire or stay valid until revoked
+  - long-lived API tokens (`tmd_tiles_api_…`, from tmd-kit like the other TMD services') for scripts and map
+    clients. Each belongs to a user and acts with that user's permissions, except on admin-only routes and token
+    management. Users create their own on the API tokens page; members of `ADMIN_GROUP` also issue them for service
+    accounts (`service:<name>`), accounts of their own that admins grant permissions like any other. A token works
+    in the `Authorization: Bearer` header or as `?token=` (e.g. in tile URLs), and can expire or stay valid until
+    revoked. The tokens of a user disabled in the directory are revoked (with `AMQP_URL`), and so are those of a
+    deleted account
 - **Sync between instances.** One server can mirror maps, versions, layers and geo objects from other tile server
   servers. Mirrored maps are read-only.
 - **Address server integration.** With an [TMD-Address](https://github.com/Nils-witt/TMD-Address) instance
@@ -32,8 +35,9 @@ version. A web UI is built into the binary, and the data lives in Postgres.
   objects there, matched to its streets by name and grouped under the map's name.
 - **Realtime updates.** The `/ws` WebSocket pushes change notices, filtered by permission, so clients can refresh
   without polling.
-- **MCP server.** `/mcp` lets AI agents read and edit maps, layers and geo objects. They use per-user MCP tokens,
-  each limited to the grants it was created with.
+- **MCP server.** `/mcp` lets AI agents read and edit maps, layers and geo objects. They use per-user MCP tokens
+  (`tmd_tiles_mcp_…`), each limited to the scopes it was created with (`maps:read`, `layers:write`, `map:<uuid>`,
+  …; `GET /api/mcp-tokens/scopes` lists them) and never more than its owner may.
 - **Audit log.** The server records every mutation, plus the account changes that follow the provider (new accounts,
   group membership).
   Admins can view the log in the UI, and entries are kept for a configurable time.
@@ -145,7 +149,7 @@ repository root) and `compose.yaml` read it, and real environment variables take
 | `ADDRESS_SERVER_TOKEN` | API token (`asv_…`) used on the address server; required with `ADDRESS_SERVER_URL` |
 | `ADDRESS_SERVER_ALLOW_HTTP` | Allow a plain `http://` address server URL (by default only `https://`) |
 | `ADDRESS_SYNC_INTERVAL` | How often every map with address sync on is pushed in full (default `15m`, at least `1m`); changes are also pushed as they happen |
-| `AMQP_URL` | RabbitMQ `amqp://user:pass@host:5672/vhost` (or `amqps://`) sharing OIDC back-channel logouts with the other services (the API, address-serv). The logouts this server receives are published, and the ones they receive applied here. Empty: logouts stay on this server |
+| `AMQP_URL` | RabbitMQ `amqp://user:pass@host:5672/vhost` (or `amqps://`) sharing OIDC back-channel logouts with the other services (the API, address-serv). The logouts this server receives are published, and the ones they receive applied here. It also consumes the users the API disables (fanout exchange `tmd.users`, durable queue `tmd.users.tiles`) and revokes their API and MCP tokens. Empty: logouts stay on this server, and disabled users' tokens keep working until their account is deleted here |
 | `AMQP_LOGOUT_EXCHANGE` | Fanout exchange every service publishes its logouts to (default `oidc.logout`); the same everywhere |
 | `AMQP_LOGOUT_QUEUE` | This server's durable queue on that exchange, shared by its replicas (default `oidc.logout.tiles`) |
 | `SERVICE_DISCOVERY_SECRET` | Secret shared by the TMD services (at least 32 bytes). With `AMQP_URL`, this server announces itself on the RabbitMQ topic exchange `tmd.services` and, unless `ADDRESS_SERVER_URL` is set, finds address-serv there and gets an API token from it automatically (renewed at half its lifetime and after a 401). Messages not signed with the secret are ignored. Empty (the default): off |
@@ -199,6 +203,27 @@ Back up the database (e.g. `pg_dump -Fc`) and `<data-root>` at the same time. Th
 the server, or to take a snapshot of the volumes. If an upload or deletion runs between the two copies, a restore
 may have versions without files or files without versions. Restore all three parts together, and test a restore
 from time to time.
+
+## Upgrading to tmd-kit tokens
+
+API and MCP tokens now come from tmd-kit, like those of the other TMD services. The old ones (`tsapi_…`, `tsmcp_…`)
+are dropped at startup (migration 00003) and answer 401 from then on: every user, script, map client and AI agent
+that used one needs a new token. Tokens of a user an admin issued are gone too; give such automation a service account
+instead. What changed:
+
+- API tokens are `tmd_tiles_api_…`, MCP tokens `tmd_tiles_mcp_…`. API tokens still work as `?token=`; MCP tokens only
+  in the `Authorization` header, and only on `/mcp`.
+- The routes are tmd-kit's: `/api/tokens`, `/api/mcp-tokens` (with `/api/mcp-tokens/scopes`) and
+  `/api/service-accounts/{name}/tokens`, answering snake_case JSON and RFC 9457 problems. `/api-tokens`,
+  `/mcp-tokens` and the admin routes `/users/{username}/api-tokens` and `/users/{username}/mcp-tokens` are gone.
+- Managing tokens needs a sign-in with the provider with full access: no token, API key or read-only issuer's
+  access token can.
+- An MCP token's grants are scopes now, e.g. `maps:read`, `geo-objects:write`, `maps:create`, `map:<uuid>` or
+  `maps:*`, and it needs at least one.
+- Admins (members of `ADMIN_GROUP`, as the access token's groups claim says) issue API tokens for service accounts,
+  not for users. A service account is an account named `service:<name>`, created without permissions the first time
+  an admin opens its tokens.
+- With `AMQP_URL`, the tokens of a user the API's directory sync disables are revoked.
 
 ## Upgrading to versioned migrations
 

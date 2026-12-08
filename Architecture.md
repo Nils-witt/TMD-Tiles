@@ -45,7 +45,8 @@ missing or invalid one. `run` then starts the server in this order:
    creates this server's RSA key pair (`serverkey`) and UUID (`serverid`) under `KEYS_DIR`. Both identify this
    server to the remotes it syncs from.
 2. Opens the store and runs `Migrate`, which applies the pending schema migrations (see [Persistence](#persistence))
-   and drops the former login session and refresh token tables. Then gives
+   and then tmd-kit's token tables (`tokens.Migrate`), and drops the former login session and refresh token
+   tables. Then gives
    admin to `ADMIN_GROUP`, if configured. The configuration requires the OIDC provider, since it is the only way to
    sign in.
 3. Creates the `events.Hub` and attaches it to the store as its publisher. This has to happen before anything else
@@ -54,8 +55,10 @@ missing or invalid one. `run` then starts the server in this order:
    version archives, and `handler.BackfillMapVersionBounds` computes any missing version bounds.
 5. Starts `sync.Manager`, and the `addresssync.Syncer` if `ADDRESS_SERVER_URL` is set.
 6. Discovers the OIDC provider (tmd-kit `oidcauth`, also every trusted and read-only issuer), starts the
-   back-channel logouts and builds the access-token authenticator. Then builds the SPA handler, whose
-   Content-Security-Policy lets the UI connect to the provider's origins.
+   back-channel logouts and builds the access-token authenticator. Then builds tmd-kit's token services
+   ([`internal/kittokens`](internal/kittokens)) and, with `AMQP_URL`, starts consuming disabled users (`userbus`,
+   queue `tmd.users.tiles`), whose tokens it revokes. Then builds the SPA handler, whose Content-Security-Policy
+   lets the UI connect to the provider's origins.
 7. Builds the route table with `httpdelivery.New` ([`internal/delivery/http`](internal/delivery/http)), which also wraps it in CORS
    handling and security headers, and starts listening.
 
@@ -92,8 +95,9 @@ The server has no sign-in of its own and keeps no login sessions. The web UI sig
 (see [Frontend](#frontend)) and sends the provider's access token like any other client.
 
 `auth.Middleware` resolves a bearer token to a username (plus an API-key or API-token ID if there is one) and puts it
-in the request context. Every kind works in the `Authorization` header or as `?token=`, which a browser WebSocket
-and tile URLs need. It accepts three kinds of token:
+in the request context, and for access and static tokens also a tmd-kit `auth.Principal`, which tmd-kit's token
+routes check. Every kind works in the `Authorization` header or as `?token=`, which a browser WebSocket and tile URLs
+need. It accepts three kinds of token:
 
 1. **OIDC access tokens.** Picked by the unverified `iss` claim and verified by tmd-kit `oidcauth` against that
    issuer's JWKS. Those of `OIDC_ISSUER` (the UI's) and `OIDC_TRUSTED_ISSUERS` must carry the accepted audience
@@ -106,12 +110,24 @@ and tile URLs need. It accepts three kinds of token:
 2. **API-key JWTs.** RS256, signed by the client, with the API key's UUID as `kid`. The token is verified against the
    registered public key. The identity comes from the key's database row, not from `sub`, and the lifetime is capped.
    `aud` must name this server's UUID, so a token sent to one server can't be replayed against another.
-3. **API tokens.** Opaque, long-lived secrets with the `tsapi_` prefix, recognized by that prefix and tried first.
-   They are looked up by SHA3-256 digest (cached, dropped at once on revocation) and act as their owner. The owner's
-   permissions are evaluated on each request, like for an access token.
+3. **API tokens.** tmd-kit's static tokens, `tmd_tiles_api_…`, recognized by their prefix and tried first. tmd-kit
+   `apitoken` looks them up by SHA-256 digest, uncached, so a revocation takes effect at once. A token's owner is an
+   OIDC subject or `service:<name>`; `kittokens` resolves it to the account with that `oidc_subject` (a service
+   account's username and subject are both `service:<name>`), and an owner without an account is refused. The
+   owner's permissions are evaluated on each request, like for an access token. Any other `tmd_` token, an MCP token
+   or another service's, and the opaque tokens of before tmd-kit are refused with 401.
 
-MCP tokens are opaque, long-lived secrets. Only `MCPTokenMiddleware` accepts them, so a leaked MCP token reaches
-only the MCP tools its grants allow.
+MCP tokens (`tmd_tiles_mcp_…`) are tmd-kit `mcptoken`s. Only `MCPTokenMiddleware` accepts them, and only from the
+`Authorization` header, so a leaked MCP token reaches only the MCP tools its scopes allow.
+
+Tokens are managed on tmd-kit's routes (`tokenhttp`): `/api/tokens`, `/api/mcp-tokens` and, for members of
+`ADMIN_GROUP` (the access token's groups claim, not the `is_admin` flag), `/api/service-accounts/{name}/tokens`. They
+require a full-access sign-in with the provider (`auth.Principal.IsOIDC`), so no token, API key or read-only access
+token can mint more. The first use of a service account's routes creates its account, without permissions
+(`store.EnsureServiceAccount`). `recordTokenChanges` records each token created or revoked there in the audit log,
+which also tells the owner's open UIs. A token's owner loses their tokens when the API's directory sync disables them
+(`userbus`) and when their account is deleted here (`DeleteUser`): tmd-kit's tables have no foreign key to `users`, so
+the next sign-in would otherwise bring them back.
 
 ### Cryptography
 
@@ -120,7 +136,7 @@ only the MCP tools its grants allow.
 | API-key JWTs | RS256 with caller-held keys of at least 2048 bits. `POST /keys/generate` creates 2048-bit pairs |
 | Sync requests | RS256 with this server's 4096-bit `server.key`, `aud` set to the remote's UUID |
 | OIDC | Access and back-channel logout tokens verified against the issuer's JWKS. The UI signs in with PKCE S256 (oidc-client-ts) |
-| MCP and API tokens | 256 random bits from `crypto/rand`. Only their SHA3-256 digest is stored |
+| MCP and API tokens | tmd-kit's: 256 random bits from `crypto/rand`, base62. Only their SHA-256 digest is stored |
 | Transport | TLS is terminated by the reverse proxy. The database connection uses TLS when the DSN asks for it |
 
 ## Authorization
@@ -135,10 +151,11 @@ permissions combine:
 - version visibility (older versions can be hidden from viewers)
 - the narrower scope of an API key (maps and versions) or an MCP token (maps)
 
-Admin-only routes (the `admin` group) also refuse API keys and API tokens, whoever they belong to: they serve automation
-and sync, which never need those routes, so a leaked one can't manage users, keys or sync remotes. For the same
-reason neither may manage API or MCP tokens (`requireInteractiveCaller`), so a leaked one can't mint more. Inside the
-regular routes an API token gets everything its owner gets, an admin's "sees every map" included.
+Admin-only routes (the `admin` group) also refuse API keys, API tokens and read-only access tokens
+(`auth.IsDelegatedCredential`), whoever they belong to: they serve automation and sync, which never need those routes,
+so a leaked one can't manage users, keys or sync remotes. For the same reason none of them may manage tokens
+(tmd-kit's token routes require a full-access sign-in), so a leaked one can't mint more. Inside the regular routes an
+API token gets everything its owner gets, an admin's "sees every map" included.
 
 The `require*` helpers in `handler` (`authz.go`, `maps.go`) only turn `Policy`'s answers into 403, 404 or 500
 responses. The REST handlers, the WebSocket event filter and the map copy all go through the same `Policy`, so they
@@ -155,7 +172,7 @@ hand-written SQL.
   guarded constraint additions so it adopts such a database as well as creating a new one; it refuses databases
   older than v7.0.0. Schema changes are new numbered files; a released migration is never edited.
 - **Caching.** Hot-path reads go through a generic `ttlCache`: maps, current versions, aliases, permissions, map
-  grants, API keys and their scopes, and MCP and API tokens. Tile serving relies on it most. Every mutation
+  grants, and API keys and their scopes. Tile serving relies on it most. Every mutation
   must invalidate the entries it affects, using a single key, `invalidateWhere` or `clear`.
 - **Version numbers.** `IncrementMapVersion` assigns the next integer version. A version counts as complete only
   once its `map_versions` row exists.
@@ -264,8 +281,13 @@ their group is the target of a permission change. The connection is send-only. I
 [`internal/mcpserver`](internal/mcpserver) serves `/mcp`. Each tool is a thin adapter: it turns the call into an
 in-process request against the existing REST handler, using the already-authenticated context. All map, version and
 grant authorization therefore stays in `handler` and `access`. What `mcpserver` adds is a check of the token's own
-grants before a tool runs: read, write or delete access per area (maps, layers, geo objects), and whether the token
-may create maps. A token holds none of these unless its owner granted them.
+scopes before a tool runs (`kittokens.GrantsOf`): read, write or delete access per area (`maps:read`,
+`layers:write`, `geo-objects:delete`, …), and whether the token may create maps (`maps:create`). A token holds none
+of these unless its owner granted them, and `kittokens.Authorizer` drops `maps:create` while its owner may not create
+maps; the REST handlers check everything else against the owner's current rights. Which maps a token reaches comes
+from its `map:<uuid>` scopes or `maps:*` (`access.Principal.MCPGrants`). A map a token limited to a list creates or
+copies is added to its scopes, written straight into tmd-kit's `mcp_token_scopes` (`store.AddMCPTokenScope`), as
+tmd-kit has no call for it.
 
 ## Frontend
 
@@ -288,11 +310,12 @@ changes. Which account the server resolved the token to comes from `GET /permiss
 | Package | Responsibility |
 | --- | --- |
 | `internal/config` | The environment variables: the `Config` struct, its defaults and validation |
-| `cmd/tiles` | Startup and shutdown, the `healthcheck` subcommand, the wiring of tmd-kit's logout, logoutbus and servicebus |
+| `cmd/tiles` | Startup and shutdown, the `healthcheck` subcommand, the wiring of tmd-kit's logout, logoutbus, userbus and servicebus |
 | `internal/delivery/http` | The route table: every route, its auth guard, and the CORS wrapper |
 | `internal/store` | Postgres persistence, schema migration, read caches |
 | `internal/access` | Permission rules (`Policy`) and the test fake `accesstest` |
 | `internal/auth` | Bearer-token middleware (access tokens, API tokens, API-key JWTs), the read-only rule, MCP-token middleware |
+| `internal/kittokens` | tmd-kit's API and MCP tokens for this server: the MCP scopes, the `Authorizer`, owner to account |
 | `internal/auth/jwt` | Verifying API-key JWTs, reading the bearer token |
 | `internal/auth/oidc` | OIDC access tokens, account provisioning, group sync, the back-channel logout endpoint |
 | `internal/delivery/http/handler` | REST handlers (one file per resource) and `/ws` |
@@ -319,6 +342,9 @@ The packages every TMD service shares come from [tmd-kit](https://github.com/Nil
 | `logout` | Applying back-channel logouts: refuses the access tokens issued before them and closes `/ws` (`sessionEnder` in `cmd/tiles/logout.go`), the outbox |
 | `logoutbus` | Sharing back-channel logouts with the other services over RabbitMQ |
 | `servicebus` | Service discovery over RabbitMQ: announces this server and gets address-serv's URL and an API token (`cmd/tiles/discovery.go`) |
+| `tokens`, `tokens/apitoken`, `tokens/mcptoken`, `tokens/tokenhttp` | Static API and MCP tokens: their tables, checking them, and the token routes |
+| `auth` | The `Principal` the token routes check (stored by `auth.Middleware`; tmd-kit's own middleware isn't used) |
+| `userbus` | Revoking the tokens of users the API's directory sync disables (`cmd/tiles/tokens.go`) |
 | `serverkey`, `serverid` | This server's persistent key pair and UUID |
 
 ## Back-channel logout across services

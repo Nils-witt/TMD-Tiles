@@ -13,10 +13,12 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"nilswitt.dev/tmd-kit/tokens/mcptoken"
 
 	"nilswitt.dev/tmd-tiles/internal/access"
 	"nilswitt.dev/tmd-tiles/internal/access/accesstest"
 	"nilswitt.dev/tmd-tiles/internal/auth"
+	"nilswitt.dev/tmd-tiles/internal/kittokens"
 	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
@@ -93,14 +95,14 @@ func TestWriteStoreError(t *testing.T) {
 	})
 }
 
-func mcpTokenContext(ctx context.Context, grants store.MCPTokenGrants) context.Context {
-	return auth.ContextWithMCPToken(ctx, store.ResolvedMCPToken{ID: uuid.New(), Username: "alice", Grants: grants})
+func mcpTokenContext(ctx context.Context, scopes ...string) context.Context {
+	return auth.ContextWithMCPToken(ctx, "alice", mcptoken.Token{ID: uuid.NewString(), Scopes: scopes})
 }
 
 func TestRequireMapAdminRefusesUnlistedMapForMCPToken(t *testing.T) {
 	t.Parallel()
 
-	ctx := mcpTokenContext(t.Context(), store.MCPTokenGrants{MapIDs: []uuid.UUID{uuid.New()}})
+	ctx := mcpTokenContext(t.Context(), kittokens.MapScope(uuid.New()))
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequestWithContext(ctx, http.MethodPut, "/maps/x/owner", http.NoBody)
 
@@ -179,9 +181,9 @@ func viaAPIKey(username string, key uuid.UUID) principal {
 	}
 }
 
-func viaMCP(username string, grants store.MCPTokenGrants) principal {
+func viaMCP(username string, scopes ...string) principal {
 	return func(ctx context.Context) context.Context {
-		return auth.ContextWithMCPToken(ctx, store.ResolvedMCPToken{ID: uuid.New(), Username: username, Grants: grants})
+		return auth.ContextWithMCPToken(ctx, username, mcptoken.Token{ID: uuid.NewString(), Scopes: scopes})
 	}
 }
 
@@ -257,8 +259,8 @@ func TestRequireMapPermission(t *testing.T) {
 		{caseStoreError, login(userAdmin), errStore, editMap, mapPrivate, http.StatusInternalServerError},
 		{"admin's api key with the map in scope", viaAPIKey(userAdmin, keyScoped), nil, editMap, mapPrivate, allowed},
 		{"admin's api key without the map in scope", viaAPIKey(userAdmin, keyNoMaps), nil, editMap, mapPrivate, http.StatusForbidden},
-		{"admin's mcp token without the map", viaMCP(userAdmin, store.MCPTokenGrants{}), nil, editMap, mapPrivate, http.StatusForbidden},
-		{"admin's mcp token for all maps", viaMCP(userAdmin, store.MCPTokenGrants{AllMaps: true}), nil, editMap, mapPrivate, allowed},
+		{"admin's mcp token without the map", viaMCP(userAdmin), nil, editMap, mapPrivate, http.StatusForbidden},
+		{"admin's mcp token for all maps", viaMCP(userAdmin, kittokens.ScopeAllMaps), nil, editMap, mapPrivate, allowed},
 		{"owner deletes", login(userOwner), nil, deleteMap, mapPrivate, allowed},
 		{"global can_edit can't delete", login(userEditor), nil, deleteMap, mapPrivate, http.StatusForbidden},
 		{"global can_create uploads", login(userCreator), nil, uploadVersion, mapPrivate, allowed},
@@ -302,7 +304,7 @@ func TestRequireMapAdmin(t *testing.T) {
 		{"a missing map is forbidden rather than not found", login(userNobody), nil, mapMissing, http.StatusForbidden},
 		{"unknown user fails", login(userGhost), nil, mapPrivate, http.StatusInternalServerError},
 		{caseStoreError, login(userAdmin), errStore, mapPrivate, http.StatusInternalServerError},
-		{"mcp token without the map is refused before any lookup", viaMCP(userAdmin, store.MCPTokenGrants{}), errStore, mapPrivate, http.StatusForbidden},
+		{"mcp token without the map is refused before any lookup", viaMCP(userAdmin), errStore, mapPrivate, http.StatusForbidden},
 		{"owner's api key with the map in scope", viaAPIKey(userOwner, keyScoped), nil, mapPrivate, allowed},
 		{"owner's api key without the map in scope", viaAPIKey(userOwner, keyNoMaps), nil, mapPrivate, http.StatusForbidden},
 		{"admin's api key without the map in scope", viaAPIKey(userAdmin, keyNoMaps), nil, mapPrivate, http.StatusForbidden},
@@ -347,7 +349,7 @@ func TestGetViewableMap(t *testing.T) {
 		{caseStoreError, login(userAdmin), errStore, mapPrivate, http.StatusInternalServerError},
 		{"api key with the map in scope", viaAPIKey(userOwner, keyScoped), nil, mapPrivate, allowed},
 		{"api key without the map in scope, public map", viaAPIKey(userAdmin, keyNoMaps), nil, mapPublic, http.StatusForbidden},
-		{"mcp token without the map, public map", viaMCP(userAdmin, store.MCPTokenGrants{}), nil, mapPublic, http.StatusForbidden},
+		{"mcp token without the map, public map", viaMCP(userAdmin), nil, mapPublic, http.StatusForbidden},
 	}
 
 	for _, tt := range tests {

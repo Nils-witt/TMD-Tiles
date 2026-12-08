@@ -1,12 +1,16 @@
 version: 2
 
+project_name: tmd-tiles
+
 before:
   hooks:
     - npm ci --prefix frontend
     - npm run build --prefix frontend
 
 builds:
-  - main: ./cmd/tileserve-go
+  - id: tiles
+    main: ./cmd/tiles
+    binary: tiles
     env:
       - CGO_ENABLED=0
     goos: [linux, darwin, windows]
@@ -14,8 +18,9 @@ builds:
     flags: [-trimpath]
     ldflags:
       - -s -w
-      - -X nilswitt.dev/tileserve-go/internal/version.Version={{.Tag}}
-      - -X nilswitt.dev/tileserve-go/internal/version.Commit={{.ShortCommit}}
+      - -X nilswitt.dev/tmd-kit/buildinfo.Version={{.Tag}}
+      - -X nilswitt.dev/tmd-kit/buildinfo.Commit={{.FullCommit}}
+      - -X nilswitt.dev/tmd-kit/buildinfo.BuildTime={{.Date}}
 
 archives:
   - formats: [tar.gz]

@@ -511,13 +511,13 @@
   },
   "registerRemoteCard": {
     "title": "Register sync remote",
-    "note": "Pulls a full mirror of every map visible to a registered API key on another tileserve-go instance — versions and aliases included, under the same map UUIDs. This server signs its own short-lived JWTs using its persistent key pair and server UUID shown above; register that public key as an API key under that same server UUID for a user on the remote instance.",
+    "note": "Pulls a full mirror of every map visible to a registered API key on another tile server instance — versions and aliases included, under the same map UUIDs. This server signs its own short-lived JWTs using its persistent key pair and server UUID shown above; register that public key as an API key under that same server UUID for a user on the remote instance.",
     "register": "Register"
   },
   "serverPublicKeyCard": {
     "title": "This server's public key",
     "serverUuidLabel": "Server UUID",
-    "note": "Generated once on first startup and persisted across restarts. Every sync remote below authenticates with this same key and server UUID — register both as an API key for a user on each remote tileserve-go instance you want to pull from (via that instance's \"API keys\" button on its Users tab, using this server's UUID as the key's ID)."
+    "note": "Generated once on first startup and persisted across restarts. Every sync remote below authenticates with this same key and server UUID — register both as an API key for a user on each remote tile server instance you want to pull from (via that instance's \"API keys\" button on its Users tab, using this server's UUID as the key's ID)."
   },
   "syncRemote": {
     "pollIntervalError": "Poll interval must be a whole number of seconds, at least 1.",
@@ -616,7 +616,7 @@
     "revokeTitle": "Revoke API key",
     "revokeMessage": "Revoke this API key? Anything still using it will lose access immediately.",
     "registeredPrefix": "API key registered. Key ID (use as the JWT \"kid\" when signing tokens; set \"aud\" to this server's UUID, shown by /version):",
-    "note": "The key authenticates as this user (their full permissions apply, narrowed by \"Scopes\" below if any are set), but never reaches admin-only functions, even for an admin. The caller generates its own RSA key pair and signs short-lived JWTs with the private half, each with this server's UUID (shown by /version) as \"aud\" — this server only ever stores the public half. Click \"Generate key pair\" to have this server generate one for you (the private key is shown exactly once, copy it immediately), or paste a public key generated elsewhere. The Key ID defaults to a fresh random UUID; when registering another tileserve-go server as a sync client, replace it with that server's own UUID (shown on its Sync page) instead, since that's the id it signs its sync requests with."
+    "note": "The key authenticates as this user (their full permissions apply, narrowed by \"Scopes\" below if any are set), but never reaches admin-only functions, even for an admin. The caller generates its own RSA key pair and signs short-lived JWTs with the private half, each with this server's UUID (shown by /version) as \"aud\" — this server only ever stores the public half. Click \"Generate key pair\" to have this server generate one for you (the private key is shown exactly once, copy it immediately), or paste a public key generated elsewhere. The Key ID defaults to a fresh random UUID; when registering another tile server server as a sync client, replace it with that server's own UUID (shown on its Sync page) instead, since that's the id it signs its sync requests with."
   },
   "apiKeysTable": {
     "lastUsed": "Last used",

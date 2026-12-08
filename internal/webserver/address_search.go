@@ -8,8 +8,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"nilswitt.dev/tileserve-go/internal/addresssync"
-	"nilswitt.dev/tileserve-go/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/addresssync"
+	"nilswitt.dev/tmd-tiles/internal/httputil"
 )
 
 const (

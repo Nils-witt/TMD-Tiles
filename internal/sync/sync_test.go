@@ -6,7 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tileserve-go/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 func TestVersionsToPull(t *testing.T) {

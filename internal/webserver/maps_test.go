@@ -14,10 +14,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tileserve-go/internal/access"
-	"nilswitt.dev/tileserve-go/internal/access/accesstest"
-	"nilswitt.dev/tileserve-go/internal/auth"
-	"nilswitt.dev/tileserve-go/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/access"
+	"nilswitt.dev/tmd-tiles/internal/access/accesstest"
+	"nilswitt.dev/tmd-tiles/internal/auth"
+	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 func TestValidMapDescription(t *testing.T) {

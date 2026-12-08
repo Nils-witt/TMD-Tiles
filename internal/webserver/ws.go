@@ -11,10 +11,10 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tileserve-go/internal/access"
-	"nilswitt.dev/tileserve-go/internal/auth"
-	"nilswitt.dev/tileserve-go/internal/events"
-	"nilswitt.dev/tileserve-go/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/access"
+	"nilswitt.dev/tmd-tiles/internal/auth"
+	"nilswitt.dev/tmd-tiles/internal/events"
+	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 const (

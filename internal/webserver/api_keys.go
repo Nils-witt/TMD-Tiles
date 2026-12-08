@@ -8,16 +8,16 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tileserve-go/internal/auth"
-	"nilswitt.dev/tileserve-go/internal/events"
-	"nilswitt.dev/tileserve-go/internal/httputil"
-	"nilswitt.dev/tileserve-go/internal/webserver/auditlog"
+	"nilswitt.dev/tmd-tiles/internal/auth"
+	"nilswitt.dev/tmd-tiles/internal/events"
+	"nilswitt.dev/tmd-tiles/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/webserver/auditlog"
 
-	"nilswitt.dev/tileserve-go/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 // apiKeyRequest's ID must be a UUIDv7. For a key representing another
-// tileserve-go server, it must be that server's UUID.
+// tile server, it must be that server's UUID.
 type apiKeyRequest struct {
 	ID           string `json:"id"`
 	Name         string `json:"name"`

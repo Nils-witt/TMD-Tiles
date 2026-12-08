@@ -3,11 +3,13 @@ package router
 import (
 	"net/http"
 
-	"nilswitt.dev/tileserve-go/internal/auth"
-	"nilswitt.dev/tileserve-go/internal/auth/oidc"
-	"nilswitt.dev/tileserve-go/internal/mcpserver"
-	"nilswitt.dev/tileserve-go/internal/webserver"
-	"nilswitt.dev/tileserve-go/internal/webserver/auditlog"
+	"nilswitt.dev/tmd-kit/buildinfo"
+
+	"nilswitt.dev/tmd-tiles/internal/auth"
+	"nilswitt.dev/tmd-tiles/internal/auth/oidc"
+	"nilswitt.dev/tmd-tiles/internal/mcpserver"
+	"nilswitt.dev/tmd-tiles/internal/webserver"
+	"nilswitt.dev/tmd-tiles/internal/webserver/auditlog"
 )
 
 func (r *routes) register() {
@@ -17,7 +19,7 @@ func (r *routes) register() {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	}))
-	r.public.any("/version", webserver.VersionHandler(r.InstanceName, r.ServerUUID, r.addressServerAvailable))
+	r.public.any("/version", webserver.VersionHandler(buildinfo.Get(), r.InstanceName, r.ServerUUID, r.addressServerAvailable))
 	r.public.any("/refresh", auth.RefreshHandler(r.JWTSecret, st, r.SessionLifetimes))
 	r.public.any("/logout", auth.LogoutHandler(st))
 	r.public.any("/login/oidc", oidc.LoginHandler(r.OIDC))

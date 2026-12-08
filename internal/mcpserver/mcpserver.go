@@ -20,8 +20,8 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"nilswitt.dev/tileserve-go/internal/auth"
-	"nilswitt.dev/tileserve-go/internal/version"
+	"nilswitt.dev/tmd-kit/buildinfo"
+	"nilswitt.dev/tmd-tiles/internal/auth"
 )
 
 const (
@@ -33,7 +33,7 @@ const (
 	// to narrow the query instead of being truncated into invalid JSON.
 	maxResultBytes = 2 << 20
 
-	instructions = "tileserve-go hosts maps made of versioned tile pyramids, " +
+	instructions = "The TMD tile server hosts maps made of versioned tile pyramids, " +
 		"each version carrying GeoJSON layers and geo objects (named points " +
 		"with an address). Start with list_maps to find a map's id, then use " +
 		"its id with the other tools. A version is a number, an alias (see " +
@@ -106,9 +106,9 @@ func NewHandler(h Handlers) http.Handler {
 	api := &apiClient{mux: newAPIMux(h)}
 
 	server := mcp.NewServer(&mcp.Implementation{
-		Name:    "tileserve-go",
-		Title:   "tileserve-go",
-		Version: serverVersion(),
+		Name:    "tmd-tiles",
+		Title:   "TMD tile server",
+		Version: buildinfo.Get().Version,
 	}, &mcp.ServerOptions{Instructions: instructions})
 
 	addTools(server, api)
@@ -119,15 +119,6 @@ func NewHandler(h Handlers) http.Handler {
 		DisableLocalhostProtection: true,
 		MaxRequestBodyBytes:        maxRequestBodyBytes,
 	})
-}
-
-// serverVersion is the release tag, or the commit for an untagged build.
-func serverVersion() string {
-	if version.Version != "" {
-		return version.Version
-	}
-
-	return "dev-" + version.Commit
 }
 
 // newAPIMux uses the public routes' patterns so the handlers' r.PathValue calls

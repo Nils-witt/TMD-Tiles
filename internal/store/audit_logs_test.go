@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"nilswitt.dev/tileserve-go/internal/events"
+	"nilswitt.dev/tmd-tiles/internal/events"
 )
 
 // userAuditActions returns the actions of username's account audit entries,

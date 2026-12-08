@@ -12,17 +12,17 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tileserve-go/internal/addresssync"
-	"nilswitt.dev/tileserve-go/internal/auth"
-	"nilswitt.dev/tileserve-go/internal/auth/jwt"
-	"nilswitt.dev/tileserve-go/internal/auth/oidc"
-	"nilswitt.dev/tileserve-go/internal/events"
-	"nilswitt.dev/tileserve-go/internal/httputil"
-	"nilswitt.dev/tileserve-go/internal/requestlog"
-	"nilswitt.dev/tileserve-go/internal/store"
-	"nilswitt.dev/tileserve-go/internal/sync"
-	"nilswitt.dev/tileserve-go/internal/tilearchive"
-	"nilswitt.dev/tileserve-go/internal/webserver"
+	"nilswitt.dev/tmd-tiles/internal/addresssync"
+	"nilswitt.dev/tmd-tiles/internal/auth"
+	"nilswitt.dev/tmd-tiles/internal/auth/jwt"
+	"nilswitt.dev/tmd-tiles/internal/auth/oidc"
+	"nilswitt.dev/tmd-tiles/internal/events"
+	"nilswitt.dev/tmd-tiles/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/requestlog"
+	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/sync"
+	"nilswitt.dev/tmd-tiles/internal/tilearchive"
+	"nilswitt.dev/tmd-tiles/internal/webserver"
 )
 
 // corsExcludedPaths are only meant to be used same-origin, from the UI itself.

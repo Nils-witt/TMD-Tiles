@@ -11,9 +11,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tileserve-go/internal/auth/jwt"
-	"nilswitt.dev/tileserve-go/internal/events"
-	"nilswitt.dev/tileserve-go/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/auth/jwt"
+	"nilswitt.dev/tmd-tiles/internal/events"
+	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 // mapsPath is the plainest route a token reaches.

@@ -12,8 +12,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tileserve-go/internal/store"
-	"nilswitt.dev/tileserve-go/internal/tilearchive"
+	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/tilearchive"
 )
 
 // ErrFilesLeft reports that rows were deleted but some files weren't. The

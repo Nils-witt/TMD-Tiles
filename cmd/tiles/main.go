@@ -1,4 +1,4 @@
-// Command tileserve-go serves versioned map tile pyramids and geo objects
+// Command tiles serves versioned map tile pyramids and geo objects
 // over HTTP, backed by PostgreSQL and protected by JWT-based authentication.
 package main
 
@@ -20,21 +20,21 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tileserve-go/frontend"
-	"nilswitt.dev/tileserve-go/internal/addresssync"
-	"nilswitt.dev/tileserve-go/internal/auth"
-	"nilswitt.dev/tileserve-go/internal/auth/oidc"
-	"nilswitt.dev/tileserve-go/internal/events"
-	"nilswitt.dev/tileserve-go/internal/httputil"
-	"nilswitt.dev/tileserve-go/internal/logout"
-	"nilswitt.dev/tileserve-go/internal/router"
-	"nilswitt.dev/tileserve-go/internal/serverid"
-	"nilswitt.dev/tileserve-go/internal/serverkey"
-	"nilswitt.dev/tileserve-go/internal/store"
-	"nilswitt.dev/tileserve-go/internal/sync"
-	"nilswitt.dev/tileserve-go/internal/tilearchive"
-	"nilswitt.dev/tileserve-go/internal/webserver"
-	"nilswitt.dev/tileserve-go/internal/webserver/spa"
+	"nilswitt.dev/tmd-tiles/frontend"
+	"nilswitt.dev/tmd-tiles/internal/addresssync"
+	"nilswitt.dev/tmd-tiles/internal/auth"
+	"nilswitt.dev/tmd-tiles/internal/auth/oidc"
+	"nilswitt.dev/tmd-tiles/internal/events"
+	"nilswitt.dev/tmd-tiles/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/logout"
+	"nilswitt.dev/tmd-tiles/internal/router"
+	"nilswitt.dev/tmd-tiles/internal/serverid"
+	"nilswitt.dev/tmd-tiles/internal/serverkey"
+	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/sync"
+	"nilswitt.dev/tmd-tiles/internal/tilearchive"
+	"nilswitt.dev/tmd-tiles/internal/webserver"
+	"nilswitt.dev/tmd-tiles/internal/webserver/spa"
 )
 
 type ApplicationConfig struct {
@@ -404,28 +404,28 @@ func statusCmd(args []string) {
 
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
 	if err != nil {
-		fmt.Printf("tileserve-go is not running on port %s: %v\n", *port, err)
+		fmt.Printf("tiles is not running on port %s: %v\n", *port, err)
 		os.Exit(1)
 	}
 
 	resp, err := client.Do(req)
 	if err != nil {
-		fmt.Printf("tileserve-go is not running on port %s: %v\n", *port, err)
+		fmt.Printf("tiles is not running on port %s: %v\n", *port, err)
 		os.Exit(1)
 	}
 
 	statusCode := resp.StatusCode
 	if err := resp.Body.Close(); err != nil {
-		fmt.Printf("tileserve-go is not running on port %s: %v\n", *port, err)
+		fmt.Printf("tiles is not running on port %s: %v\n", *port, err)
 		os.Exit(1)
 	}
 
 	if statusCode != http.StatusOK {
-		fmt.Printf("tileserve-go is not running on port %s: /healthz returned %d\n", *port, statusCode)
+		fmt.Printf("tiles is not running on port %s: /healthz returned %d\n", *port, statusCode)
 		os.Exit(1)
 	}
 
-	fmt.Printf("tileserve-go is running on port %s\n", *port)
+	fmt.Printf("tiles is running on port %s\n", *port)
 }
 
 // ensureServerUUID warns when a legacy non-v7 UUID was replaced: every sync
@@ -598,7 +598,7 @@ func run(config *ApplicationConfig) error {
 		_ = srv.Shutdown(context.Background())
 	}()
 
-	slog.Info("tileserve-go listening", "instance_name", config.InstanceName, "server_uuid", serverUUID, "addr", addr)
+	slog.Info("tiles listening", "instance_name", config.InstanceName, "server_uuid", serverUUID, "addr", addr)
 
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("serve: %w", err)

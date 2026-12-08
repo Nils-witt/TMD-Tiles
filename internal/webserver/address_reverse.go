@@ -9,8 +9,8 @@ import (
 	"net/url"
 	"strconv"
 
-	"nilswitt.dev/tileserve-go/internal/addresssync"
-	"nilswitt.dev/tileserve-go/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/addresssync"
+	"nilswitt.dev/tmd-tiles/internal/httputil"
 )
 
 const (

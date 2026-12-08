@@ -9,7 +9,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tileserve-go/internal/events"
+	"nilswitt.dev/tmd-tiles/internal/events"
 )
 
 // The retry bounds match the frontend's RealtimeConnection.ts, so both ends of

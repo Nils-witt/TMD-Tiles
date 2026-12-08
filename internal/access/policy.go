@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tileserve-go/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 // Action is a change to a map or its contents. Each is allowed by one global

@@ -7,14 +7,14 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tileserve-go/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 // externalIDScheme starts every external ID this package writes.
 const externalIDScheme = "tileserve:"
 
 // ServerPrefix is the external ID prefix of every geo object this server
-// pushes, so several tileserve-go instances can share one address server.
+// pushes, so several tile server instances can share one address server.
 func ServerPrefix(serverID uuid.UUID) string {
 	return externalIDScheme + serverID.String() + ":"
 }

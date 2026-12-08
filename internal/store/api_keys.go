@@ -69,7 +69,7 @@ func validateRSAPublicKeyPEM(pemStr string) error {
 }
 
 // CreateAPIKey registers publicKeyPEM (PKIX, RSA of at least minRSAKeyBits) for
-// username under id. For a key representing another tileserve-go server, id
+// username under id. For a key representing another tile server, id
 // must be that server's UUID (see internal/serverid), since it signs its JWTs'
 // `kid` with it. It returns ErrInvalidPublicKeyPEM, ErrUserNotFound or
 // ErrAPIKeyIDExists.

@@ -1,5 +1,5 @@
 // Package sync mirrors maps, versions, aliases, layers and geo objects from
-// other tileserve-go instances, with one background worker per remote (see
+// other tile server instances, with one background worker per remote (see
 // Manager).
 package sync
 
@@ -21,7 +21,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tileserve-go/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 // maxArchiveSize mirrors maxUploadSize on the upload side.

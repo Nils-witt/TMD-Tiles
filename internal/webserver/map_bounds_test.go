@@ -3,7 +3,7 @@ package webserver
 import (
 	"testing"
 
-	"nilswitt.dev/tileserve-go/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 func TestNewTileBounds(t *testing.T) {

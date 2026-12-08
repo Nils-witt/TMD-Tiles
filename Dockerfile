@@ -21,18 +21,18 @@ COPY --from=ui /src/frontend/dist ./frontend/dist
 ARG TARGETOS TARGETARCH
 # Build metadata (.git is not in the context). VERSION is the tag, empty for
 # untagged builds.
-ARG VERSION="" COMMIT=unknown
+ARG VERSION="" COMMIT="" BUILD_TIME=""
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w -X nilswitt.dev/tileserve-go/internal/version.Version=${VERSION} -X nilswitt.dev/tileserve-go/internal/version.Commit=${COMMIT}" -o /out/tileserve-go ./cmd/tileserve-go
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w -X nilswitt.dev/tmd-kit/buildinfo.Version=${VERSION} -X nilswitt.dev/tmd-kit/buildinfo.Commit=${COMMIT} -X nilswitt.dev/tmd-kit/buildinfo.BuildTime=${BUILD_TIME}" -o /out/tiles ./cmd/tiles
 
 FROM gcr.io/distroless/static-debian13:nonroot
 LABEL org.opencontainers.image.source="https://github.com/Nils-witt/TMD-Tiles"
-COPY --from=build /out/tileserve-go /tileserve-go
+COPY --from=build /out/tiles /tiles
 ENV DATA_ROOT=/data
 ENV PORT=80
 VOLUME ["/data"]
 EXPOSE 80
 USER nonroot:nonroot
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD ["/tileserve-go", "status"]
-ENTRYPOINT ["/tileserve-go"]
+    CMD ["/tiles", "status"]
+ENTRYPOINT ["/tiles"]

@@ -12,7 +12,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"nilswitt.dev/tileserve-go/internal/events"
+	"nilswitt.dev/tmd-tiles/internal/events"
 )
 
 // cacheTTL bounds how long a permission or visibility change takes to reach

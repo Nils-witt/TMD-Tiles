@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"nilswitt.dev/tileserve-go/internal/logout"
-	"nilswitt.dev/tileserve-go/internal/logoutbus"
+	"nilswitt.dev/tmd-tiles/internal/logout"
+	"nilswitt.dev/tmd-tiles/internal/logoutbus"
 )
 
 const originAPI = "api"

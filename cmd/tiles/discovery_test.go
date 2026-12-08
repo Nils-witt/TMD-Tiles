@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"nilswitt.dev/tileserve-go/internal/servicebus"
+	"nilswitt.dev/tmd-tiles/internal/servicebus"
 )
 
 type fakeTokens struct {

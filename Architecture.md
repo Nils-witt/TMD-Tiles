@@ -1,6 +1,6 @@
 # Architecture
 
-tileserve-go is a single Go binary. It serves an HTTP API, a WebSocket feed, an MCP endpoint and an embedded React
+The tile server (`tmd-tiles`) is a single Go binary, `tiles`. It serves an HTTP API, a WebSocket feed, an MCP endpoint and an embedded React
 UI. Metadata lives in Postgres and tile files live on local disk under the data root. This document describes how
 those pieces fit together. For setup and configuration, see [`README.md`](README.md). For the REST contract, see
 [`internal/webserver/openapi.yaml`](internal/webserver/openapi.yaml).
@@ -9,9 +9,9 @@ those pieces fit together. For setup and configuration, see [`README.md`](README
 flowchart LR
     UI["React SPA<br/>(frontend/, embedded)"] -->|REST + /ws| MUX
     Agent["AI agent"] -->|/mcp| MUX
-    Remote["other tileserve-go"] -->|REST + /ws| MUX
+    Remote["other tile server"] -->|REST + /ws| MUX
 
-    subgraph Binary["tileserve-go"]
+    subgraph Binary["tiles"]
         MUX["Gin engine<br/>(internal/router)"] --> AUTH["auth.Middleware<br/>MCPTokenMiddleware"]
         AUTH --> WEB["webserver handlers"]
         AUTH --> MCP["mcpserver"]
@@ -37,7 +37,7 @@ flowchart LR
 
 ## Startup
 
-`main()` in [`cmd/tileserve-go/main.go`](cmd/tileserve-go/main.go) reads flags and their env-var fallbacks into
+`main()` in [`cmd/tiles/main.go`](cmd/tiles/main.go) reads flags and their env-var fallbacks into
 `ApplicationConfig`. `run` then starts the server in this order:
 
 1. Takes the login JWT secret from `-jwt-secret`, refusing one under 32 bytes, or else loads or generates one in
@@ -209,7 +209,7 @@ their group is the target of a permission change. The connection is send-only. I
 
 ## Sync between instances
 
-[`internal/sync`](internal/sync) mirrors maps from other tileserve-go servers.
+[`internal/sync`](internal/sync) mirrors maps from other tile servers.
 
 - `Manager` reconciles `sync_remotes` rows into one worker goroutine per remote. It starts, stops and restarts
   workers when their config changes. `Reconcile` and `Trigger` let the admin API act on a remote immediately.
@@ -240,7 +240,7 @@ their group is the target of a permission change. The connection is send-only. I
   nearest to a position for the geo object form's "Look up address" button.
 - Maps with `address_sync_enabled` have the geo objects of their current version pushed by `Syncer`. Each pushed
   object's address-serv `externalId` is `tileserve:<server uuid>:<map uuid>:<object uuid>`, so the syncer can list a
-  map's objects by prefix, and several tileserve-go instances can share one address server.
+  map's objects by prefix, and several tile server instances can share one address server.
 - A run (`ReconcileMap`) matches each object to an address-serv street by name, plus city and district when set. It
   matches the house number too when one exists, then upserts what changed and deletes what is gone. Objects without
   an unambiguous street are skipped. The outcome lands in `address_sync_states` (shown by `GET /maps/{id}`) and is
@@ -270,7 +270,7 @@ through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`. The page an
 
 | Package | Responsibility |
 | --- | --- |
-| `cmd/tileserve-go` | Config, startup and shutdown, and the `status` subcommand |
+| `cmd/tiles` | Config, startup and shutdown, and the `status` subcommand |
 | `internal/router` | The route table: every route, its auth guard, and the CORS wrapper |
 | `internal/store` | Postgres persistence, schema migration, read caches |
 | `internal/access` | Permission rules (`Policy`) and the test fake `accesstest` |
@@ -279,7 +279,7 @@ through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`. The page an
 | `internal/auth/oidc` | OIDC login, account provisioning, group sync, back-channel logout, access tokens |
 | `internal/logout` | Applies back-channel logouts: revokes login sessions and access tokens, closes `/ws`, the outbox |
 | `internal/logoutbus` | Shares back-channel logouts with the other services over RabbitMQ |
-| `internal/servicebus` | Service discovery over RabbitMQ: announces this server and gets address-serv's URL and an API token (`cmd/tileserve-go/discovery.go`); address-serv, the API and the units server keep their own copies, which share the wire format but not the connection code (this one uses `amqpconn`) |
+| `internal/servicebus` | Service discovery over RabbitMQ: announces this server and gets address-serv's URL and an API token (`cmd/tiles/discovery.go`); address-serv, the API and the units server keep their own copies, which share the wire format but not the connection code (this one uses `amqpconn`) |
 | `internal/webserver` | REST handlers (one file per resource), `/ws`, the OpenAPI spec |
 | `internal/webserver/auditlog` | `Record`: the audit entry plus the change event for each mutation |
 | `internal/webserver/spa` | Serving the embedded SPA |
@@ -292,7 +292,7 @@ through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`. The page an
 | `internal/serverkey`, `internal/serverid` | This server's persistent key pair and UUID |
 | `internal/secrets` | The generated login JWT secret in the keys directory |
 | `internal/httputil` | JSON I/O, path parameters, CORS, security headers, client-IP resolution |
-| `internal/version` | Build metadata set through `-ldflags` |
+| `tmd-kit/buildinfo` | Build metadata set through `-ldflags` (shared with every TMD service) |
 
 ## Back-channel logout across services
 

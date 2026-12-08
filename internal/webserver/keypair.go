@@ -9,9 +9,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"nilswitt.dev/tileserve-go/internal/httputil"
-	"nilswitt.dev/tileserve-go/internal/serverkey"
-	"nilswitt.dev/tileserve-go/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/serverkey"
+	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 // generatedKeyBits matches store.minRSAKeyBits.

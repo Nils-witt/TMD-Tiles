@@ -36,7 +36,7 @@ export default function PrivateKeyDialog({
     const url = URL.createObjectURL(new Blob([privateKeyPem], { type: 'application/x-pem-file' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'tileserve-private-key.pem';
+    a.download = 'tmd-tiles-private-key.pem';
     document.body.appendChild(a);
     a.click();
     a.remove();

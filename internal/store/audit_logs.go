@@ -8,7 +8,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"nilswitt.dev/tileserve-go/internal/events"
+	"nilswitt.dev/tmd-tiles/internal/events"
 )
 
 // AuditLogEntry is one recorded administrative action.

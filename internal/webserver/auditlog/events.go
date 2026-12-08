@@ -3,7 +3,7 @@ package auditlog
 import (
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tileserve-go/internal/events"
+	"nilswitt.dev/tmd-tiles/internal/events"
 )
 
 // Change describes a successful mutation once for both its audit log entry,

@@ -11,7 +11,7 @@ import (
 
 	amqp "github.com/rabbitmq/amqp091-go"
 
-	"nilswitt.dev/tileserve-go/internal/amqpconn"
+	"nilswitt.dev/tmd-tiles/internal/amqpconn"
 )
 
 const (

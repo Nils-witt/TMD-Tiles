@@ -28,7 +28,7 @@ export default function ApiKeysModal({
   const { keys, error: loadError, reloadKeys } = useApiKeys(username);
   const [error, setError] = useState<string | null>(null);
   // Defaults to a fresh UUIDv7 (the only version the server accepts) for
-  // the ordinary case; an admin registering another tileserve-go server
+  // the ordinary case; an admin registering another tile server server
   // overwrites it with that server's own serverUuid (see
   // ServerPublicKeyCard) so it can sign its sync JWTs' `kid` with that same
   // id.

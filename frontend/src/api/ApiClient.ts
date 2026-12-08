@@ -1,4 +1,4 @@
-// The one place that talks to the tileserve-go HTTP API. It owns:
+// The one place that talks to the tile server HTTP API. It owns:
 //   - request plumbing (auth header, JSON bodies, error mapping). On a 401 it
 //     first asks for the session to be renewed (single-use refresh token, see
 //     ApiClientOptions.refreshSession) and retries the request once; only if

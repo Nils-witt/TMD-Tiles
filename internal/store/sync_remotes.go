@@ -13,7 +13,7 @@ import (
 // ErrSyncRemoteNotFound reports a missing sync remote.
 var ErrSyncRemoteNotFound = errors.New("sync remote not found")
 
-// SyncRemote is a tileserve-go instance this server mirrors. Every remote is
+// SyncRemote is a tile server instance this server mirrors. Every remote is
 // authenticated with this server's own key pair and UUID, which an admin
 // registers as an API key on the remote, so there's no per-remote secret to
 // store.

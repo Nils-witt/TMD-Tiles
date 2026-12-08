@@ -1,6 +1,6 @@
 # Reverse proxy
 
-tileserve-go speaks plain HTTP only and has no rate limiting of its own. Put
+The tile server speaks plain HTTP only and has no rate limiting of its own. Put
 it behind a reverse proxy that terminates TLS and limits requests, and don't
 expose its port anywhere else: every request carries bearer tokens, and the
 OIDC callback hands a fresh token pair to the browser.
@@ -26,7 +26,7 @@ OIDC callback hands a fresh token pair to the browser.
 
 ## Should
 
-- Use `GET /healthz` as the health check (`tileserve-go status` probes it).
+- Use `GET /healthz` as the health check (`tiles status` probes it).
 - Not cache `/ui/`, the API or `/version`. Tiles may be cached by clients;
   don't cache them in the proxy unless the map is anonymous, since access
   depends on the token.
@@ -51,9 +51,9 @@ lockout or throttling there.
 A starting point; tune the rates to your traffic:
 
 ```nginx
-limit_req_zone $binary_remote_addr zone=tileserve_auth:10m rate=30r/m;
-limit_req_zone $binary_remote_addr zone=tileserve_mcp:10m rate=10r/s;
-limit_req_zone $binary_remote_addr zone=tileserve_api:10m rate=50r/s;
+limit_req_zone $binary_remote_addr zone=tiles_auth:10m rate=30r/m;
+limit_req_zone $binary_remote_addr zone=tiles_mcp:10m rate=10r/s;
+limit_req_zone $binary_remote_addr zone=tiles_api:10m rate=50r/s;
 limit_req_status 429;
 
 map $http_upgrade $connection_upgrade {
@@ -76,24 +76,24 @@ server {
     proxy_request_buffering off; # stream uploads instead of spooling 1 GiB
 
     location ~ ^/(refresh|login/oidc|login/oidc/callback|login/oidc/backchannel-logout)$ {
-        limit_req zone=tileserve_auth burst=10 nodelay;
-        proxy_pass http://tileserve:80;
+        limit_req zone=tiles_auth burst=10 nodelay;
+        proxy_pass http://tiles:80;
     }
 
     location = /mcp {
-        limit_req zone=tileserve_mcp burst=50 nodelay;
-        proxy_pass http://tileserve:80;
+        limit_req zone=tiles_mcp burst=50 nodelay;
+        proxy_pass http://tiles:80;
     }
 
     location = /ws {
-        limit_req zone=tileserve_auth burst=10 nodelay;
-        proxy_pass http://tileserve:80;
+        limit_req zone=tiles_auth burst=10 nodelay;
+        proxy_pass http://tiles:80;
         proxy_read_timeout 1h;
     }
 
     location / {
-        limit_req zone=tileserve_api burst=500 nodelay;
-        proxy_pass http://tileserve:80;
+        limit_req zone=tiles_api burst=500 nodelay;
+        proxy_pass http://tiles:80;
     }
 }
 
@@ -114,7 +114,7 @@ uploads).
 
 ## Client certificates (mTLS)
 
-tileserve-go has no client certificate header of its own. To let Universam
+The tile server has no client certificate header of its own. To let Universam
 users who sign in with a client certificate load map overlays, the mTLS proxy
 must authenticate them to the tile server itself, e.g. by setting
 `Authorization: Bearer tsapi_…` with an API token of a dedicated user that can

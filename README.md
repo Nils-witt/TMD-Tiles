@@ -1,6 +1,6 @@
-# tileserve-go
+# TMD tile server (tmd-tiles)
 
-A self-hosted server for versioned map tile pyramids. Upload a zip of `z/x/y.png` tiles, and tileserve-go stores
+A self-hosted server for versioned map tile pyramids. Upload a zip of `z/x/y.png` tiles, and the tile server stores
 each upload as a new version, serves the tiles over HTTP and lets you attach geo objects and GeoJSON layers to each
 version. A web UI is built into the binary, and the data lives in Postgres.
 
@@ -23,7 +23,7 @@ version. A web UI is built into the binary, and the data lives in Postgres.
     permissions, except on admin-only routes and token management. Users create their own on the API tokens page,
     and admins can issue and revoke them for any user. A token works in the `Authorization: Bearer` header or as
     `?token=` (e.g. in tile URLs), and can expire or stay valid until revoked
-- **Sync between instances.** One server can mirror maps, versions, layers and geo objects from other tileserve-go
+- **Sync between instances.** One server can mirror maps, versions, layers and geo objects from other tile server
   servers. Mirrored maps are read-only.
 - **Address server integration.** With an [TMD-Address](https://github.com/Nils-witt/TMD-Address) instance
   configured, the geo object forms suggest addresses as you type and can look up the address nearest to a
@@ -51,7 +51,7 @@ server serves it at `/openapi.yaml`. For how the server is put together internal
 | OpenID Connect provider (e.g. Authentik) | yes | The only way to sign in; optionally access tokens of other apps |
 | RabbitMQ | no | Back-channel logouts shared with the other TMD services, service discovery |
 | [TMD-Address](https://github.com/Nils-witt/TMD-Address) (address-serv) | no | Address suggestions in the geo object forms and the per-map address sync |
-| Other tileserve-go instances | no | Sync remotes |
+| Other tile server instances | no | Sync remotes |
 
 In the TMD stack, Universam's SPA ([TMD-SPA](https://github.com/Nils-witt/TMD-SPA)) loads its map overlays from this
 server with its own OIDC access tokens. A reverse proxy in front of it is expected in production, see
@@ -63,13 +63,13 @@ The UI is embedded with `go:embed`, so build it before building the Go binary:
 
 ```sh
 npm --prefix frontend ci && npm --prefix frontend run build
-go run ./cmd/tileserve-go \
-  -db-dsn "postgres://user:pass@localhost:5432/tileserve?sslmode=disable" \
+go run ./cmd/tiles \
+  -db-dsn "postgres://user:pass@localhost:5432/tiles?sslmode=disable" \
   -data-root ./data -port 8085 \
   -oidc-issuer-url https://idp.example.com/realms/main \
-  -oidc-client-id tileserve -oidc-client-secret "$OIDC_CLIENT_SECRET" \
+  -oidc-client-id tiles -oidc-client-secret "$OIDC_CLIENT_SECRET" \
   -oidc-redirect-url http://localhost:8085/login/oidc/callback \
-  -oidc-admin-group tileserve-admins
+  -oidc-admin-group tmd-admins
 ```
 
 `compose.yaml` provides a matching Postgres. The example connection strings use `sslmode=disable`, which only suits a
@@ -85,13 +85,13 @@ database need the same secret.
 To run it in Docker:
 
 ```sh
-docker build -t tileserve-go .
+docker build -t tmd-tiles .
 docker run -p 8085:80 \
-  -e DATABASE_URL="postgres://user:pass@db:5432/tileserve?sslmode=disable" \
-  -v /path/to/data:/data tileserve-go
+  -e DATABASE_URL="postgres://user:pass@db:5432/tiles?sslmode=disable" \
+  -v /path/to/data:/data tmd-tiles
 ```
 
-`tileserve-go status -port <port>` checks whether a local server is up.
+`tiles status -port <port>` checks whether a local server is up.
 
 For development, see [Development](#development).
 
@@ -134,7 +134,7 @@ options are required.
 | `-oidc-logout-retention` | `OIDC_LOGOUT_RETENTION` | How long a back-channel logout is remembered (default `24h`); longer than the provider's access tokens live |
 | `-audit-log-retention` | `AUDIT_LOG_RETENTION` | How long audit log entries are kept (default `8760h`, 365 days; `0` keeps them forever) |
 
-Run `tileserve-go -h` to see the details of each option.
+Run `tiles -h` to see the details of each option.
 
 ## Production deployment
 
@@ -143,7 +143,7 @@ passwords. For a real deployment, also take care of the following.
 
 ### Reverse proxy and rate limiting
 
-tileserve-go speaks plain HTTP only and doesn't limit how often a client may call it. Run it behind a reverse proxy
+The tile server speaks plain HTTP only and doesn't limit how often a client may call it. Run it behind a reverse proxy
 that terminates TLS, sets `X-Forwarded-Proto` and `X-Forwarded-For` (with `-trusted-proxies` set to its address),
 allows 1 GiB uploads, passes WebSocket upgrades on `/ws` and rate limits by client IP. The details and an nginx
 example are in [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md).
@@ -151,9 +151,9 @@ example are in [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md).
 ### Database
 
 - Connect over TLS and verify the server, e.g.
-  `postgres://tileserve:...@db.example.com:5432/tileserve?sslmode=verify-full&sslrootcert=/etc/ssl/db-ca.pem`.
+  `postgres://tiles:...@db.example.com:5432/tiles?sslmode=verify-full&sslrootcert=/etc/ssl/db-ca.pem`.
   `sslmode=disable` is only for a database on the same host or a private container network.
-- Give tileserve-go its own database and user. It creates and migrates its tables at every start, so the user needs
+- Give the tile server its own database and user. It creates and migrates its tables at every start, so the user needs
   to own that database. It needs no superuser rights.
 - Instances sharing one database must share `-jwt-secret` (or the keys directory).
 
@@ -195,8 +195,8 @@ startup; sign in as an admin and restart to finish. A leftover `<keys-dir>/initi
 ```sh
 make help              # list the targets
 make ui                # build the embedded UI into frontend/dist
-make build             # bin/tileserve-go, with whatever is in frontend/dist
-make run ARGS="..."    # go run ./cmd/tileserve-go with flags
+make build             # bin/tiles, with whatever is in frontend/dist
+make run ARGS="..."    # go run ./cmd/tiles with flags
 make test              # tests with -race -shuffle=on (store DB tests need TEST_DATABASE_URL, skipped otherwise)
 make cover             # coverage profile, report only
 make lint              # golangci-lint v2 (.golangci.yaml, the shared TMD config) and oxlint for the UI
@@ -235,7 +235,7 @@ get no Actions secrets and skip the comparison.
 
 Push a `v*` tag (for example `v1.4.0`). The Docker workflow builds the image, scans it with Trivy (fixable HIGH and
 CRITICAL findings stop it) and pushes it to `ghcr.io/nils-witt/tmd-tiles` with the semver tags and `latest`. Pushes to
-`main` publish the `main` tag. The Release workflow runs GoReleaser, which attaches the `tileserve-go` binaries for
+`main` publish the `main` tag. The Release workflow runs GoReleaser, which attaches the `tiles` binaries (project `tmd-tiles`) for
 Linux, macOS and Windows to a GitHub release.
 
 ## License

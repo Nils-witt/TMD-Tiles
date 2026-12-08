@@ -1,4 +1,4 @@
-# Build, test and lint tileserve-go. Run `make` or `make help` for the targets.
+# Build, test and lint the tile server (tmd-tiles). Run `make` or `make help` for the targets.
 #
 # frontend/embed.go embeds frontend/dist, so no Go command compiles without
 # it. Every Go target creates an empty placeholder there if it's missing, as
@@ -6,13 +6,14 @@
 # for a binary with the real UI.
 
 IMAGE   ?= tmd-tiles:dev
-PKG     := nilswitt.dev/tileserve-go
+BUILDINFO := nilswitt.dev/tmd-kit/buildinfo
 
 # Same build metadata as the Dockerfile and .goreleaser.yaml set. VERSION stays
-# empty unless HEAD is exactly a tag, matching an untagged release build.
-VERSION ?= $(shell git describe --tags --exact-match 2>/dev/null)
-COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
-LDFLAGS := -s -w -X $(PKG)/internal/version.Version=$(VERSION) -X $(PKG)/internal/version.Commit=$(COMMIT)
+# empty unless HEAD is exactly a tag; buildinfo then reports "dev".
+VERSION    ?= $(shell git describe --tags --exact-match 2>/dev/null)
+COMMIT     ?= $(shell git rev-parse HEAD 2>/dev/null)
+BUILD_TIME ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+LDFLAGS := -s -w -X $(BUILDINFO).Version=$(VERSION) -X $(BUILDINFO).Commit=$(COMMIT) -X $(BUILDINFO).BuildTime=$(BUILD_TIME)
 
 # Tool versions, pinned so local runs and CI agree. GOLANGCI_LINT_VERSION
 # must match .github/workflows/ci.yaml.
@@ -33,11 +34,11 @@ frontend/node_modules: frontend/package-lock.json
 	npm --prefix frontend ci
 	@touch $@
 
-build: frontend/dist ## Build bin/tileserve-go (with whatever is in frontend/dist)
-	CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o bin/ ./cmd/tileserve-go
+build: frontend/dist ## Build bin/tiles (with whatever is in frontend/dist)
+	CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o bin/ ./cmd/tiles
 
 run: frontend/dist ## Run the server; pass flags with ARGS="-db-dsn ..."
-	go run ./cmd/tileserve-go $(ARGS)
+	go run ./cmd/tiles $(ARGS)
 
 ui: frontend/node_modules ## Build the embedded UI into frontend/dist
 	npm --prefix frontend run build
@@ -76,7 +77,7 @@ hooks: ## Enable the versioned git hooks in .githooks/ for this clone
 	@echo "git hooks enabled (.githooks)"
 
 docker: ## Build the container image
-	docker build --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) -t $(IMAGE) .
+	docker build --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_TIME=$(BUILD_TIME) -t $(IMAGE) .
 
 clean: ## Remove build output and coverage
 	rm -rf bin dist coverage.out

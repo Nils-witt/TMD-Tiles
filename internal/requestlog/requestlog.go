@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"nilswitt.dev/tileserve-go/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/httputil"
 )
 
 type userKey struct{}

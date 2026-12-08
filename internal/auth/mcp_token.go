@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"nilswitt.dev/tileserve-go/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 // MCPTokenResolver resolves an MCP token (see store.CreateMCPToken) to who it

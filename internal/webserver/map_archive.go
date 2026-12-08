@@ -11,10 +11,10 @@ import (
 	"path/filepath"
 
 	"github.com/google/uuid"
-	"nilswitt.dev/tileserve-go/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/httputil"
 
-	"nilswitt.dev/tileserve-go/internal/store"
-	"nilswitt.dev/tileserve-go/internal/tilearchive"
+	"nilswitt.dev/tmd-tiles/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/tilearchive"
 )
 
 // mapVersionArchiveHandler serves a version's zip for MapVersionArchiveHandler

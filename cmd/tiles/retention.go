@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"time"
 
-	"nilswitt.dev/tileserve-go/internal/store"
+	"nilswitt.dev/tmd-tiles/internal/store"
 )
 
 // auditLogPruneInterval is how often audit log entries past their retention

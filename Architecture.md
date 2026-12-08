@@ -26,7 +26,7 @@ flowchart LR
         SYNC --> TA
         SYNC --> HUB
         MAPDATA --> STORE
-        WEB --> STORE["store<br/>(pgx + ttlCache)"]
+        WEB --> STORE["postgres.Store<br/>(pgx + ttlCache)"]
         ACCESS --> STORE
     end
 
@@ -56,7 +56,7 @@ missing or invalid one. `run` then starts the server in this order:
 5. Starts `sync.Manager`, and the `addresssync.Syncer` if `ADDRESS_SERVER_URL` is set.
 6. Discovers the OIDC provider (tmd-kit `oidcauth`, also every trusted and read-only issuer), starts the
    back-channel logouts and builds the access-token authenticator. Then builds tmd-kit's token services
-   ([`internal/kittokens`](internal/kittokens)) and, with `AMQP_URL`, starts consuming disabled users (`userbus`,
+   ([`internal/infrastructure/kittokens`](internal/infrastructure/kittokens)) and, with `AMQP_URL`, starts consuming disabled users (`userbus`,
    queue `tmd.users.tiles`), whose tokens it revokes. Then builds the SPA handler, whose Content-Security-Policy
    lets the UI connect to the provider's origins.
 7. Builds the route table with `httpdelivery.New` ([`internal/delivery/http`](internal/delivery/http)), which also wraps it in CORS
@@ -124,7 +124,7 @@ Tokens are managed on tmd-kit's routes (`tokenhttp`): `/api/tokens`, `/api/mcp-t
 `ADMIN_GROUP` (the access token's groups claim, not the `is_admin` flag), `/api/service-accounts/{name}/tokens`. They
 require a full-access sign-in with the provider (`auth.Principal.IsOIDC`), so no token, API key or read-only access
 token can mint more. The first use of a service account's routes creates its account, without permissions
-(`store.EnsureServiceAccount`). `recordTokenChanges` records each token created or revoked there in the audit log,
+(`postgres.Store.EnsureServiceAccount`). `recordTokenChanges` records each token created or revoked there in the audit log,
 which also tells the owner's open UIs. A token's owner loses their tokens when the API's directory sync disables them
 (`userbus`) and when their account is deleted here (`DeleteUser`): tmd-kit's tables have no foreign key to `users`, so
 the next sign-in would otherwise bring them back.
@@ -141,7 +141,7 @@ the next sign-in would otherwise bring them back.
 
 ## Authorization
 
-[`internal/access`](internal/access) owns the permission model. `Policy` answers questions like "may this caller
+[`internal/usecase/access`](internal/usecase/access) owns the permission model. `Policy` answers questions like "may this caller
 see, change or administer this map or version" as `(bool, error)` and knows nothing about HTTP. The effective
 permissions combine:
 
@@ -163,11 +163,11 @@ apply the same rules. `accesstest.Store` is an in-memory fake that lets the rule
 
 ## Persistence
 
-[`internal/store`](internal/store) is the only package that talks to Postgres. It uses pgx (`pgxpool`) with
+[`internal/infrastructure/postgres`](internal/infrastructure/postgres) is the only package that talks to Postgres. It uses pgx (`pgxpool`) with
 hand-written SQL.
 
 - **Schema.** `Migrate` runs on every startup and applies the pending goose migrations embedded from
-  `internal/store/migrations/`, under a Postgres advisory lock so instances starting together apply them once.
+  `internal/infrastructure/postgres/migrations/`, under a Postgres advisory lock so instances starting together apply them once.
   `00001_baseline.sql` is the schema the last GORM release (v7.0.0) left behind, written with `IF NOT EXISTS` and
   guarded constraint additions so it adopts such a database as well as creating a new one; it refuses databases
   older than v7.0.0. Schema changes are new numbered files; a released migration is never edited.
@@ -179,7 +179,7 @@ hand-written SQL.
 
 ## Tile storage
 
-[`internal/tilearchive`](internal/tilearchive) owns the on-disk layout:
+[`internal/infrastructure/tilearchive`](internal/infrastructure/tilearchive) owns the on-disk layout:
 
 ```
 <data-root>/
@@ -199,10 +199,10 @@ An upload (`POST /maps/{id}/upload`, [`upload.go`](internal/delivery/http/handle
 If the archive fails to move, the upload still succeeds. The archive handlers fall back to zipping on the fly, and
 the next startup backfill rebuilds the archive.
 
-[`internal/mapdata`](internal/mapdata) deletes maps and versions for both the REST handlers and the sync worker.
-It deletes the rows first, so the map or version is gone as soon as that succeeds, then the files. Files that
-can't be removed come back as `ErrFilesLeft`, which callers log instead of failing on. Authorization, auditing and
-events are left to the caller.
+[`internal/usecase/mapdata`](internal/usecase/mapdata) deletes maps and versions for both the REST handlers and the
+sync worker. It deletes the rows first, so the map or version is gone as soon as that succeeds, then the files
+(through its `Files` port, which `tilearchive.DataRoot` implements). Files that can't be removed come back as
+`ErrFilesLeft`, which callers log instead of failing on. Authorization, auditing and events are left to the caller.
 
 ## Change propagation: audit log and realtime events
 
@@ -224,7 +224,8 @@ the same audit row and events as `Record`), and logs them:
 Rejected API-key or OIDC access tokens are only logged; signing in and out happens at the provider. Audit log entries
 older than `AUDIT_LOG_RETENTION` (365 days by default) are deleted daily.
 
-`events` has no dependencies on `store` or `handler`, so both can publish to it without an import cycle. Events
+`events` (in `usecase`) depends on `domain` only, so the store, the handlers and the sync workers can all publish to it
+without an import cycle. Events
 carry only identifiers, never entity data, so clients refetch through the permission-checked REST API. Publishing
 never blocks. A subscriber that falls behind gets a `resync` message instead.
 
@@ -235,13 +236,13 @@ their group is the target of a permission change. The connection is send-only. I
 
 ## Sync between instances
 
-[`internal/sync`](internal/sync) mirrors maps from other tile servers.
+[`internal/infrastructure/sync`](internal/infrastructure/sync) mirrors maps from other tile servers.
 
 - `Manager` reconciles `sync_remotes` rows into one worker goroutine per remote. It starts, stops and restarts
   workers when their config changes. `Reconcile` and `Trigger` let the admin API act on a remote immediately.
 - Each worker polls on an interval. A listener on the remote's `/ws` also triggers an extra run when something
   changes. That listener only speeds things up: the poll loop is what eventually makes the mirror consistent.
-- A remote's base URL must be `https://` (`httputil.ValidateBaseURL`), unless `SYNC_ALLOW_HTTP` allows plain
+- A remote's base URL must be `https://` (`domain.ValidateBaseURL`), unless `SYNC_ALLOW_HTTP` allows plain
   `http://`. Remotes saved before this check keep running, and the manager logs a warning when it starts one.
 - `Client` authenticates as an API key on the remote. Every request carries a new short-lived RS256 JWT, signed
   with this server's key pair, with this server's UUID as `kid` and the remote's UUID (read once from its `/version`)
@@ -256,7 +257,7 @@ their group is the target of a permission change. The connection is send-only. I
 
 ## Address server
 
-[`internal/addresssync`](internal/addresssync) connects to one address-serv instance, configured with
+[`internal/infrastructure/addresssync`](internal/infrastructure/addresssync) connects to one address-serv instance, configured with
 `ADDRESS_SERVER_URL` and an `asv_` API token. Without it, `/address-search` and `/address-reverse` answer 503 and `/version` reports
 `addressServerAvailable: false`, which hides the related UI.
 
@@ -278,15 +279,15 @@ their group is the target of a permission change. The connection is send-only. I
 
 ## MCP server
 
-[`internal/mcpserver`](internal/mcpserver) serves `/mcp`. Each tool is a thin adapter: it turns the call into an
+[`internal/delivery/http/mcpserver`](internal/delivery/http/mcpserver) serves `/mcp`. Each tool is a thin adapter: it turns the call into an
 in-process request against the existing REST handler, using the already-authenticated context. All map, version and
 grant authorization therefore stays in `handler` and `access`. What `mcpserver` adds is a check of the token's own
-scopes before a tool runs (`kittokens.GrantsOf`): read, write or delete access per area (`maps:read`,
+scopes before a tool runs (`domain.MCPGrantsOf`): read, write or delete access per area (`maps:read`,
 `layers:write`, `geo-objects:delete`, …), and whether the token may create maps (`maps:create`). A token holds none
 of these unless its owner granted them, and `kittokens.Authorizer` drops `maps:create` while its owner may not create
 maps; the REST handlers check everything else against the owner's current rights. Which maps a token reaches comes
 from its `map:<uuid>` scopes or `maps:*` (`access.Principal.MCPGrants`). A map a token limited to a list creates or
-copies is added to its scopes, written straight into tmd-kit's `mcp_token_scopes` (`store.AddMCPTokenScope`), as
+copies is added to its scopes, written straight into tmd-kit's `mcp_token_scopes` (`postgres.Store.AddMCPTokenScope`), as
 tmd-kit has no call for it.
 
 ## Frontend
@@ -307,29 +308,49 @@ changes. Which account the server resolved the token to comes from `GET /permiss
 
 ## Package map
 
+The packages follow the clean-architecture layout every TMD service uses (api's is the model):
+
+- `internal/domain`: the entities, their validation rules, the sentinel errors, and the vocabularies of the change
+  events and the MCP scopes. It imports no other package of the module. The entities carry `db` tags, since the
+  repository scans rows straight into them.
+- `internal/usecase`: the business rules and the ports they need, depending on `domain` only. The use cases live in
+  sub-packages; the package itself holds what the adapters and the delivery exchange beyond the entities
+  (`AccessToken`).
+- `internal/infrastructure`: the adapters to the outside (Postgres, the tile files, tmd-kit's tokens, the identity
+  provider, the address server, the other tile servers). They implement the use cases' ports, and import `domain`
+  and `usecase`, not the delivery.
+- `internal/delivery/http`: the router, the middleware, the handlers and the MCP server.
+- `cmd/tiles` wires them together; `internal/config` reads the environment.
+
+The handlers still run most of their logic against `postgres.Store` and `tilearchive` directly, and the router's
+`Config` names the adapters' types, so `delivery` imports `infrastructure`. Moving that logic behind use cases is a
+rewrite of the handlers rather than a move, and is left for later.
+
 | Package | Responsibility |
 | --- | --- |
-| `internal/config` | The environment variables: the `Config` struct, its defaults and validation |
 | `cmd/tiles` | Startup and shutdown, the `healthcheck` subcommand, the wiring of tmd-kit's logout, logoutbus, userbus and servicebus |
+| `internal/config` | The environment variables: the `Config` struct, its defaults and validation |
+| `internal/domain` | Entities, inputs and filters, permission flags, sentinel errors, name and color rules, change events, MCP scopes (`MCPGrants`), `ValidateBaseURL` |
+| `internal/usecase` | `AccessToken`, the identity an access token authenticates |
+| `internal/usecase/access` | Permission rules (`Policy`, `Principal`) and the test fake `accesstest` |
+| `internal/usecase/events` | Non-blocking fan-out of change events to subscribers (`Hub`) |
+| `internal/usecase/mapdata` | Deleting maps and versions across rows and files |
+| `internal/infrastructure/postgres` | Postgres persistence, schema migration (`migrations/`), read caches |
+| `internal/infrastructure/tilearchive` | Disk layout, extraction, tile index, bounds, archives, copies |
+| `internal/infrastructure/kittokens` | tmd-kit's API and MCP tokens for this server: the scope catalogue, the `Authorizer`, owner to account |
+| `internal/infrastructure/oidc` | OIDC access tokens, account provisioning, group sync |
+| `internal/infrastructure/sync` | Mirroring from remote instances |
+| `internal/infrastructure/addresssync` | Address search and pushing geo objects to an address server |
 | `internal/delivery/http` | The route table: every route, its auth guard, and the CORS wrapper |
-| `internal/store` | Postgres persistence, schema migration, read caches |
-| `internal/access` | Permission rules (`Policy`) and the test fake `accesstest` |
-| `internal/auth` | Bearer-token middleware (access tokens, API tokens, API-key JWTs), the read-only rule, MCP-token middleware |
-| `internal/kittokens` | tmd-kit's API and MCP tokens for this server: the MCP scopes, the `Authorizer`, owner to account |
-| `internal/auth/jwt` | Verifying API-key JWTs, reading the bearer token |
-| `internal/auth/oidc` | OIDC access tokens, account provisioning, group sync, the back-channel logout endpoint |
-| `internal/delivery/http/handler` | REST handlers (one file per resource) and `/ws` |
-| `internal/delivery/http/docs` | The OpenAPI spec, served at `/openapi.yaml` |
-| `internal/delivery/http/requestlog` | The request log middleware |
+| `internal/delivery/http/auth` | Bearer-token middleware (access tokens, API tokens, API-key JWTs), the read-only rule, MCP-token middleware, `PrincipalFromContext` |
+| `internal/delivery/http/auth/jwt` | Verifying API-key JWTs, reading the bearer token |
+| `internal/delivery/http/handler` | REST handlers (one file per resource), `/ws` and the back-channel logout endpoint |
 | `internal/delivery/http/handler/auditlog` | `Record`: the audit entry plus the change event for each mutation |
+| `internal/delivery/http/mcpserver` | MCP tools on top of the REST handlers |
+| `internal/delivery/http/httputil` | JSON I/O, path parameters, CORS, security headers, client-IP resolution |
+| `internal/delivery/http/requestlog` | The request log middleware |
 | `internal/delivery/http/spa` | Serving the embedded SPA |
-| `internal/events` | Non-blocking fan-out of change events to subscribers |
-| `internal/mapdata` | Deleting maps and versions across rows and files |
-| `internal/tilearchive` | Disk layout, extraction, tile index, bounds, archives, copies |
-| `internal/sync` | Mirroring from remote instances |
-| `internal/addresssync` | Address search and pushing geo objects to an address server |
-| `internal/mcpserver` | MCP tools on top of the REST handlers |
-| `internal/httputil` | JSON I/O, path parameters, CORS, security headers, client-IP resolution |
+| `internal/delivery/http/docs` | The OpenAPI spec, served at `/openapi.yaml` |
 
 The packages every TMD service shares come from [tmd-kit](https://github.com/Nils-witt/TMD-Kit):
 

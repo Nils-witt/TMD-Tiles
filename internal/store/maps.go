@@ -2,14 +2,13 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"strconv"
 	"time"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5"
 )
 
 // ErrMapNotFound reports a missing map.
@@ -26,56 +25,49 @@ var ErrMapVersionSynced = errors.New("map is synced from a remote")
 
 // MapRecord is a map.
 type MapRecord struct {
-	UUID           uuid.UUID `json:"uuid" gorm:"column:uuid;type:uuid;primaryKey"`
-	Name           string    `json:"name" gorm:"column:name;not null"`
-	Description    string    `json:"description" gorm:"column:description;not null;default:''"`
-	CurrentVersion string    `json:"currentVersion" gorm:"column:current_version;not null;default:''"`
+	UUID           uuid.UUID `json:"uuid" db:"uuid"`
+	Name           string    `json:"name" db:"name"`
+	Description    string    `json:"description" db:"description"`
+	CurrentVersion string    `json:"currentVersion" db:"current_version"`
 	// LastVersion includes deleted versions, so a number is never reused: tiles
 	// are cached immutably for a year, so a reused number would keep showing
 	// the deleted version's tiles.
-	LastVersion      int  `json:"-" gorm:"column:last_version;not null;default:0"`
-	VisibleToAll     bool `json:"visibleToAll" gorm:"column:visible_to_all;not null;default:false"`
-	AnonymousAllowed bool `json:"anonymousAllowed" gorm:"column:anonymous_allowed;not null;default:false"`
+	LastVersion      int  `json:"-" db:"last_version"`
+	VisibleToAll     bool `json:"visibleToAll" db:"visible_to_all"`
+	AnonymousAllowed bool `json:"anonymousAllowed" db:"anonymous_allowed"`
 	// AddressSyncEnabled pushes the current version's geo objects to the
 	// configured address server (see package addresssync).
-	AddressSyncEnabled bool      `json:"addressSyncEnabled" gorm:"column:address_sync_enabled;not null;default:false"`
-	CreatedAt          time.Time `json:"createdAt" gorm:"column:created_at;not null;default:now()"`
-	UpdatedAt          time.Time `json:"updatedAt" gorm:"column:updated_at;not null;default:now()"`
-	CreatedBy          string    `json:"createdBy" gorm:"column:created_by;not null"`
-	UpdatedBy          string    `json:"updatedBy" gorm:"column:updated_by;not null"`
-	// OwnerID and SyncRemoteID are never written through GORM but must exist
-	// for AutoMigrate to create the columns.
-	OwnerID int64 `json:"-" gorm:"column:owner_id;not null"`
+	AddressSyncEnabled bool      `json:"addressSyncEnabled" db:"address_sync_enabled"`
+	CreatedAt          time.Time `json:"createdAt" db:"created_at"`
+	UpdatedAt          time.Time `json:"updatedAt" db:"updated_at"`
+	CreatedBy          string    `json:"createdBy" db:"created_by"`
+	UpdatedBy          string    `json:"updatedBy" db:"updated_by"`
+	OwnerID            int64     `json:"-" db:"owner_id"`
 	// SyncRemoteID is nil for a local map. A synced map is read-only apart from
 	// its permissions and owner, since every sync would overwrite other
 	// changes.
-	SyncRemoteID *uuid.UUID `json:"syncRemoteId,omitempty" gorm:"column:sync_remote_id;type:uuid"`
-	// SyncRemoteName is scan-only, populated by mapOwnerJoin.
-	SyncRemoteName string `json:"syncRemoteName,omitempty" gorm:"->;-:migration;column:sync_remote_name"`
+	SyncRemoteID *uuid.UUID `json:"syncRemoteId,omitempty" db:"sync_remote_id"`
+	// SyncRemoteName is the sync remote's name, read through mapSelect.
+	SyncRemoteName string `json:"syncRemoteName,omitempty" db:"sync_remote_name"`
 	// Owner can do everything with the map regardless of grants. It starts out
-	// as CreatedBy but can be transferred. It is scan-only: stored as owner_id
-	// and read through mapOwnerJoin.
-	Owner string `json:"owner" gorm:"->;column:owner"`
+	// as CreatedBy but can be transferred. It is stored as owner_id and read
+	// through mapSelect.
+	Owner string `json:"owner" db:"owner"`
 }
 
-// TableName implements the gorm.Tabler interface.
-func (MapRecord) TableName() string { return "maps" }
+// mapSelect reads MapRecords with the owner's username and the sync remote's
+// name. The latter is a subquery so sync_remotes columns can't make a
+// condition's column ambiguous.
+const mapSelect = `SELECT maps.uuid, maps.name, maps.description, maps.current_version, maps.last_version,
+	maps.visible_to_all, maps.anonymous_allowed, maps.address_sync_enabled, maps.created_at, maps.updated_at,
+	maps.created_by, maps.updated_by, maps.owner_id, maps.sync_remote_id, owner_user.username AS owner,
+	COALESCE((SELECT sr.name FROM sync_remotes sr WHERE sr.id = maps.sync_remote_id), '') AS sync_remote_name
+	FROM maps JOIN users owner_user ON owner_user.id = maps.owner_id`
 
-// mapOwnerJoin selects the owner's username as "owner" and the sync remote's
-// name as "sync_remote_name". The latter is a subquery so sync_remotes columns
-// can't make MapFilter's unqualified ones ambiguous.
-func mapOwnerJoin(db *gorm.DB) *gorm.DB {
-	return db.Joins("JOIN users owner_user ON owner_user.id = maps.owner_id").
-		Select("maps.*, owner_user.username AS owner, " +
-			"COALESCE((SELECT sr.name FROM sync_remotes sr WHERE sr.id = maps.sync_remote_id), '') AS sync_remote_name")
-}
-
-// loadMapWithOwner takes db so callers inside a transaction can pass it.
-func loadMapWithOwner(ctx context.Context, db *gorm.DB, id uuid.UUID) (MapRecord, error) {
-	var m MapRecord
-
-	err := mapOwnerJoin(db.WithContext(ctx)).Where("maps.uuid = ?", id).Take(&m).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+// loadMapWithOwner takes q so callers inside a transaction can pass it.
+func loadMapWithOwner(ctx context.Context, q querier, id uuid.UUID) (MapRecord, error) {
+	m, err := queryOne[MapRecord](ctx, q, mapSelect+` WHERE maps.uuid = $1`, id)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return MapRecord{}, ErrMapNotFound
 	}
 
@@ -86,11 +78,11 @@ func loadMapWithOwner(ctx context.Context, db *gorm.DB, id uuid.UUID) (MapRecord
 	return m, nil
 }
 
-func lookupUserID(ctx context.Context, db *gorm.DB, username string) (int64, error) {
+func lookupUserID(ctx context.Context, q querier, username string) (int64, error) {
 	var id int64
 
-	err := db.WithContext(ctx).Model(&UserRecord{}).Select("id").Where("username = ?", username).Take(&id).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	err := q.QueryRow(ctx, `SELECT id FROM users WHERE username = $1`, username).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, ErrUserNotFound
 	}
 
@@ -132,7 +124,13 @@ func (s *Store) CreateMap(ctx context.Context, nm NewMap) (MapRecord, error) {
 		Owner:            nm.CreatedBy,
 	}
 
-	if err := s.db.WithContext(ctx).Create(&m).Error; err != nil {
+	err = s.db.QueryRow(ctx, `
+		INSERT INTO maps (uuid, name, description, current_version, visible_to_all, anonymous_allowed, created_by, updated_by, owner_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		RETURNING created_at, updated_at
+	`, m.UUID, m.Name, m.Description, m.CurrentVersion, m.VisibleToAll, m.AnonymousAllowed, m.CreatedBy, m.UpdatedBy, m.OwnerID).
+		Scan(&m.CreatedAt, &m.UpdatedAt)
+	if err != nil {
 		return MapRecord{}, fmt.Errorf("create map: %w", err)
 	}
 
@@ -148,26 +146,22 @@ type MapFilter struct {
 	AnonymousAllowed *bool
 }
 
-// Scope applies f's set filters as WHERE conditions.
-func (f MapFilter) Scope() func(*gorm.DB) *gorm.DB {
-	return func(db *gorm.DB) *gorm.DB {
-		if f.Name != "" {
-			db = db.Where("name ILIKE ?", "%"+f.Name+"%")
-		}
+// apply adds f's set filters to c.
+func (f MapFilter) apply(c *conds) {
+	if f.Name != "" {
+		c.add("maps.name ILIKE " + c.arg("%"+f.Name+"%"))
+	}
 
-		if f.CreatedBy != "" {
-			db = db.Where("created_by = ?", f.CreatedBy)
-		}
+	if f.CreatedBy != "" {
+		c.add("maps.created_by = " + c.arg(f.CreatedBy))
+	}
 
-		if f.VisibleToAll != nil {
-			db = db.Where("visible_to_all = ?", *f.VisibleToAll)
-		}
+	if f.VisibleToAll != nil {
+		c.add("maps.visible_to_all = " + c.arg(*f.VisibleToAll))
+	}
 
-		if f.AnonymousAllowed != nil {
-			db = db.Where("anonymous_allowed = ?", *f.AnonymousAllowed)
-		}
-
-		return db
+	if f.AnonymousAllowed != nil {
+		c.add("maps.anonymous_allowed = " + c.arg(*f.AnonymousAllowed))
 	}
 }
 
@@ -175,22 +169,22 @@ func (f MapFilter) Scope() func(*gorm.DB) *gorm.DB {
 // directly or through a group. bypassVisibility (is_admin, can_edit or
 // can_delete) returns every map.
 func (s *Store) ListMaps(ctx context.Context, username string, bypassVisibility bool, filter MapFilter) ([]MapRecord, error) {
-	maps := []MapRecord{}
+	var c conds
 
-	err := mapOwnerJoin(s.db.WithContext(ctx)).
-		Where(`(? OR visible_to_all OR owner_user.username = ? OR EXISTS (
+	user := c.arg(username)
+	c.add(`(` + c.arg(bypassVisibility) + `::boolean OR maps.visible_to_all OR owner_user.username = ` + user + ` OR EXISTS (
 			SELECT 1 FROM map_permissions mp
-			WHERE mp.map_uuid = maps.uuid AND mp.username = ?
+			WHERE mp.map_uuid = maps.uuid AND mp.username = ` + user + `
 			  AND (mp.can_view OR mp.can_edit OR mp.can_delete OR mp.can_edit_geo_objects OR mp.can_delete_geo_objects OR mp.can_view_all_versions)
 		) OR EXISTS (
 			SELECT 1 FROM group_map_permissions gmp
 			JOIN group_members gm ON gm.group_id = gmp.group_id
-			WHERE gmp.map_uuid = maps.uuid AND gm.username = ?
+			WHERE gmp.map_uuid = maps.uuid AND gm.username = ` + user + `
 			  AND (gmp.can_view OR gmp.can_edit OR gmp.can_delete OR gmp.can_edit_geo_objects OR gmp.can_delete_geo_objects OR gmp.can_view_all_versions)
-		))`, bypassVisibility, username, username, username).
-		Scopes(filter.Scope()).
-		Order("maps.created_at DESC").
-		Find(&maps).Error
+		))`)
+	filter.apply(&c)
+
+	maps, err := queryAll[MapRecord](ctx, s.db, mapSelect+c.where()+` ORDER BY maps.created_at DESC`, c.args...)
 	if err != nil {
 		return nil, fmt.Errorf("list maps: %w", err)
 	}
@@ -224,8 +218,8 @@ func (s *Store) GetCurrentVersion(ctx context.Context, id uuid.UUID) (string, er
 
 	var version string
 
-	err := s.db.WithContext(ctx).Model(&MapRecord{}).Select("current_version").Where("uuid = ?", id).Take(&version).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	err := s.db.QueryRow(ctx, `SELECT current_version FROM maps WHERE uuid = $1`, id).Scan(&version)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrMapNotFound
 	}
 
@@ -252,25 +246,16 @@ type MapUpdate struct {
 
 // UpdateMap returns ErrMapNotFound if id doesn't exist.
 func (s *Store) UpdateMap(ctx context.Context, id uuid.UUID, u MapUpdate) (MapRecord, error) {
-	columns := map[string]any{
-		colName:             u.Name,
-		"description":       u.Description,
-		"current_version":   u.CurrentVersion,
-		"visible_to_all":    u.VisibleToAll,
-		"anonymous_allowed": u.AnonymousAllowed,
-		colUpdatedBy:        u.UpdatedBy,
-		colUpdatedAt:        gorm.Expr("now()"),
-	}
-	if u.AddressSyncEnabled != nil {
-		columns["address_sync_enabled"] = *u.AddressSyncEnabled
+	tag, err := s.db.Exec(ctx, `
+		UPDATE maps SET name = $2, description = $3, current_version = $4, visible_to_all = $5, anonymous_allowed = $6,
+			address_sync_enabled = COALESCE($7, address_sync_enabled), updated_by = $8, updated_at = now()
+		WHERE uuid = $1
+	`, id, u.Name, u.Description, u.CurrentVersion, u.VisibleToAll, u.AnonymousAllowed, u.AddressSyncEnabled, u.UpdatedBy)
+	if err != nil {
+		return MapRecord{}, fmt.Errorf("update map: %w", err)
 	}
 
-	res := s.db.WithContext(ctx).Model(&MapRecord{}).Where("uuid = ?", id).Updates(columns)
-	if res.Error != nil {
-		return MapRecord{}, fmt.Errorf("update map: %w", res.Error)
-	}
-
-	if res.RowsAffected == 0 {
+	if tag.RowsAffected() == 0 {
 		return MapRecord{}, ErrMapNotFound
 	}
 
@@ -287,12 +272,12 @@ func (s *Store) UpdateMapOwner(ctx context.Context, id uuid.UUID, newOwner strin
 		return MapRecord{}, err
 	}
 
-	res := s.db.WithContext(ctx).Model(&MapRecord{}).Where("uuid = ?", id).Update("owner_id", ownerID)
-	if res.Error != nil {
-		return MapRecord{}, fmt.Errorf("update map owner: %w", res.Error)
+	tag, err := s.db.Exec(ctx, `UPDATE maps SET owner_id = $2 WHERE uuid = $1`, id, ownerID)
+	if err != nil {
+		return MapRecord{}, fmt.Errorf("update map owner: %w", err)
 	}
 
-	if res.RowsAffected == 0 {
+	if tag.RowsAffected() == 0 {
 		return MapRecord{}, ErrMapNotFound
 	}
 
@@ -308,42 +293,35 @@ func (s *Store) UpdateMapOwner(ctx context.Context, id uuid.UUID, newOwner strin
 func (s *Store) IncrementMapVersion(ctx context.Context, id uuid.UUID, updatedBy string, bounds *MapVersionBounds) (MapRecord, error) {
 	var m MapRecord
 
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var exists bool
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		var lastVersion int
 
-		err := tx.Raw(`SELECT true FROM maps WHERE uuid = ? FOR UPDATE`, id).Scan(&exists).Error
+		err := tx.QueryRow(ctx, `SELECT last_version FROM maps WHERE uuid = $1 FOR UPDATE`, id).Scan(&lastVersion)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrMapNotFound
+		}
+
 		if err != nil {
 			return fmt.Errorf("lock map: %w", err)
 		}
 
-		if !exists {
-			return ErrMapNotFound
-		}
-
-		var lastVersion int
-
-		if err := tx.Raw(`
-			SELECT GREATEST(
-				COALESCE(MAX(version::int), 0),
-				(SELECT last_version FROM maps WHERE uuid = ?)
-			) FROM map_versions WHERE map_uuid = ?
-		`, id, id).Scan(&lastVersion).Error; err != nil {
+		if err := tx.QueryRow(ctx, `
+			SELECT GREATEST(COALESCE(MAX(version::int), 0), $2::bigint) FROM map_versions WHERE map_uuid = $1
+		`, id, lastVersion).Scan(&lastVersion); err != nil {
 			return fmt.Errorf("get last map version: %w", err)
 		}
 
 		nextVersion := strconv.Itoa(lastVersion + 1)
 
-		res := tx.Model(&MapRecord{}).Where("uuid = ?", id).Updates(map[string]any{
-			"current_version": nextVersion,
-			"last_version":    lastVersion + 1,
-			colUpdatedBy:      updatedBy,
-			colUpdatedAt:      gorm.Expr("now()"),
-		})
-		if res.Error != nil {
-			return fmt.Errorf("update map version: %w", res.Error)
+		if _, err := tx.Exec(ctx, `
+			UPDATE maps SET current_version = $2, last_version = $3, updated_by = $4, updated_at = now() WHERE uuid = $1
+		`, id, nextVersion, lastVersion+1, updatedBy); err != nil {
+			return fmt.Errorf("update map version: %w", err)
 		}
 
-		if err := tx.Create(&mapVersionModel{MapUUID: id, Version: nextVersion, CreatedBy: updatedBy, Bounds: bounds}).Error; err != nil {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO map_versions (map_uuid, version, created_by, bounds) VALUES ($1, $2, $3, $4)
+		`, id, nextVersion, updatedBy, bounds); err != nil {
 			return fmt.Errorf("record map version: %w", err)
 		}
 
@@ -361,23 +339,13 @@ func (s *Store) IncrementMapVersion(ctx context.Context, id uuid.UUID, updatedBy
 	return m, nil
 }
 
-type mapVersionModel struct {
-	MapUUID   uuid.UUID         `gorm:"column:map_uuid;type:uuid;primaryKey"`
-	Version   string            `gorm:"column:version;primaryKey"`
-	CreatedAt time.Time         `gorm:"column:created_at;not null;default:now()"`
-	CreatedBy string            `gorm:"column:created_by;not null"`
-	Bounds    *MapVersionBounds `gorm:"column:bounds;type:jsonb"`
-}
-
-func (mapVersionModel) TableName() string { return "map_versions" }
-
 // MapVersionRecord is one version in a map's history.
 type MapVersionRecord struct {
-	Version   string    `json:"version"`
-	CreatedAt time.Time `json:"createdAt"`
-	CreatedBy string    `json:"createdBy"`
+	Version   string    `json:"version" db:"version"`
+	CreatedAt time.Time `json:"createdAt" db:"created_at"`
+	CreatedBy string    `json:"createdBy" db:"created_by"`
 	// Bounds is nil until computed.
-	Bounds *MapVersionBounds `json:"bounds,omitempty"`
+	Bounds *MapVersionBounds `json:"bounds,omitempty" db:"bounds"`
 }
 
 // ListMapVersions returns a map's versions, newest first, or ErrMapNotFound.
@@ -386,12 +354,9 @@ func (s *Store) ListMapVersions(ctx context.Context, id uuid.UUID) ([]MapVersion
 		return nil, err
 	}
 
-	versions := []MapVersionRecord{}
-
-	err := s.db.WithContext(ctx).Table("map_versions").
-		Where("map_uuid = ?", id).
-		Order("created_at DESC").
-		Find(&versions).Error
+	versions, err := queryAll[MapVersionRecord](ctx, s.db, `
+		SELECT version, created_at, created_by, bounds FROM map_versions WHERE map_uuid = $1 ORDER BY created_at DESC
+	`, id)
 	if err != nil {
 		return nil, fmt.Errorf("list map versions: %w", err)
 	}
@@ -413,14 +378,14 @@ func (s *Store) DeleteMapVersion(ctx context.Context, id uuid.UUID, version stri
 
 	var aliases []string
 
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var (
 			current      string
-			syncRemoteID uuid.NullUUID
+			syncRemoteID *uuid.UUID
 		)
 
-		err := tx.Raw(`SELECT current_version, sync_remote_id FROM maps WHERE uuid = ? FOR UPDATE`, id).Row().Scan(&current, &syncRemoteID)
-		if errors.Is(err, sql.ErrNoRows) {
+		err := tx.QueryRow(ctx, `SELECT current_version, sync_remote_id FROM maps WHERE uuid = $1 FOR UPDATE`, id).Scan(&current, &syncRemoteID)
+		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrMapNotFound
 		}
 
@@ -428,7 +393,7 @@ func (s *Store) DeleteMapVersion(ctx context.Context, id uuid.UUID, version stri
 			return fmt.Errorf("lock map: %w", err)
 		}
 
-		if syncRemoteID.Valid {
+		if syncRemoteID != nil {
 			return ErrMapVersionSynced
 		}
 
@@ -438,21 +403,22 @@ func (s *Store) DeleteMapVersion(ctx context.Context, id uuid.UUID, version stri
 
 		// The cascade removes the aliases; remember them to drop their cache
 		// entries.
-		if err := tx.Raw(`SELECT alias FROM map_version_aliases WHERE map_uuid = ? AND version = ?`, id, version).Scan(&aliases).Error; err != nil {
+		aliases, err = queryColumn[string](ctx, tx, `SELECT alias FROM map_version_aliases WHERE map_uuid = $1 AND version = $2`, id, version)
+		if err != nil {
 			return fmt.Errorf("list version aliases: %w", err)
 		}
 
-		res := tx.Exec(`DELETE FROM map_versions WHERE map_uuid = ? AND version = ?`, id, version)
-		if res.Error != nil {
-			return fmt.Errorf("delete map version: %w", res.Error)
+		tag, err := tx.Exec(ctx, `DELETE FROM map_versions WHERE map_uuid = $1 AND version = $2`, id, version)
+		if err != nil {
+			return fmt.Errorf("delete map version: %w", err)
 		}
 
-		if res.RowsAffected == 0 {
+		if tag.RowsAffected() == 0 {
 			return ErrMapVersionNotFound
 		}
 
 		// Keep the number retired even if it was the highest one.
-		if err := tx.Exec(`UPDATE maps SET last_version = GREATEST(last_version, ?) WHERE uuid = ?`, number, id).Error; err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE maps SET last_version = GREATEST(last_version, $2) WHERE uuid = $1`, id, number); err != nil {
 			return fmt.Errorf("retire map version number: %w", err)
 		}
 
@@ -472,12 +438,12 @@ func (s *Store) DeleteMapVersion(ctx context.Context, id uuid.UUID, version stri
 // DeleteMap deletes a map with its versions and grants, or returns
 // ErrMapNotFound.
 func (s *Store) DeleteMap(ctx context.Context, id uuid.UUID) error {
-	res := s.db.WithContext(ctx).Where("uuid = ?", id).Delete(&MapRecord{})
-	if res.Error != nil {
-		return fmt.Errorf("delete map: %w", res.Error)
+	tag, err := s.db.Exec(ctx, `DELETE FROM maps WHERE uuid = $1`, id)
+	if err != nil {
+		return fmt.Errorf("delete map: %w", err)
 	}
 
-	if res.RowsAffected == 0 {
+	if tag.RowsAffected() == 0 {
 		return ErrMapNotFound
 	}
 

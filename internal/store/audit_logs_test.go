@@ -38,7 +38,7 @@ func TestDeleteAuditLogsBefore(t *testing.T) {
 		}
 	}
 
-	mustExec(t, s, `UPDATE audit_logs SET occurred_at = ? WHERE entity_id = ?`, time.Now().Add(-48*time.Hour), oldID)
+	mustExec(t, s, `UPDATE audit_logs SET occurred_at = $1 WHERE entity_id = $2`, time.Now().Add(-48*time.Hour), oldID)
 
 	deleted, err := s.DeleteAuditLogsBefore(t.Context(), time.Now().Add(-24*time.Hour))
 	if err != nil {

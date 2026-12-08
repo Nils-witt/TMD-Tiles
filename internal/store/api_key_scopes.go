@@ -2,128 +2,24 @@ package store
 
 import (
 	"context"
-	"database/sql"
-	"database/sql/driver"
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5"
 )
 
 // ErrAPIKeyScopeInvalid reports a scope naming a map that doesn't exist.
 var ErrAPIKeyScopeInvalid = errors.New("map does not exist")
 
-// stringArray maps a Postgres TEXT[] column, hand-rolled to avoid depending on
-// github.com/lib/pq for the schema's only array column.
-type stringArray []string
-
-// Scan parses a Postgres array literal like `{a,"b,c",d}`. NULL scans as nil.
-func (a *stringArray) Scan(src any) error {
-	if src == nil {
-		*a = nil
-		return nil
-	}
-
-	var s string
-
-	switch v := src.(type) {
-	case string:
-		s = v
-	case []byte:
-		s = string(v)
-	default:
-		return fmt.Errorf("stringArray: unsupported scan type %T", src)
-	}
-
-	s = strings.TrimPrefix(strings.TrimSuffix(s, "}"), "{")
-	if s == "" {
-		*a = stringArray{}
-		return nil
-	}
-
-	var (
-		out     stringArray
-		cur     strings.Builder
-		quoted  bool
-		escaped bool
-	)
-
-	for _, r := range s {
-		switch {
-		case escaped:
-			cur.WriteRune(r)
-
-			escaped = false
-		case r == '\\' && quoted:
-			escaped = true
-		case r == '"':
-			quoted = !quoted
-		case r == ',' && !quoted:
-			out = append(out, cur.String())
-			cur.Reset()
-		default:
-			cur.WriteRune(r)
-		}
-	}
-
-	out = append(out, cur.String())
-	*a = out
-
-	return nil
-}
-
-// Value produces a Postgres array literal; nil becomes NULL.
-func (a stringArray) Value() (driver.Value, error) {
-	if a == nil {
-		return nil, nil
-	}
-
-	var b strings.Builder
-
-	b.WriteByte('{')
-
-	for i, s := range a {
-		if i > 0 {
-			b.WriteByte(',')
-		}
-
-		b.WriteByte('"')
-
-		for _, r := range s {
-			if r == '"' || r == '\\' {
-				b.WriteByte('\\')
-			}
-
-			b.WriteRune(r)
-		}
-
-		b.WriteByte('"')
-	}
-
-	b.WriteByte('}')
-
-	return b.String(), nil
-}
-
-type apiKeyScopeModel struct {
-	APIKeyID  uuid.UUID   `gorm:"column:api_key_id;type:uuid;primaryKey"`
-	MapUUID   uuid.UUID   `gorm:"column:map_uuid;type:uuid;primaryKey"`
-	Versions  stringArray `gorm:"column:versions;type:text[]"`
-	GrantedAt time.Time   `gorm:"column:granted_at;not null;default:now()"`
-}
-
-func (apiKeyScopeModel) TableName() string { return "api_key_scopes" }
-
 // APIKeyScopeRecord is one map in an API key's scope. Empty Versions means
 // every version.
 type APIKeyScopeRecord struct {
-	MapUUID   uuid.UUID `json:"mapUuid"`
-	Versions  []string  `json:"versions,omitempty"`
-	GrantedAt time.Time `json:"grantedAt"`
+	MapUUID   uuid.UUID `json:"mapUuid" db:"map_uuid"`
+	Versions  []string  `json:"versions,omitempty" db:"versions"`
+	GrantedAt time.Time `json:"grantedAt" db:"granted_at"`
 }
 
 // apiKeyScopeEntry is only cached for keys whose scoped flag is true.
@@ -139,24 +35,24 @@ type apiKeyScopeEntry struct {
 func (s *Store) SetAPIKeyScope(ctx context.Context, username string, apiKeyID, mapUUID uuid.UUID, versions []string) (APIKeyScopeRecord, error) {
 	rec := APIKeyScopeRecord{MapUUID: mapUUID, Versions: versions}
 
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		res := tx.Model(&APIKeyRecord{}).
-			Where("id = ? AND username = ? AND revoked_at IS NULL", apiKeyID, username).
-			Update("scoped", true)
-		if res.Error != nil {
-			return res.Error
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			UPDATE api_keys SET scoped = true WHERE id = $1 AND username = $2 AND revoked_at IS NULL
+		`, apiKeyID, username)
+		if err != nil {
+			return err
 		}
 
-		if res.RowsAffected == 0 {
+		if tag.RowsAffected() == 0 {
 			return ErrAPIKeyNotFound
 		}
 
-		return tx.Raw(`
+		return tx.QueryRow(ctx, `
 			INSERT INTO api_key_scopes (api_key_id, map_uuid, versions)
-			VALUES (?, ?, ?)
-			ON CONFLICT (api_key_id, map_uuid) DO UPDATE SET versions = ?, granted_at = now()
+			VALUES ($1, $2, $3)
+			ON CONFLICT (api_key_id, map_uuid) DO UPDATE SET versions = EXCLUDED.versions, granted_at = now()
 			RETURNING granted_at
-		`, apiKeyID, mapUUID, stringArray(versions), stringArray(versions)).Row().Scan(&rec.GrantedAt)
+		`, apiKeyID, mapUUID, versions).Scan(&rec.GrantedAt)
 	})
 	if err != nil {
 		if errors.Is(err, ErrAPIKeyNotFound) {
@@ -180,15 +76,16 @@ func (s *Store) SetAPIKeyScope(ctx context.Context, username string, apiKeyID, m
 // narrows access, never restores unrestricted access. It returns
 // ErrAPIKeyNotFound for a foreign key or a missing entry.
 func (s *Store) DeleteAPIKeyScope(ctx context.Context, username string, apiKeyID, mapUUID uuid.UUID) error {
-	res := s.db.WithContext(ctx).
-		Where("api_key_id = ? AND map_uuid = ? AND EXISTS (SELECT 1 FROM api_keys WHERE id = ? AND username = ? AND revoked_at IS NULL)",
-			apiKeyID, mapUUID, apiKeyID, username).
-		Delete(&apiKeyScopeModel{})
-	if res.Error != nil {
-		return fmt.Errorf("delete api key scope: %w", res.Error)
+	tag, err := s.db.Exec(ctx, `
+		DELETE FROM api_key_scopes
+		WHERE api_key_id = $1 AND map_uuid = $2
+		  AND EXISTS (SELECT 1 FROM api_keys WHERE id = $1 AND username = $3 AND revoked_at IS NULL)
+	`, apiKeyID, mapUUID, username)
+	if err != nil {
+		return fmt.Errorf("delete api key scope: %w", err)
 	}
 
-	if res.RowsAffected == 0 {
+	if tag.RowsAffected() == 0 {
 		return ErrAPIKeyNotFound
 	}
 
@@ -201,19 +98,21 @@ func (s *Store) DeleteAPIKeyScope(ctx context.Context, username string, apiKeyID
 // restoring unrestricted access. It returns ErrAPIKeyNotFound for a foreign
 // key.
 func (s *Store) ClearAPIKeyScope(ctx context.Context, username string, apiKeyID uuid.UUID) error {
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		res := tx.Model(&APIKeyRecord{}).
-			Where("id = ? AND username = ? AND revoked_at IS NULL", apiKeyID, username).
-			Update("scoped", false)
-		if res.Error != nil {
-			return res.Error
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			UPDATE api_keys SET scoped = false WHERE id = $1 AND username = $2 AND revoked_at IS NULL
+		`, apiKeyID, username)
+		if err != nil {
+			return err
 		}
 
-		if res.RowsAffected == 0 {
+		if tag.RowsAffected() == 0 {
 			return ErrAPIKeyNotFound
 		}
 
-		return tx.Where("api_key_id = ?", apiKeyID).Delete(&apiKeyScopeModel{}).Error
+		_, err = tx.Exec(ctx, `DELETE FROM api_key_scopes WHERE api_key_id = $1`, apiKeyID)
+
+		return err
 	})
 	if err != nil {
 		return fmt.Errorf("clear api key scope: %w", err)
@@ -228,22 +127,15 @@ func (s *Store) ClearAPIKeyScope(ctx context.Context, username string, apiKeyID 
 
 // ListAPIKeyScopes returns an empty slice for a foreign key.
 func (s *Store) ListAPIKeyScopes(ctx context.Context, username string, apiKeyID uuid.UUID) ([]APIKeyScopeRecord, error) {
-	// Only the model's stringArray can scan the text[] column.
-	var rows []apiKeyScopeModel
-
-	err := s.db.WithContext(ctx).Table("api_key_scopes s").
-		Joins("JOIN api_keys k ON k.id = s.api_key_id").
-		Where("s.api_key_id = ? AND k.username = ?", apiKeyID, username).
-		Order("s.granted_at ASC").
-		Select("s.map_uuid, s.versions, s.granted_at").
-		Find(&rows).Error
+	scopes, err := queryAll[APIKeyScopeRecord](ctx, s.db, `
+		SELECT s.map_uuid, s.versions, s.granted_at
+		FROM api_key_scopes s
+		JOIN api_keys k ON k.id = s.api_key_id
+		WHERE s.api_key_id = $1 AND k.username = $2
+		ORDER BY s.granted_at ASC
+	`, apiKeyID, username)
 	if err != nil {
 		return nil, fmt.Errorf("list api key scopes: %w", err)
-	}
-
-	scopes := make([]APIKeyScopeRecord, len(rows))
-	for i, r := range rows {
-		scopes[i] = APIKeyScopeRecord{MapUUID: r.MapUUID, Versions: []string(r.Versions), GrantedAt: r.GrantedAt}
 	}
 
 	return scopes, nil
@@ -261,10 +153,10 @@ func (s *Store) resolveAPIKeyMapScope(ctx context.Context, apiKeyID, mapID uuid.
 		return true, e, nil
 	}
 
-	var versions stringArray
+	var versions []string
 
-	err = s.db.WithContext(ctx).Raw(`SELECT versions FROM api_key_scopes WHERE api_key_id = ? AND map_uuid = ?`, apiKeyID, mapID).Row().Scan(&versions)
-	if errors.Is(err, sql.ErrNoRows) {
+	err = s.db.QueryRow(ctx, `SELECT versions FROM api_key_scopes WHERE api_key_id = $1 AND map_uuid = $2`, apiKeyID, mapID).Scan(&versions)
+	if errors.Is(err, pgx.ErrNoRows) {
 		entry = apiKeyScopeEntry{inScope: false}
 		s.apiKeyScopeCache.set(key, entry)
 
@@ -275,7 +167,7 @@ func (s *Store) resolveAPIKeyMapScope(ctx context.Context, apiKeyID, mapID uuid.
 		return true, apiKeyScopeEntry{}, fmt.Errorf("resolve api key map scope: %w", err)
 	}
 
-	entry = apiKeyScopeEntry{inScope: true, versions: []string(versions)}
+	entry = apiKeyScopeEntry{inScope: true, versions: versions}
 	s.apiKeyScopeCache.set(key, entry)
 
 	return true, entry, nil

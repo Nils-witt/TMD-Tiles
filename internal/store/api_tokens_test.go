@@ -137,7 +137,7 @@ func TestAPITokensDeletedWithUser(t *testing.T) {
 	}
 
 	var remaining int64
-	if err := s.db.WithContext(t.Context()).Model(&APITokenRecord{}).Where("username = ?", owner).Count(&remaining).Error; err != nil {
+	if err := s.db.QueryRow(t.Context(), `SELECT count(*) FROM api_tokens WHERE username = $1`, owner).Scan(&remaining); err != nil {
 		t.Fatalf("count api tokens: %v", err)
 	}
 

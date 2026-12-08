@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5"
 )
 
 // ErrSyncRemoteNotFound reports a missing sync remote.
@@ -18,29 +18,29 @@ var ErrSyncRemoteNotFound = errors.New("sync remote not found")
 // registers as an API key on the remote, so there's no per-remote secret to
 // store.
 type SyncRemote struct {
-	ID              uuid.UUID `json:"id" gorm:"column:id;type:uuid;primaryKey"`
-	Name            string    `json:"name" gorm:"column:name;not null"`
-	BaseURL         string    `json:"baseUrl" gorm:"column:base_url;not null"`
-	PollIntervalSec int       `json:"pollIntervalSec" gorm:"column:poll_interval_sec;not null"`
-	Enabled         bool      `json:"enabled" gorm:"column:enabled;not null"`
+	ID              uuid.UUID `json:"id" db:"id"`
+	Name            string    `json:"name" db:"name"`
+	BaseURL         string    `json:"baseUrl" db:"base_url"`
+	PollIntervalSec int       `json:"pollIntervalSec" db:"poll_interval_sec"`
+	Enabled         bool      `json:"enabled" db:"enabled"`
 	// SyncAllMaps false mirrors only the selection (see
 	// ListSyncRemoteSelectedMaps), plus unseen maps if SyncNewMaps is set.
-	SyncAllMaps bool `json:"syncAllMaps" gorm:"column:sync_all_maps;not null"`
+	SyncAllMaps bool `json:"syncAllMaps" db:"sync_all_maps"`
 	// SyncNewMaps mirrors unseen maps automatically when SyncAllMaps is false.
-	SyncNewMaps bool `json:"syncNewMaps" gorm:"column:sync_new_maps;not null;default:false"`
+	SyncNewMaps bool `json:"syncNewMaps" db:"sync_new_maps"`
 	// SyncGeoObjects also mirrors the synced maps' geo objects.
-	SyncGeoObjects bool       `json:"syncGeoObjects" gorm:"column:sync_geo_objects;not null;default:false"`
-	LastSyncAt     *time.Time `json:"lastSyncAt,omitempty" gorm:"column:last_sync_at"`
-	LastSyncStatus string     `json:"lastSyncStatus" gorm:"column:last_sync_status;not null;default:''"`
-	LastSyncError  string     `json:"lastSyncError,omitempty" gorm:"column:last_sync_error;not null;default:''"`
-	CreatedAt      time.Time  `json:"createdAt" gorm:"column:created_at;not null;default:now()"`
-	UpdatedAt      time.Time  `json:"updatedAt" gorm:"column:updated_at;not null;default:now()"`
-	CreatedBy      string     `json:"createdBy" gorm:"column:created_by;not null"`
-	UpdatedBy      string     `json:"updatedBy" gorm:"column:updated_by;not null"`
+	SyncGeoObjects bool       `json:"syncGeoObjects" db:"sync_geo_objects"`
+	LastSyncAt     *time.Time `json:"lastSyncAt,omitempty" db:"last_sync_at"`
+	LastSyncStatus string     `json:"lastSyncStatus" db:"last_sync_status"`
+	LastSyncError  string     `json:"lastSyncError,omitempty" db:"last_sync_error"`
+	CreatedAt      time.Time  `json:"createdAt" db:"created_at"`
+	UpdatedAt      time.Time  `json:"updatedAt" db:"updated_at"`
+	CreatedBy      string     `json:"createdBy" db:"created_by"`
+	UpdatedBy      string     `json:"updatedBy" db:"updated_by"`
 }
 
-// TableName implements the gorm.Tabler interface.
-func (SyncRemote) TableName() string { return "sync_remotes" }
+const syncRemoteColumns = `id, name, base_url, poll_interval_sec, enabled, sync_all_maps, sync_new_maps, sync_geo_objects,
+	last_sync_at, last_sync_status, last_sync_error, created_at, updated_at, created_by, updated_by`
 
 // SyncLogEntry is never persisted. It lives here so internal/delivery/http/handler can name
 // it without importing internal/sync.
@@ -68,20 +68,14 @@ type SyncRemoteInput struct {
 // CreateSyncRemote registers a remote. Its map selection is set separately with
 // SetSyncRemoteSelectedMaps.
 func (s *Store) CreateSyncRemote(ctx context.Context, in SyncRemoteInput) (SyncRemote, error) {
-	sr := SyncRemote{
-		ID:              uuid.Must(uuid.NewV7()),
-		Name:            in.Name,
-		BaseURL:         in.BaseURL,
-		PollIntervalSec: in.PollIntervalSec,
-		Enabled:         in.Enabled,
-		SyncAllMaps:     in.SyncAllMaps,
-		SyncNewMaps:     in.SyncNewMaps,
-		SyncGeoObjects:  in.SyncGeoObjects,
-		CreatedBy:       in.Actor,
-		UpdatedBy:       in.Actor,
-	}
-
-	if err := s.db.WithContext(ctx).Create(&sr).Error; err != nil {
+	sr, err := queryOne[SyncRemote](ctx, s.db, `
+		INSERT INTO sync_remotes (id, name, base_url, poll_interval_sec, enabled, sync_all_maps, sync_new_maps,
+			sync_geo_objects, created_by, updated_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
+		RETURNING `+syncRemoteColumns,
+		uuid.Must(uuid.NewV7()), in.Name, in.BaseURL, in.PollIntervalSec, in.Enabled, in.SyncAllMaps, in.SyncNewMaps,
+		in.SyncGeoObjects, in.Actor)
+	if err != nil {
 		return SyncRemote{}, fmt.Errorf("create sync remote: %w", err)
 	}
 
@@ -90,9 +84,8 @@ func (s *Store) CreateSyncRemote(ctx context.Context, in SyncRemoteInput) (SyncR
 
 // ListSyncRemotes returns every sync remote, oldest first.
 func (s *Store) ListSyncRemotes(ctx context.Context) ([]SyncRemote, error) {
-	remotes := []SyncRemote{}
-
-	if err := s.db.WithContext(ctx).Order("created_at ASC").Find(&remotes).Error; err != nil {
+	remotes, err := queryAll[SyncRemote](ctx, s.db, `SELECT `+syncRemoteColumns+` FROM sync_remotes ORDER BY created_at ASC`)
+	if err != nil {
 		return nil, fmt.Errorf("list sync remotes: %w", err)
 	}
 
@@ -101,10 +94,8 @@ func (s *Store) ListSyncRemotes(ctx context.Context) ([]SyncRemote, error) {
 
 // GetSyncRemote returns ErrSyncRemoteNotFound if id doesn't exist.
 func (s *Store) GetSyncRemote(ctx context.Context, id uuid.UUID) (SyncRemote, error) {
-	var sr SyncRemote
-
-	err := s.db.WithContext(ctx).Where("id = ?", id).Take(&sr).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	sr, err := queryOne[SyncRemote](ctx, s.db, `SELECT `+syncRemoteColumns+` FROM sync_remotes WHERE id = $1`, id)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return SyncRemote{}, ErrSyncRemoteNotFound
 	}
 
@@ -118,27 +109,17 @@ func (s *Store) GetSyncRemote(ctx context.Context, id uuid.UUID) (SyncRemote, er
 // UpdateSyncRemote returns ErrSyncRemoteNotFound if id doesn't exist. The map
 // selection is updated with SetSyncRemoteSelectedMaps.
 func (s *Store) UpdateSyncRemote(ctx context.Context, id uuid.UUID, in SyncRemoteInput) (SyncRemote, error) {
-	res := s.db.WithContext(ctx).Model(&SyncRemote{}).Where("id = ?", id).Updates(map[string]any{
-		colName:             in.Name,
-		"base_url":          in.BaseURL,
-		"poll_interval_sec": in.PollIntervalSec,
-		"enabled":           in.Enabled,
-		"sync_all_maps":     in.SyncAllMaps,
-		"sync_new_maps":     in.SyncNewMaps,
-		"sync_geo_objects":  in.SyncGeoObjects,
-		colUpdatedBy:        in.Actor,
-		colUpdatedAt:        gorm.Expr("now()"),
-	})
-	if res.Error != nil {
-		return SyncRemote{}, fmt.Errorf("update sync remote: %w", res.Error)
-	}
-
-	if res.RowsAffected == 0 {
+	sr, err := queryOne[SyncRemote](ctx, s.db, `
+		UPDATE sync_remotes SET name = $2, base_url = $3, poll_interval_sec = $4, enabled = $5, sync_all_maps = $6,
+			sync_new_maps = $7, sync_geo_objects = $8, updated_by = $9, updated_at = now()
+		WHERE id = $1
+		RETURNING `+syncRemoteColumns,
+		id, in.Name, in.BaseURL, in.PollIntervalSec, in.Enabled, in.SyncAllMaps, in.SyncNewMaps, in.SyncGeoObjects, in.Actor)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return SyncRemote{}, ErrSyncRemoteNotFound
 	}
 
-	var sr SyncRemote
-	if err := s.db.WithContext(ctx).Where("id = ?", id).Take(&sr).Error; err != nil {
+	if err != nil {
 		return SyncRemote{}, fmt.Errorf("update sync remote: %w", err)
 	}
 
@@ -148,12 +129,12 @@ func (s *Store) UpdateSyncRemote(ctx context.Context, id uuid.UUID, in SyncRemot
 // DeleteSyncRemote returns ErrSyncRemoteNotFound if id doesn't exist. Mirrored
 // maps keep their data.
 func (s *Store) DeleteSyncRemote(ctx context.Context, id uuid.UUID) error {
-	res := s.db.WithContext(ctx).Where("id = ?", id).Delete(&SyncRemote{})
-	if res.Error != nil {
-		return fmt.Errorf("delete sync remote: %w", res.Error)
+	tag, err := s.db.Exec(ctx, `DELETE FROM sync_remotes WHERE id = $1`, id)
+	if err != nil {
+		return fmt.Errorf("delete sync remote: %w", err)
 	}
 
-	if res.RowsAffected == 0 {
+	if tag.RowsAffected() == 0 {
 		return ErrSyncRemoteNotFound
 	}
 
@@ -163,11 +144,9 @@ func (s *Store) DeleteSyncRemote(ctx context.Context, id uuid.UUID) error {
 // SetSyncRemoteStatus ignores an unknown id, since the remote may have been
 // deleted mid-sync.
 func (s *Store) SetSyncRemoteStatus(ctx context.Context, id uuid.UUID, status, errMsg string, at time.Time) error {
-	err := s.db.WithContext(ctx).Model(&SyncRemote{}).Where("id = ?", id).Updates(map[string]any{
-		"last_sync_at":     at,
-		"last_sync_status": status,
-		"last_sync_error":  errMsg,
-	}).Error
+	_, err := s.db.Exec(ctx, `
+		UPDATE sync_remotes SET last_sync_at = $2, last_sync_status = $3, last_sync_error = $4 WHERE id = $1
+	`, id, at, status, errMsg)
 	if err != nil {
 		return fmt.Errorf("set sync remote status: %w", err)
 	}

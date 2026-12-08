@@ -3,12 +3,12 @@ package store
 import (
 	"context"
 	"crypto/rand"
-	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -18,8 +18,8 @@ import (
 func (s *Store) FindUserByOIDCSubject(ctx context.Context, subject string) (string, error) {
 	var username string
 
-	err := s.db.WithContext(ctx).Raw(`SELECT username FROM users WHERE oidc_subject = ?`, subject).Row().Scan(&username)
-	if errors.Is(err, sql.ErrNoRows) {
+	err := s.db.QueryRow(ctx, `SELECT username FROM users WHERE oidc_subject = $1`, subject).Scan(&username)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrUserNotFound
 	}
 
@@ -65,14 +65,19 @@ func (s *Store) CreateOIDCUser(ctx context.Context, preferredUsername, issuer, s
 	return u, nil
 }
 
+// oidcSubjectIndex is the baseline migration's unique index on
+// users.oidc_subject; its name tells a subject conflict from a username
+// conflict.
+const oidcSubjectIndex = "idx_users_oidc_subject_unique"
+
 func isOIDCSubjectConflict(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == oidcSubjectIndex
 }
 
 func (s *Store) userByOIDCSubject(ctx context.Context, subject string) (UserRecord, error) {
-	var u UserRecord
-	if err := s.db.WithContext(ctx).Where("oidc_subject = ?", subject).First(&u).Error; err != nil {
+	u, err := queryOne[UserRecord](ctx, s.db, `SELECT `+userColumns+` FROM users WHERE oidc_subject = $1`, subject)
+	if err != nil {
 		return UserRecord{}, fmt.Errorf("create oidc user: load existing account: %w", err)
 	}
 
@@ -82,9 +87,8 @@ func (s *Store) userByOIDCSubject(ctx context.Context, subject string) (UserReco
 // insertOIDCUser records the provisioning in the audit log once the account
 // exists.
 func (s *Store) insertOIDCUser(ctx context.Context, username, issuer, subject string) (UserRecord, error) {
-	u := UserRecord{Username: username, OIDCIssuer: issuer, OIDCSubject: subject}
-
-	if err := s.db.WithContext(ctx).Create(&u).Error; err != nil {
+	u, err := insertUser(ctx, s.db, UserRecord{Username: username, OIDCIssuer: issuer, OIDCSubject: subject})
+	if err != nil {
 		return UserRecord{}, err
 	}
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rsa"
 	"crypto/x509"
-	"database/sql"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -12,7 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5"
 )
 
 const minRSAKeyBits = 2048
@@ -32,20 +31,20 @@ var (
 // APIKeyRecord is an API key. ID is the JWT `kid` its holder signs with; only
 // the holder's public key is stored, never a secret.
 type APIKeyRecord struct {
-	ID           uuid.UUID  `json:"id" gorm:"column:id;type:uuid;primaryKey"`
-	PublicKeyPEM string     `json:"-" gorm:"column:public_key_pem;not null;default:''"`
-	Username     string     `json:"username" gorm:"column:username;not null"`
-	Name         string     `json:"name" gorm:"column:name;not null;default:''"`
-	CreatedAt    time.Time  `json:"createdAt" gorm:"column:created_at;not null;default:now()"`
-	CreatedBy    string     `json:"createdBy" gorm:"column:created_by;not null"`
-	LastUsedAt   *time.Time `json:"lastUsedAt,omitempty" gorm:"column:last_used_at"`
-	RevokedAt    *time.Time `json:"-" gorm:"column:revoked_at"`
+	ID           uuid.UUID  `json:"id" db:"id"`
+	PublicKeyPEM string     `json:"-" db:"public_key_pem"`
+	Username     string     `json:"username" db:"username"`
+	Name         string     `json:"name" db:"name"`
+	CreatedAt    time.Time  `json:"createdAt" db:"created_at"`
+	CreatedBy    string     `json:"createdBy" db:"created_by"`
+	LastUsedAt   *time.Time `json:"lastUsedAt,omitempty" db:"last_used_at"`
+	RevokedAt    *time.Time `json:"-" db:"revoked_at"`
 	// Scoped, once true, only ever narrows access (see api_key_scopes.go).
-	Scoped bool `json:"scoped" gorm:"column:scoped;not null;default:false"`
+	Scoped bool `json:"scoped" db:"scoped"`
 }
 
-// TableName implements the gorm.Tabler interface.
-func (APIKeyRecord) TableName() string { return "api_keys" }
+//nolint:gosec // G101: column names, not a credential
+const apiKeyColumns = "id, public_key_pem, username, name, created_at, created_by, last_used_at, revoked_at, scoped"
 
 // validateRSAPublicKeyPEM expects PKIX, as produced by
 // x509.MarshalPKIXPublicKey.
@@ -86,7 +85,11 @@ func (s *Store) CreateAPIKey(ctx context.Context, username, name, createdBy, pub
 		CreatedBy:    createdBy,
 	}
 
-	if err := s.db.WithContext(ctx).Create(&rec).Error; err != nil {
+	err := s.db.QueryRow(ctx, `
+		INSERT INTO api_keys (id, public_key_pem, username, name, created_by) VALUES ($1, $2, $3, $4, $5)
+		RETURNING created_at
+	`, rec.ID, rec.PublicKeyPEM, rec.Username, rec.Name, rec.CreatedBy).Scan(&rec.CreatedAt)
+	if err != nil {
 		if isPgErrCode(err, "23503") {
 			return APIKeyRecord{}, ErrUserNotFound
 		}
@@ -103,12 +106,9 @@ func (s *Store) CreateAPIKey(ctx context.Context, username, name, createdBy, pub
 
 // ListAPIKeys returns username's non-revoked API keys, newest first.
 func (s *Store) ListAPIKeys(ctx context.Context, username string) ([]APIKeyRecord, error) {
-	keys := []APIKeyRecord{}
-
-	err := s.db.WithContext(ctx).
-		Where("username = ? AND revoked_at IS NULL", username).
-		Order("created_at DESC").
-		Find(&keys).Error
+	keys, err := queryAll[APIKeyRecord](ctx, s.db, `
+		SELECT `+apiKeyColumns+` FROM api_keys WHERE username = $1 AND revoked_at IS NULL ORDER BY created_at DESC
+	`, username)
 	if err != nil {
 		return nil, fmt.Errorf("list api keys: %w", err)
 	}
@@ -119,14 +119,14 @@ func (s *Store) ListAPIKeys(ctx context.Context, username string) ([]APIKeyRecor
 // RevokeAPIKey returns ErrAPIKeyNotFound unless id is username's and not yet
 // revoked.
 func (s *Store) RevokeAPIKey(ctx context.Context, username string, id uuid.UUID) error {
-	res := s.db.WithContext(ctx).Model(&APIKeyRecord{}).
-		Where("id = ? AND username = ? AND revoked_at IS NULL", id, username).
-		Update("revoked_at", gorm.Expr("now()"))
-	if res.Error != nil {
-		return fmt.Errorf("revoke api key: %w", res.Error)
+	tag, err := s.db.Exec(ctx, `
+		UPDATE api_keys SET revoked_at = now() WHERE id = $1 AND username = $2 AND revoked_at IS NULL
+	`, id, username)
+	if err != nil {
+		return fmt.Errorf("revoke api key: %w", err)
 	}
 
-	if res.RowsAffected == 0 {
+	if tag.RowsAffected() == 0 {
 		return ErrAPIKeyNotFound
 	}
 
@@ -152,10 +152,10 @@ func (s *Store) ResolveAPIKeySigningKey(ctx context.Context, keyID uuid.UUID) (u
 
 	var scoped bool
 
-	err = s.db.WithContext(ctx).Raw(`
-		SELECT username, public_key_pem, scoped FROM api_keys WHERE id = ? AND revoked_at IS NULL
-	`, keyID).Row().Scan(&username, &publicKeyPEM, &scoped)
-	if errors.Is(err, sql.ErrNoRows) {
+	err = s.db.QueryRow(ctx, `
+		SELECT username, public_key_pem, scoped FROM api_keys WHERE id = $1 AND revoked_at IS NULL
+	`, keyID).Scan(&username, &publicKeyPEM, &scoped)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", ErrInvalidAPIKey
 	}
 
@@ -178,8 +178,8 @@ func (s *Store) apiKeyScopedFlag(ctx context.Context, apiKeyID uuid.UUID) (bool,
 
 	var scoped bool
 
-	err := s.db.WithContext(ctx).Raw(`SELECT scoped FROM api_keys WHERE id = ? AND revoked_at IS NULL`, apiKeyID).Row().Scan(&scoped)
-	if errors.Is(err, sql.ErrNoRows) {
+	err := s.db.QueryRow(ctx, `SELECT scoped FROM api_keys WHERE id = $1 AND revoked_at IS NULL`, apiKeyID).Scan(&scoped)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return false, ErrInvalidAPIKey
 	}
 
@@ -193,8 +193,7 @@ func (s *Store) apiKeyScopedFlag(ctx context.Context, apiKeyID uuid.UUID) (bool,
 // TouchAPIKeyLastUsed only logs a failure: it's observability and must never
 // fail an authenticated request.
 func (s *Store) TouchAPIKeyLastUsed(ctx context.Context, id uuid.UUID) {
-	err := s.db.WithContext(ctx).Exec(`UPDATE api_keys SET last_used_at = now() WHERE id = ?`, id).Error
-	if err != nil {
+	if _, err := s.db.Exec(ctx, `UPDATE api_keys SET last_used_at = now() WHERE id = $1`, id); err != nil {
 		slog.Warn("failed to touch api key last_used_at", "api_key_id", id, "error", err)
 	}
 }

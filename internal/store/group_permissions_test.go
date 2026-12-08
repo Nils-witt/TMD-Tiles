@@ -45,13 +45,19 @@ func uniqueName(prefix string) string {
 	return prefix + "-" + uuid.NewString()[:8]
 }
 
+func mustExec(t *testing.T, s *Store, sql string, args ...any) {
+	t.Helper()
+
+	if _, err := s.db.Exec(t.Context(), sql, args...); err != nil {
+		t.Fatalf("exec %q: %v", sql, err)
+	}
+}
+
 // mustCreateUser inserts an OIDC account with perms.
 func mustCreateUser(t *testing.T, s *Store, perms Permissions) string {
 	t.Helper()
 
-	// An OIDC subject keeps Migrate's deleteLocalUsers, which other test
-	// binaries run against the same database, from deleting the account.
-	u := UserRecord{
+	u, err := insertUser(t.Context(), s.db, UserRecord{
 		Username:            uniqueName("user"),
 		OIDCIssuer:          "https://idp.example.com",
 		OIDCSubject:         uniqueName("subject"),
@@ -63,8 +69,8 @@ func mustCreateUser(t *testing.T, s *Store, perms Permissions) string {
 		CanViewAll:          perms.CanViewAll,
 		CanViewAllVersions:  perms.CanViewAllVersions,
 		IsAdmin:             perms.IsAdmin,
-	}
-	if err := s.db.WithContext(t.Context()).Create(&u).Error; err != nil {
+	})
+	if err != nil {
 		t.Fatalf("insert user: %v", err)
 	}
 

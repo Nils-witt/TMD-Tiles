@@ -28,13 +28,14 @@ type SyncedMap struct {
 func (s *Store) UpsertSyncedMap(ctx context.Context, sm SyncedMap) (MapRecord, error) {
 	// owner_id is only set on insert, so a local ownership transfer survives
 	// later syncs.
-	err := s.db.WithContext(ctx).Exec(`
+	_, err := s.db.Exec(ctx, `
 		INSERT INTO maps (uuid, name, description, current_version, visible_to_all, anonymous_allowed, sync_remote_id, created_by, updated_by, owner_id)
-		VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, (SELECT id FROM users WHERE username = ?))
+		VALUES ($1, $2, $3, '', $4, $5, $6, $7, $7, (SELECT id FROM users WHERE username = $7))
 		ON CONFLICT (uuid) DO UPDATE
-		SET name = ?, description = ?, visible_to_all = ?, anonymous_allowed = ?, sync_remote_id = ?, updated_by = ?, updated_at = now()
-	`, sm.ID, sm.Name, sm.Description, sm.VisibleToAll, sm.AnonymousAllowed, sm.SyncRemoteID, sm.Actor, sm.Actor, sm.Actor,
-		sm.Name, sm.Description, sm.VisibleToAll, sm.AnonymousAllowed, sm.SyncRemoteID, sm.Actor).Error
+		SET name = EXCLUDED.name, description = EXCLUDED.description, visible_to_all = EXCLUDED.visible_to_all,
+			anonymous_allowed = EXCLUDED.anonymous_allowed, sync_remote_id = EXCLUDED.sync_remote_id,
+			updated_by = EXCLUDED.updated_by, updated_at = now()
+	`, sm.ID, sm.Name, sm.Description, sm.VisibleToAll, sm.AnonymousAllowed, sm.SyncRemoteID, sm.Actor)
 	if err != nil {
 		return MapRecord{}, fmt.Errorf("upsert synced map: %w", err)
 	}
@@ -48,11 +49,7 @@ func (s *Store) UpsertSyncedMap(ctx context.Context, sm SyncedMap) (MapRecord, e
 // ListSyncedMapIDs includes maps the remote's selection no longer covers: they
 // stay mirrored until the remote stops listing them.
 func (s *Store) ListSyncedMapIDs(ctx context.Context, remoteID uuid.UUID) ([]uuid.UUID, error) {
-	ids := []uuid.UUID{}
-
-	err := s.db.WithContext(ctx).Model(&MapRecord{}).
-		Where("sync_remote_id = ?", remoteID).
-		Pluck("uuid", &ids).Error
+	ids, err := queryColumn[uuid.UUID](ctx, s.db, `SELECT uuid FROM maps WHERE sync_remote_id = $1`, remoteID)
 	if err != nil {
 		return nil, fmt.Errorf("list synced map ids: %w", err)
 	}
@@ -64,7 +61,7 @@ func (s *Store) ListSyncedMapIDs(ctx context.Context, remoteID uuid.UUID) ([]uui
 func (s *Store) HasMapVersion(ctx context.Context, id uuid.UUID, version string) (bool, error) {
 	var exists bool
 
-	err := s.db.WithContext(ctx).Raw(`SELECT EXISTS(SELECT 1 FROM map_versions WHERE map_uuid = ? AND version = ?)`, id, version).Row().Scan(&exists)
+	err := s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM map_versions WHERE map_uuid = $1 AND version = $2)`, id, version).Scan(&exists)
 	if err != nil {
 		return false, fmt.Errorf("check map version: %w", err)
 	}
@@ -76,11 +73,11 @@ func (s *Store) HasMapVersion(ctx context.Context, id uuid.UUID, version string)
 // createdBy, and does nothing if the version exists, so it is safe after a
 // crash mid-sync. bounds is computed locally, not trusted from the remote.
 func (s *Store) RecordSyncedMapVersion(ctx context.Context, id uuid.UUID, version, createdBy string, createdAt time.Time, bounds *MapVersionBounds) error {
-	err := s.db.WithContext(ctx).Exec(`
+	_, err := s.db.Exec(ctx, `
 		INSERT INTO map_versions (map_uuid, version, created_by, created_at, bounds)
-		VALUES (?, ?, ?, ?, ?)
+		VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (map_uuid, version) DO NOTHING
-	`, id, version, createdBy, createdAt, bounds).Error
+	`, id, version, createdBy, createdAt, bounds)
 	if err != nil {
 		return fmt.Errorf("record synced map version: %w", err)
 	}
@@ -96,17 +93,17 @@ var ErrSyncedVersionNotRecorded = errors.New("version not recorded locally")
 // recorded locally. A remote whose current version races ahead of the download
 // is picked up on a later tick.
 func (s *Store) SetSyncedCurrentVersion(ctx context.Context, id uuid.UUID, version string) error {
-	res := s.db.WithContext(ctx).Exec(`
-		UPDATE maps SET current_version = ?, updated_at = now()
-		WHERE uuid = ? AND EXISTS (
-			SELECT 1 FROM map_versions WHERE map_uuid = ? AND version = ?
+	tag, err := s.db.Exec(ctx, `
+		UPDATE maps SET current_version = $2, updated_at = now()
+		WHERE uuid = $1 AND EXISTS (
+			SELECT 1 FROM map_versions WHERE map_uuid = $1 AND version = $2
 		)
-	`, version, id, id, version)
-	if res.Error != nil {
-		return fmt.Errorf("set synced current version: %w", res.Error)
+	`, id, version)
+	if err != nil {
+		return fmt.Errorf("set synced current version: %w", err)
 	}
 
-	if res.RowsAffected == 0 {
+	if tag.RowsAffected() == 0 {
 		return ErrSyncedVersionNotRecorded
 	}
 

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5"
 )
 
 var (
@@ -19,30 +19,30 @@ var (
 
 // GeoObjectRecord is a point of interest attached to a specific map version.
 type GeoObjectRecord struct {
-	UUID       uuid.UUID `json:"uuid" gorm:"column:uuid;type:uuid;primaryKey"`
-	MapUUID    uuid.UUID `json:"mapUuid" gorm:"column:map_uuid;type:uuid;not null;index:idx_geo_objects_map_version"`
-	Version    string    `json:"version" gorm:"column:version;not null;index:idx_geo_objects_map_version"`
-	Name       string    `json:"name" gorm:"column:name;not null"`
-	ExternalID string    `json:"externalId" gorm:"column:external_id;not null;default:''"`
-	Latitude   float64   `json:"latitude" gorm:"column:latitude;not null"`
-	Longitude  float64   `json:"longitude" gorm:"column:longitude;not null"`
-	Street     string    `json:"street" gorm:"column:street;not null;default:''"`
+	UUID       uuid.UUID `json:"uuid" db:"uuid"`
+	MapUUID    uuid.UUID `json:"mapUuid" db:"map_uuid"`
+	Version    string    `json:"version" db:"version"`
+	Name       string    `json:"name" db:"name"`
+	ExternalID string    `json:"externalId" db:"external_id"`
+	Latitude   float64   `json:"latitude" db:"latitude"`
+	Longitude  float64   `json:"longitude" db:"longitude"`
+	Street     string    `json:"street" db:"street"`
 	// HouseNumber's column is "housenumber", not the default snake_case.
-	HouseNumber  string    `json:"housenumber" gorm:"column:housenumber;not null;default:''"`
-	Postcode     string    `json:"postcode" gorm:"column:postcode;not null;default:''"`
-	City         string    `json:"city" gorm:"column:city;not null;default:''"`
-	CityDistrict string    `json:"cityDistrict" gorm:"column:city_district;not null;default:''"`
-	CreatedAt    time.Time `json:"createdAt" gorm:"column:created_at;not null;default:now()"`
-	UpdatedAt    time.Time `json:"updatedAt" gorm:"column:updated_at;not null;default:now()"`
-	CreatedBy    string    `json:"createdBy" gorm:"column:created_by;not null"`
-	UpdatedBy    string    `json:"updatedBy" gorm:"column:updated_by;not null"`
+	HouseNumber  string    `json:"housenumber" db:"housenumber"`
+	Postcode     string    `json:"postcode" db:"postcode"`
+	City         string    `json:"city" db:"city"`
+	CityDistrict string    `json:"cityDistrict" db:"city_district"`
+	CreatedAt    time.Time `json:"createdAt" db:"created_at"`
+	UpdatedAt    time.Time `json:"updatedAt" db:"updated_at"`
+	CreatedBy    string    `json:"createdBy" db:"created_by"`
+	UpdatedBy    string    `json:"updatedBy" db:"updated_by"`
 	// Groups has no column: it's read from and written to
 	// geo_object_group_members.
-	Groups []string `json:"groups" gorm:"-"`
+	Groups []string `json:"groups" db:"-"`
 }
 
-// TableName implements the gorm.Tabler interface.
-func (GeoObjectRecord) TableName() string { return "geo_objects" }
+const geoObjectColumns = `uuid, map_uuid, version, name, external_id, latitude, longitude, street, housenumber,
+	postcode, city, city_district, created_at, updated_at, created_by, updated_by`
 
 // GeoObjectInput holds the writable fields of a geo object for
 // CreateGeoObject and UpdateGeoObject.
@@ -65,29 +65,23 @@ type GeoObjectInput struct {
 // CreateGeoObject returns ErrGeoObjectInvalid for an unknown map version and
 // ErrGeoObjectGroupInvalid for an unknown group.
 func (s *Store) CreateGeoObject(ctx context.Context, mapID uuid.UUID, version string, in GeoObjectInput) (GeoObjectRecord, error) {
-	g := GeoObjectRecord{
-		UUID:         uuid.Must(uuid.NewV7()),
-		MapUUID:      mapID,
-		Version:      version,
-		Name:         in.Name,
-		ExternalID:   in.ExternalID,
-		Latitude:     in.Latitude,
-		Longitude:    in.Longitude,
-		Street:       in.Street,
-		HouseNumber:  in.HouseNumber,
-		Postcode:     in.Postcode,
-		City:         in.City,
-		CityDistrict: in.CityDistrict,
-		CreatedBy:    in.Actor,
-		UpdatedBy:    in.Actor,
-	}
+	var g GeoObjectRecord
 
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(&g).Error; err != nil {
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		var err error
+
+		g, err = queryOne[GeoObjectRecord](ctx, tx, `
+			INSERT INTO geo_objects (uuid, map_uuid, version, name, external_id, latitude, longitude, street, housenumber,
+				postcode, city, city_district, created_by, updated_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13)
+			RETURNING `+geoObjectColumns,
+			uuid.Must(uuid.NewV7()), mapID, version, in.Name, in.ExternalID, in.Latitude, in.Longitude, in.Street,
+			in.HouseNumber, in.Postcode, in.City, in.CityDistrict, in.Actor)
+		if err != nil {
 			return err
 		}
 
-		return replaceGeoObjectGroups(tx, mapID, version, g.UUID, in.Groups)
+		return replaceGeoObjectGroups(ctx, tx, mapID, version, g.UUID, in.Groups)
 	})
 	if err != nil {
 		if errors.Is(err, ErrGeoObjectGroupInvalid) {
@@ -107,7 +101,7 @@ func (s *Store) CreateGeoObject(ctx context.Context, mapID uuid.UUID, version st
 }
 
 // GeoObjectFilter filters ListGeoObjects. Its bounding box must be set whole
-// or not at all, which the handler enforces; Scope only checks MinLat.
+// or not at all, which the handler enforces; apply only checks MinLat.
 type GeoObjectFilter struct {
 	Name         string // substring, case-insensitive
 	ExternalID   string // exact match
@@ -120,55 +114,43 @@ type GeoObjectFilter struct {
 	MinLat, MaxLat, MinLon, MaxLon *float64
 }
 
-// Scope applies f's set filters as WHERE conditions.
-func (f GeoObjectFilter) Scope() func(*gorm.DB) *gorm.DB {
-	return func(db *gorm.DB) *gorm.DB {
-		if f.Name != "" {
-			db = db.Where("name ILIKE ?", "%"+f.Name+"%")
+// apply adds f's set filters to c.
+func (f GeoObjectFilter) apply(c *conds) {
+	substrings := []struct{ column, value string }{
+		{"name", f.Name}, {"street", f.Street}, {"city", f.City}, {"city_district", f.CityDistrict},
+	}
+	for _, sub := range substrings {
+		if sub.value != "" {
+			c.add(sub.column + " ILIKE " + c.arg("%"+sub.value+"%"))
 		}
+	}
 
-		if f.ExternalID != "" {
-			db = db.Where("external_id = ?", f.ExternalID)
+	exact := []struct{ column, value string }{
+		{"external_id", f.ExternalID}, {"postcode", f.Postcode}, {"created_by", f.CreatedBy},
+	}
+	for _, e := range exact {
+		if e.value != "" {
+			c.add(e.column + " = " + c.arg(e.value))
 		}
+	}
 
-		if f.Street != "" {
-			db = db.Where("street ILIKE ?", "%"+f.Street+"%")
-		}
-
-		if f.Postcode != "" {
-			db = db.Where("postcode = ?", f.Postcode)
-		}
-
-		if f.City != "" {
-			db = db.Where("city ILIKE ?", "%"+f.City+"%")
-		}
-
-		if f.CityDistrict != "" {
-			db = db.Where("city_district ILIKE ?", "%"+f.CityDistrict+"%")
-		}
-
-		if f.CreatedBy != "" {
-			db = db.Where("created_by = ?", f.CreatedBy)
-		}
-
-		if f.MinLat != nil {
-			db = db.Where("latitude BETWEEN ? AND ? AND longitude BETWEEN ? AND ?", *f.MinLat, *f.MaxLat, *f.MinLon, *f.MaxLon)
-		}
-
-		return db
+	if f.MinLat != nil {
+		c.add("latitude BETWEEN " + c.arg(*f.MinLat) + " AND " + c.arg(*f.MaxLat) +
+			" AND longitude BETWEEN " + c.arg(*f.MinLon) + " AND " + c.arg(*f.MaxLon))
 	}
 }
 
 // ListGeoObjects returns the geo objects of mapID's version matching filter,
 // oldest first.
 func (s *Store) ListGeoObjects(ctx context.Context, mapID uuid.UUID, version string, filter GeoObjectFilter) ([]GeoObjectRecord, error) {
-	objects := []GeoObjectRecord{}
+	var c conds
 
-	err := s.db.WithContext(ctx).
-		Where("map_uuid = ? AND version = ?", mapID, version).
-		Scopes(filter.Scope()).
-		Order("created_at ASC").
-		Find(&objects).Error
+	c.add("map_uuid = " + c.arg(mapID))
+	c.add("version = " + c.arg(version))
+	filter.apply(&c)
+
+	objects, err := queryAll[GeoObjectRecord](ctx, s.db,
+		`SELECT `+geoObjectColumns+` FROM geo_objects`+c.where()+` ORDER BY created_at ASC`, c.args...)
 	if err != nil {
 		return nil, fmt.Errorf("list geo objects: %w", err)
 	}
@@ -187,10 +169,8 @@ func (s *Store) ListGeoObjects(ctx context.Context, mapID uuid.UUID, version str
 
 // GetGeoObject returns ErrGeoObjectNotFound if id doesn't exist.
 func (s *Store) GetGeoObject(ctx context.Context, id uuid.UUID) (GeoObjectRecord, error) {
-	var g GeoObjectRecord
-
-	err := s.db.WithContext(ctx).Where("uuid = ?", id).Take(&g).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	g, err := queryOne[GeoObjectRecord](ctx, s.db, `SELECT `+geoObjectColumns+` FROM geo_objects WHERE uuid = $1`, id)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return GeoObjectRecord{}, ErrGeoObjectNotFound
 	}
 
@@ -215,35 +195,25 @@ func (s *Store) GetGeoObject(ctx context.Context, id uuid.UUID) (GeoObjectRecord
 func (s *Store) UpdateGeoObject(ctx context.Context, mapID uuid.UUID, version string, id uuid.UUID, in GeoObjectInput) (GeoObjectRecord, error) {
 	var g GeoObjectRecord
 
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		res := tx.Model(&GeoObjectRecord{}).
-			Where("uuid = ? AND map_uuid = ? AND version = ?", id, mapID, version).
-			Updates(map[string]any{
-				colName:         in.Name,
-				"external_id":   in.ExternalID,
-				"latitude":      in.Latitude,
-				"longitude":     in.Longitude,
-				"street":        in.Street,
-				"housenumber":   in.HouseNumber,
-				"postcode":      in.Postcode,
-				"city":          in.City,
-				"city_district": in.CityDistrict,
-				colUpdatedBy:    in.Actor,
-				colUpdatedAt:    gorm.Expr("now()"),
-			})
-		if res.Error != nil {
-			return res.Error
-		}
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		var err error
 
-		if res.RowsAffected == 0 {
+		g, err = queryOne[GeoObjectRecord](ctx, tx, `
+			UPDATE geo_objects SET name = $4, external_id = $5, latitude = $6, longitude = $7, street = $8,
+				housenumber = $9, postcode = $10, city = $11, city_district = $12, updated_by = $13, updated_at = now()
+			WHERE uuid = $1 AND map_uuid = $2 AND version = $3
+			RETURNING `+geoObjectColumns,
+			id, mapID, version, in.Name, in.ExternalID, in.Latitude, in.Longitude, in.Street, in.HouseNumber,
+			in.Postcode, in.City, in.CityDistrict, in.Actor)
+		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrGeoObjectNotFound
 		}
 
-		if err := replaceGeoObjectGroups(tx, mapID, version, id, in.Groups); err != nil {
+		if err != nil {
 			return err
 		}
 
-		return tx.Where("uuid = ?", id).Take(&g).Error
+		return replaceGeoObjectGroups(ctx, tx, mapID, version, id, in.Groups)
 	})
 	if err != nil {
 		if errors.Is(err, ErrGeoObjectNotFound) || errors.Is(err, ErrGeoObjectGroupInvalid) {
@@ -261,12 +231,12 @@ func (s *Store) UpdateGeoObject(ctx context.Context, mapID uuid.UUID, version st
 // DeleteGeoObject returns ErrGeoObjectNotFound if no row of mapID's version
 // matched.
 func (s *Store) DeleteGeoObject(ctx context.Context, mapID uuid.UUID, version string, id uuid.UUID) error {
-	res := s.db.WithContext(ctx).Where("uuid = ? AND map_uuid = ? AND version = ?", id, mapID, version).Delete(&GeoObjectRecord{})
-	if res.Error != nil {
-		return fmt.Errorf("delete geo object: %w", res.Error)
+	tag, err := s.db.Exec(ctx, `DELETE FROM geo_objects WHERE uuid = $1 AND map_uuid = $2 AND version = $3`, id, mapID, version)
+	if err != nil {
+		return fmt.Errorf("delete geo object: %w", err)
 	}
 
-	if res.RowsAffected == 0 {
+	if tag.RowsAffected() == 0 {
 		return ErrGeoObjectNotFound
 	}
 

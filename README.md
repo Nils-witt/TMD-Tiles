@@ -200,6 +200,14 @@ the server, or to take a snapshot of the volumes. If an upload or deletion runs 
 may have versions without files or files without versions. Restore all three parts together, and test a restore
 from time to time.
 
+## Upgrading to versioned migrations
+
+The schema is now kept by versioned SQL migrations (goose, recorded in `goose_db_version`) instead of being derived
+from the code at every start. The first start adopts an existing database: the baseline migration creates only what
+is missing and records itself. It accepts databases that tileserve-go v7.0.0 or later has run on. An older database
+stops the server with "the database predates tileserve-go v7.0.0": start v7.0.0 on it once, which applies the last of
+the old fix-ups (below), then upgrade. The unused `maps.owner` column is dropped.
+
 ## Upgrading to environment-only configuration
 
 The command-line flags are gone: the server reads only the environment variables in [Configuration](#configuration),
@@ -241,12 +249,13 @@ audience.
 
 ## Upgrading from password login
 
-Password login, the seeded `admin` account and `-seed-username`/`-seed-password` are gone; remove those options. On every start, the server deletes the local accounts (those without an
-OpenID Connect identity, apart from the internal `sync` account) and drops the stored password hashes. The maps a local
+Password login, the seeded `admin` account and `-seed-username`/`-seed-password` are gone; remove those options. This
+needs a start of v7.0.0 (see [Upgrading to versioned migrations](#upgrading-to-versioned-migrations)), which deletes
+the local accounts (those without an OpenID Connect identity, apart from the internal `sync` account) and drops the stored password hashes. The maps a local
 account owns go to the oldest OpenID Connect admin first. Everything else it held is deleted with it: its map
 permissions, group memberships, API keys and API and MCP tokens. If you need any of that, move it to an OpenID Connect
 account before upgrading. If no OpenID Connect admin exists yet, local accounts that own maps are kept and logged at
-startup; sign in as an admin and restart to finish. A leftover `<keys-dir>/initial-admin-password` file can be deleted.
+startup; sign in as an admin and restart v7.0.0 to finish. A leftover `<keys-dir>/initial-admin-password` file can be deleted.
 
 ## Development
 
@@ -266,7 +275,8 @@ make hooks             # enable the git pre-commit hook (once per clone)
 ```
 
 The Go targets create an empty `frontend/dist` placeholder when there is no UI build yet, so Go-only work doesn't need
-Node. The store DB tests write data and never clean up, so point `TEST_DATABASE_URL` at a throwaway Postgres.
+Node. The store DB tests write data and never clean up, and the migration tests create and drop databases of their
+own, so point `TEST_DATABASE_URL` at a throwaway Postgres whose user may create databases.
 
 ### Pre-commit hook
 

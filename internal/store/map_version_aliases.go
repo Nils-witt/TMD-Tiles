@@ -2,12 +2,12 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // ErrMapVersionAliasInvalid reports a map or version that doesn't exist.
@@ -16,27 +16,15 @@ var ErrMapVersionAliasInvalid = errors.New("map or version does not exist")
 // ErrMapVersionAliasNotFound reports a missing alias.
 var ErrMapVersionAliasNotFound = errors.New("alias not found")
 
-type mapVersionAliasModel struct {
-	MapUUID   uuid.UUID `gorm:"column:map_uuid;type:uuid;primaryKey"`
-	Alias     string    `gorm:"column:alias;primaryKey"`
-	Version   string    `gorm:"column:version;not null"`
-	CreatedAt time.Time `gorm:"column:created_at;not null;default:now()"`
-	UpdatedAt time.Time `gorm:"column:updated_at;not null;default:now()"`
-	CreatedBy string    `gorm:"column:created_by;not null"`
-	UpdatedBy string    `gorm:"column:updated_by;not null"`
-}
-
-func (mapVersionAliasModel) TableName() string { return "map_version_aliases" }
-
 // MapVersionAlias names a version (e.g. "stable" -> "7") so a {version} path
 // segment can resolve to it.
 type MapVersionAlias struct {
-	Alias     string    `json:"alias"`
-	Version   string    `json:"version"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
-	CreatedBy string    `json:"createdBy"`
-	UpdatedBy string    `json:"updatedBy"`
+	Alias     string    `json:"alias" db:"alias"`
+	Version   string    `json:"version" db:"version"`
+	CreatedAt time.Time `json:"createdAt" db:"created_at"`
+	UpdatedAt time.Time `json:"updatedAt" db:"updated_at"`
+	CreatedBy string    `json:"createdBy" db:"created_by"`
+	UpdatedBy string    `json:"updatedBy" db:"updated_by"`
 }
 
 type mapAliasKey struct {
@@ -55,8 +43,8 @@ func (s *Store) GetMapVersionAlias(ctx context.Context, mapID uuid.UUID, alias s
 
 	var version string
 
-	err := s.db.WithContext(ctx).Raw(`SELECT version FROM map_version_aliases WHERE map_uuid = ? AND alias = ?`, mapID, alias).Row().Scan(&version)
-	if errors.Is(err, sql.ErrNoRows) {
+	err := s.db.QueryRow(ctx, `SELECT version FROM map_version_aliases WHERE map_uuid = $1 AND alias = $2`, mapID, alias).Scan(&version)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrMapVersionAliasNotFound
 	}
 
@@ -71,12 +59,10 @@ func (s *Store) GetMapVersionAlias(ctx context.Context, mapID uuid.UUID, alias s
 
 // ListMapVersionAliases returns mapID's aliases in alphabetical order.
 func (s *Store) ListMapVersionAliases(ctx context.Context, mapID uuid.UUID) ([]MapVersionAlias, error) {
-	aliases := []MapVersionAlias{}
-
-	err := s.db.WithContext(ctx).Table("map_version_aliases").
-		Where("map_uuid = ?", mapID).
-		Order("alias ASC").
-		Find(&aliases).Error
+	aliases, err := queryAll[MapVersionAlias](ctx, s.db, `
+		SELECT alias, version, created_at, updated_at, created_by, updated_by
+		FROM map_version_aliases WHERE map_uuid = $1 ORDER BY alias ASC
+	`, mapID)
 	if err != nil {
 		return nil, fmt.Errorf("list map version aliases: %w", err)
 	}
@@ -90,13 +76,13 @@ func (s *Store) ListMapVersionAliases(ctx context.Context, mapID uuid.UUID) ([]M
 func (s *Store) SetMapVersionAlias(ctx context.Context, mapID uuid.UUID, alias, version, actor string) (MapVersionAlias, error) {
 	a := MapVersionAlias{Alias: alias, Version: version, CreatedBy: actor, UpdatedBy: actor}
 
-	err := s.db.WithContext(ctx).Raw(`
+	err := s.db.QueryRow(ctx, `
 		INSERT INTO map_version_aliases (map_uuid, alias, version, created_by, updated_by)
-		VALUES (?, ?, ?, ?, ?)
+		VALUES ($1, $2, $3, $4, $4)
 		ON CONFLICT (map_uuid, alias)
-		DO UPDATE SET version = ?, updated_by = ?, updated_at = now()
+		DO UPDATE SET version = EXCLUDED.version, updated_by = EXCLUDED.updated_by, updated_at = now()
 		RETURNING created_at, updated_at
-	`, mapID, alias, version, actor, actor, version, actor).Row().Scan(&a.CreatedAt, &a.UpdatedAt)
+	`, mapID, alias, version, actor).Scan(&a.CreatedAt, &a.UpdatedAt)
 	if err != nil {
 		if isPgErrCode(err, "23503") {
 			return MapVersionAlias{}, ErrMapVersionAliasInvalid
@@ -112,9 +98,7 @@ func (s *Store) SetMapVersionAlias(ctx context.Context, mapID uuid.UUID, alias, 
 
 // DeleteMapVersionAlias does nothing if alias doesn't exist.
 func (s *Store) DeleteMapVersionAlias(ctx context.Context, mapID uuid.UUID, alias string) error {
-	err := s.db.WithContext(ctx).
-		Where("map_uuid = ? AND alias = ?", mapID, alias).
-		Delete(&mapVersionAliasModel{}).Error
+	_, err := s.db.Exec(ctx, `DELETE FROM map_version_aliases WHERE map_uuid = $1 AND alias = $2`, mapID, alias)
 	if err != nil {
 		return fmt.Errorf("delete map version alias: %w", err)
 	}

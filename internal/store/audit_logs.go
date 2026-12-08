@@ -6,24 +6,19 @@ import (
 	"log/slog"
 	"time"
 
-	"gorm.io/gorm"
-
 	"nilswitt.dev/tmd-tiles/internal/events"
 )
 
 // AuditLogEntry is one recorded administrative action.
 type AuditLogEntry struct {
-	ID         int64     `json:"id" gorm:"column:id;primaryKey;autoIncrement"`
-	OccurredAt time.Time `json:"occurredAt" gorm:"column:occurred_at;not null;default:now()"`
-	Actor      string    `json:"actor" gorm:"column:actor;not null"`
-	Action     string    `json:"action" gorm:"column:action;not null"`
-	EntityType string    `json:"entityType" gorm:"column:entity_type;not null"`
-	EntityID   string    `json:"entityId" gorm:"column:entity_id;not null;default:''"`
-	Detail     string    `json:"detail" gorm:"column:detail;not null;default:''"`
+	ID         int64     `json:"id" db:"id"`
+	OccurredAt time.Time `json:"occurredAt" db:"occurred_at"`
+	Actor      string    `json:"actor" db:"actor"`
+	Action     string    `json:"action" db:"action"`
+	EntityType string    `json:"entityType" db:"entity_type"`
+	EntityID   string    `json:"entityId" db:"entity_id"`
+	Detail     string    `json:"detail" db:"detail"`
 }
-
-// TableName implements the gorm.Tabler interface.
-func (AuditLogEntry) TableName() string { return "audit_logs" }
 
 const (
 	defaultAuditLogLimit = 100
@@ -42,43 +37,33 @@ type AuditLogFilter struct {
 	Offset     int
 }
 
-// Scope applies f's set filters as WHERE conditions.
-func (f AuditLogFilter) Scope() func(*gorm.DB) *gorm.DB {
-	return func(db *gorm.DB) *gorm.DB {
-		if f.Actor != "" {
-			db = db.Where("actor = ?", f.Actor)
+// apply adds f's set filters to c.
+func (f AuditLogFilter) apply(c *conds) {
+	exact := []struct{ column, value string }{
+		{"actor", f.Actor}, {"action", f.Action}, {"entity_type", f.EntityType}, {"entity_id", f.EntityID},
+	}
+	for _, e := range exact {
+		if e.value != "" {
+			c.add(e.column + " = " + c.arg(e.value))
 		}
+	}
 
-		if f.Action != "" {
-			db = db.Where("action = ?", f.Action)
-		}
+	if f.Since != nil {
+		c.add("occurred_at >= " + c.arg(*f.Since))
+	}
 
-		if f.EntityType != "" {
-			db = db.Where("entity_type = ?", f.EntityType)
-		}
-
-		if f.EntityID != "" {
-			db = db.Where("entity_id = ?", f.EntityID)
-		}
-
-		if f.Since != nil {
-			db = db.Where("occurred_at >= ?", *f.Since)
-		}
-
-		if f.Until != nil {
-			db = db.Where("occurred_at <= ?", *f.Until)
-		}
-
-		return db
+	if f.Until != nil {
+		c.add("occurred_at <= " + c.arg(*f.Until))
 	}
 }
 
 // RecordAuditLog appends one entry. Callers log a failure rather than fail the
 // request it describes (see auditlog.Record).
 func (s *Store) RecordAuditLog(ctx context.Context, actor, action, entityType, entityID, detail string) error {
-	e := AuditLogEntry{Actor: actor, Action: action, EntityType: entityType, EntityID: entityID, Detail: detail}
-
-	if err := s.db.WithContext(ctx).Create(&e).Error; err != nil {
+	_, err := s.db.Exec(ctx, `
+		INSERT INTO audit_logs (actor, action, entity_type, entity_id, detail) VALUES ($1, $2, $3, $4, $5)
+	`, actor, action, entityType, entityID, detail)
+	if err != nil {
 		return fmt.Errorf("record audit log: %w", err)
 	}
 
@@ -108,12 +93,12 @@ func (s *Store) recordAccountChange(ctx context.Context, actor, action, username
 // DeleteAuditLogsBefore deletes the entries that occurred before cutoff and
 // returns how many it deleted.
 func (s *Store) DeleteAuditLogsBefore(ctx context.Context, cutoff time.Time) (int64, error) {
-	res := s.db.WithContext(ctx).Where("occurred_at < ?", cutoff).Delete(&AuditLogEntry{})
-	if res.Error != nil {
-		return 0, fmt.Errorf("delete audit logs: %w", res.Error)
+	tag, err := s.db.Exec(ctx, `DELETE FROM audit_logs WHERE occurred_at < $1`, cutoff)
+	if err != nil {
+		return 0, fmt.Errorf("delete audit logs: %w", err)
 	}
 
-	return res.RowsAffected, nil
+	return tag.RowsAffected(), nil
 }
 
 // ListAuditLogs returns entries newest first. filter.Limit defaults to
@@ -126,13 +111,14 @@ func (s *Store) ListAuditLogs(ctx context.Context, filter AuditLogFilter) ([]Aud
 
 	limit = min(limit, maxAuditLogLimit)
 
-	entries := []AuditLogEntry{}
+	var c conds
 
-	err := s.db.WithContext(ctx).Scopes(filter.Scope()).
-		Order("occurred_at DESC, id DESC").
-		Limit(limit).
-		Offset(max(filter.Offset, 0)).
-		Find(&entries).Error
+	filter.apply(&c)
+
+	query := `SELECT id, occurred_at, actor, action, entity_type, entity_id, detail FROM audit_logs` + c.where() +
+		` ORDER BY occurred_at DESC, id DESC LIMIT ` + c.arg(limit) + ` OFFSET ` + c.arg(max(filter.Offset, 0))
+
+	entries, err := queryAll[AuditLogEntry](ctx, s.db, query, c.args...)
 	if err != nil {
 		return nil, fmt.Errorf("list audit logs: %w", err)
 	}

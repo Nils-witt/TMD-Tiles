@@ -6,29 +6,14 @@ import (
 	"sort"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5"
 )
 
-// geoObjectGroupMemberModel stores MapUUID/Version redundantly so
-// fk_geo_object_group_members_group can reference geo_object_groups' composite
-// primary key (see foreignKeys).
-type geoObjectGroupMemberModel struct {
-	GeoObjectUUID uuid.UUID `gorm:"column:geo_object_uuid;type:uuid;primaryKey"`
-	GroupName     string    `gorm:"column:group_name;primaryKey"`
-	MapUUID       uuid.UUID `gorm:"column:map_uuid;type:uuid;not null"`
-	Version       string    `gorm:"column:version;not null"`
-}
-
-func (geoObjectGroupMemberModel) TableName() string { return "geo_object_group_members" }
-
-// geoObjectGroupNames takes db so callers inside a transaction can pass it.
-func geoObjectGroupNames(ctx context.Context, db *gorm.DB, id uuid.UUID) ([]string, error) {
-	var names []string
-
-	err := db.WithContext(ctx).Model(&geoObjectGroupMemberModel{}).
-		Where("geo_object_uuid = ?", id).
-		Order("group_name ASC").
-		Pluck("group_name", &names).Error
+// geoObjectGroupNames takes q so callers inside a transaction can pass it.
+func geoObjectGroupNames(ctx context.Context, q querier, id uuid.UUID) ([]string, error) {
+	names, err := queryColumn[string](ctx, q, `
+		SELECT group_name FROM geo_object_group_members WHERE geo_object_uuid = $1 ORDER BY group_name ASC
+	`, id)
 	if err != nil {
 		return nil, fmt.Errorf("list geo object groups: %w", err)
 	}
@@ -37,20 +22,29 @@ func geoObjectGroupNames(ctx context.Context, db *gorm.DB, id uuid.UUID) ([]stri
 }
 
 // geoObjectGroupsByObject spares ListGeoObjects a query per object.
-func geoObjectGroupsByObject(ctx context.Context, db *gorm.DB, mapID uuid.UUID, version string) (map[uuid.UUID][]string, error) {
-	var rows []geoObjectGroupMemberModel
-
-	err := db.WithContext(ctx).
-		Where("map_uuid = ? AND version = ?", mapID, version).
-		Order("group_name ASC").
-		Find(&rows).Error
+func geoObjectGroupsByObject(ctx context.Context, q querier, mapID uuid.UUID, version string) (map[uuid.UUID][]string, error) {
+	rows, err := q.Query(ctx, `
+		SELECT geo_object_uuid, group_name FROM geo_object_group_members
+		WHERE map_uuid = $1 AND version = $2
+		ORDER BY group_name ASC
+	`, mapID, version)
 	if err != nil {
 		return nil, fmt.Errorf("list geo object groups: %w", err)
 	}
 
-	out := make(map[uuid.UUID][]string, len(rows))
-	for _, r := range rows {
-		out[r.GeoObjectUUID] = append(out[r.GeoObjectUUID], r.GroupName)
+	out := map[uuid.UUID][]string{}
+
+	var (
+		objectID uuid.UUID
+		name     string
+	)
+
+	_, err = pgx.ForEachRow(rows, []any{&objectID, &name}, func() error {
+		out[objectID] = append(out[objectID], name)
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list geo object groups: %w", err)
 	}
 
 	return out, nil
@@ -58,15 +52,16 @@ func geoObjectGroupsByObject(ctx context.Context, db *gorm.DB, mapID uuid.UUID, 
 
 // replaceGeoObjectGroups returns ErrGeoObjectGroupInvalid if a name isn't a
 // group of mapID's version.
-func replaceGeoObjectGroups(tx *gorm.DB, mapID uuid.UUID, version string, id uuid.UUID, names []string) error {
-	if err := tx.Where("geo_object_uuid = ?", id).Delete(&geoObjectGroupMemberModel{}).Error; err != nil {
+func replaceGeoObjectGroups(ctx context.Context, tx pgx.Tx, mapID uuid.UUID, version string, id uuid.UUID, names []string) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM geo_object_group_members WHERE geo_object_uuid = $1`, id); err != nil {
 		return fmt.Errorf("clear geo object groups: %w", err)
 	}
 
 	for _, name := range dedupSortedStrings(names) {
-		m := geoObjectGroupMemberModel{GeoObjectUUID: id, GroupName: name, MapUUID: mapID, Version: version}
-
-		if err := tx.Create(&m).Error; err != nil {
+		_, err := tx.Exec(ctx, `
+			INSERT INTO geo_object_group_members (geo_object_uuid, group_name, map_uuid, version) VALUES ($1, $2, $3, $4)
+		`, id, name, mapID, version)
+		if err != nil {
 			if isPgErrCode(err, "23503") {
 				return ErrGeoObjectGroupInvalid
 			}

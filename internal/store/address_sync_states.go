@@ -7,8 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
+	"github.com/jackc/pgx/v5"
 )
 
 // Address sync outcomes stored in AddressSyncState.Status.
@@ -25,23 +24,26 @@ var ErrAddressSyncStateNotFound = errors.New("address sync state not found")
 // It lives apart from maps so frequent status writes don't touch the cached
 // map rows.
 type AddressSyncState struct {
-	MapUUID    uuid.UUID `json:"-" gorm:"column:map_uuid;type:uuid;primaryKey"`
-	LastSyncAt time.Time `json:"lastSyncAt" gorm:"column:last_sync_at;not null"`
-	Status     string    `json:"status" gorm:"column:status;not null"`
+	MapUUID    uuid.UUID `json:"-" db:"map_uuid"`
+	LastSyncAt time.Time `json:"lastSyncAt" db:"last_sync_at"`
+	Status     string    `json:"status" db:"status"`
 	// Message explains an error, or names the geo objects that were skipped.
-	Message string `json:"message" gorm:"column:message;not null;default:''"`
+	Message string `json:"message" db:"message"`
 	// Synced counts the geo objects present on the address server after the
 	// run, and Skipped those that couldn't be matched to one of its streets.
-	Synced  int `json:"synced" gorm:"column:synced;not null;default:0"`
-	Skipped int `json:"skipped" gorm:"column:skipped;not null;default:0"`
+	Synced  int `json:"synced" db:"synced"`
+	Skipped int `json:"skipped" db:"skipped"`
 }
-
-// TableName implements the gorm.Tabler interface.
-func (AddressSyncState) TableName() string { return "address_sync_states" }
 
 // SetAddressSyncState records state for its map, replacing any earlier one.
 func (s *Store) SetAddressSyncState(ctx context.Context, state AddressSyncState) error {
-	err := s.db.WithContext(ctx).Clauses(clause.OnConflict{UpdateAll: true}).Create(&state).Error
+	_, err := s.db.Exec(ctx, `
+		INSERT INTO address_sync_states (map_uuid, last_sync_at, status, message, synced, skipped)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (map_uuid) DO UPDATE
+		SET last_sync_at = EXCLUDED.last_sync_at, status = EXCLUDED.status, message = EXCLUDED.message,
+			synced = EXCLUDED.synced, skipped = EXCLUDED.skipped
+	`, state.MapUUID, state.LastSyncAt, state.Status, state.Message, state.Synced, state.Skipped)
 	if err != nil {
 		return fmt.Errorf("set address sync state: %w", err)
 	}
@@ -52,10 +54,10 @@ func (s *Store) SetAddressSyncState(ctx context.Context, state AddressSyncState)
 // GetAddressSyncState returns ErrAddressSyncStateNotFound if mapID hasn't
 // been pushed yet.
 func (s *Store) GetAddressSyncState(ctx context.Context, mapID uuid.UUID) (AddressSyncState, error) {
-	var state AddressSyncState
-
-	err := s.db.WithContext(ctx).Where("map_uuid = ?", mapID).Take(&state).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	state, err := queryOne[AddressSyncState](ctx, s.db, `
+		SELECT map_uuid, last_sync_at, status, message, synced, skipped FROM address_sync_states WHERE map_uuid = $1
+	`, mapID)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return AddressSyncState{}, ErrAddressSyncStateNotFound
 	}
 
@@ -68,7 +70,7 @@ func (s *Store) GetAddressSyncState(ctx context.Context, mapID uuid.UUID) (Addre
 
 // DeleteAddressSyncState is a no-op if mapID has no state.
 func (s *Store) DeleteAddressSyncState(ctx context.Context, mapID uuid.UUID) error {
-	if err := s.db.WithContext(ctx).Where("map_uuid = ?", mapID).Delete(&AddressSyncState{}).Error; err != nil {
+	if _, err := s.db.Exec(ctx, `DELETE FROM address_sync_states WHERE map_uuid = $1`, mapID); err != nil {
 		return fmt.Errorf("delete address sync state: %w", err)
 	}
 
@@ -78,12 +80,7 @@ func (s *Store) DeleteAddressSyncState(ctx context.Context, mapID uuid.UUID) err
 // ListAddressSyncMaps returns the maps whose geo objects are pushed to the
 // address server.
 func (s *Store) ListAddressSyncMaps(ctx context.Context) ([]MapRecord, error) {
-	maps := []MapRecord{}
-
-	err := mapOwnerJoin(s.db.WithContext(ctx)).
-		Where("maps.address_sync_enabled").
-		Order("maps.created_at ASC").
-		Find(&maps).Error
+	maps, err := queryAll[MapRecord](ctx, s.db, mapSelect+` WHERE maps.address_sync_enabled ORDER BY maps.created_at ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("list address sync maps: %w", err)
 	}

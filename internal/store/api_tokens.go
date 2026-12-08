@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5"
 )
 
 // APITokenPrefix lets the auth middleware tell an API token from a JWT without
@@ -26,20 +26,20 @@ var (
 // its owner's permissions, which are looked up on every request. Only its
 // SHA3-256 digest is stored.
 type APITokenRecord struct {
-	ID        uuid.UUID `json:"id"        gorm:"column:id;type:uuid;primaryKey"`
-	Username  string    `json:"username"  gorm:"column:username;not null"`
-	Name      string    `json:"name"      gorm:"column:name;not null;default:''"`
-	TokenHash string    `json:"-"         gorm:"column:token_hash;not null;uniqueIndex:idx_api_tokens_token_hash"`
+	ID        uuid.UUID `json:"id" db:"id"`
+	Username  string    `json:"username" db:"username"`
+	Name      string    `json:"name" db:"name"`
+	TokenHash string    `json:"-" db:"token_hash"`
 	// Hint (e.g. "tsapi_…a1B2") recognizes a token without allowing its use.
-	Hint      string     `json:"hint"                gorm:"column:hint;not null;default:''"`
-	CreatedAt time.Time  `json:"createdAt"           gorm:"column:created_at;not null;default:now()"`
-	CreatedBy string     `json:"createdBy"           gorm:"column:created_by;not null;default:''"`
-	ExpiresAt *time.Time `json:"expiresAt,omitempty" gorm:"column:expires_at"`
-	RevokedAt *time.Time `json:"-"                   gorm:"column:revoked_at"`
+	Hint      string     `json:"hint" db:"hint"`
+	CreatedAt time.Time  `json:"createdAt" db:"created_at"`
+	CreatedBy string     `json:"createdBy" db:"created_by"`
+	ExpiresAt *time.Time `json:"expiresAt,omitempty" db:"expires_at"`
+	RevokedAt *time.Time `json:"-" db:"revoked_at"`
 }
 
-// TableName implements the gorm.Tabler interface.
-func (APITokenRecord) TableName() string { return "api_tokens" }
+//nolint:gosec // G101: column names, not a credential
+const apiTokenColumns = "id, username, name, token_hash, hint, created_at, created_by, expires_at, revoked_at"
 
 // APITokenSpec describes a token to issue. A nil ExpiresAt means until revoked.
 type APITokenSpec struct {
@@ -80,7 +80,12 @@ func (s *Store) CreateAPIToken(ctx context.Context, username string, spec APITok
 		ExpiresAt: spec.ExpiresAt,
 	}
 
-	if err := s.db.WithContext(ctx).Create(&rec).Error; err != nil {
+	err = s.db.QueryRow(ctx, `
+		INSERT INTO api_tokens (id, username, name, token_hash, hint, created_by, expires_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		RETURNING created_at
+	`, rec.ID, rec.Username, rec.Name, rec.TokenHash, rec.Hint, rec.CreatedBy, rec.ExpiresAt).Scan(&rec.CreatedAt)
+	if err != nil {
 		if isPgErrCode(err, "23503") {
 			return APITokenRecord{}, "", ErrUserNotFound
 		}
@@ -93,12 +98,9 @@ func (s *Store) CreateAPIToken(ctx context.Context, username string, spec APITok
 
 // ListAPITokens returns username's active API tokens, newest first.
 func (s *Store) ListAPITokens(ctx context.Context, username string) ([]APITokenRecord, error) {
-	tokens := []APITokenRecord{}
-
-	err := s.db.WithContext(ctx).
-		Where(activeAPITokens+" AND username = ?", username).
-		Order("created_at DESC").
-		Find(&tokens).Error
+	tokens, err := queryAll[APITokenRecord](ctx, s.db, `
+		SELECT `+apiTokenColumns+` FROM api_tokens WHERE `+activeAPITokens+` AND username = $1 ORDER BY created_at DESC
+	`, username)
 	if err != nil {
 		return nil, fmt.Errorf("list api tokens: %w", err)
 	}
@@ -109,15 +111,13 @@ func (s *Store) ListAPITokens(ctx context.Context, username string) ([]APITokenR
 // RevokeAPIToken stops username's token id working at once, or returns
 // ErrAPITokenNotFound.
 func (s *Store) RevokeAPIToken(ctx context.Context, username string, id uuid.UUID) error {
-	var hashes []string
-
-	res := s.db.WithContext(ctx).Raw(`
+	hashes, err := queryColumn[string](ctx, s.db, `
 		UPDATE api_tokens SET revoked_at = now()
-		WHERE id = ? AND username = ? AND revoked_at IS NULL
+		WHERE id = $1 AND username = $2 AND revoked_at IS NULL
 		RETURNING token_hash
-	`, id, username).Scan(&hashes)
-	if res.Error != nil {
-		return fmt.Errorf("revoke api token: %w", res.Error)
+	`, id, username)
+	if err != nil {
+		return fmt.Errorf("revoke api token: %w", err)
 	}
 
 	if len(hashes) == 0 {
@@ -162,10 +162,9 @@ func (s *Store) ResolveAPIToken(ctx context.Context, token string) (ResolvedAPIT
 		return v.token, nil
 	}
 
-	var rec APITokenRecord
-
-	err := s.db.WithContext(ctx).Where("token_hash = ? AND "+activeAPITokens, hash).Take(&rec).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	rec, err := queryOne[APITokenRecord](ctx, s.db, `
+		SELECT `+apiTokenColumns+` FROM api_tokens WHERE token_hash = $1 AND `+activeAPITokens, hash)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return ResolvedAPIToken{}, ErrInvalidAPIToken
 	}
 

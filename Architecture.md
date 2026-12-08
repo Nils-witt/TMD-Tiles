@@ -26,7 +26,7 @@ flowchart LR
         SYNC --> TA
         SYNC --> HUB
         MAPDATA --> STORE
-        WEB --> STORE["store<br/>(GORM + ttlCache)"]
+        WEB --> STORE["store<br/>(pgx + ttlCache)"]
         ACCESS --> STORE
     end
 
@@ -44,8 +44,8 @@ missing or invalid one. `run` then starts the server in this order:
 1. Deletes the `jwt.secret` that earlier versions kept in `KEYS_DIR` for their login tokens. Then loads or
    creates this server's RSA key pair (`serverkey`) and UUID (`serverid`) under `KEYS_DIR`. Both identify this
    server to the remotes it syncs from.
-2. Opens the store and runs `Migrate`, which deletes the local accounts left over from password login after handing
-   their maps to the oldest OIDC admin, and drops the former login session and refresh token tables. Then gives
+2. Opens the store and runs `Migrate`, which applies the pending schema migrations (see [Persistence](#persistence))
+   and drops the former login session and refresh token tables. Then gives
    admin to `ADMIN_GROUP`, if configured. The configuration requires the OIDC provider, since it is the only way to
    sign in.
 3. Creates the `events.Hub` and attaches it to the store as its publisher. This has to happen before anything else
@@ -146,13 +146,14 @@ apply the same rules. `accesstest.Store` is an in-memory fake that lets the rule
 
 ## Persistence
 
-[`internal/store`](internal/store) is the only package that talks to Postgres. It uses GORM.
+[`internal/store`](internal/store) is the only package that talks to Postgres. It uses pgx (`pgxpool`) with
+hand-written SQL.
 
-- **Schema.** `Migrate` runs on every startup and must stay idempotent. There is no migration history: GORM
-  `AutoMigrate` creates tables and columns, then raw SQL adds what struct tags can't express. That covers
-  explicit foreign keys (including composite ones onto `map_versions`), partial unique indexes (`''` is the
-  "not linked" value), column defaults, and dropped columns and indexes. Data fix-ups such as
-  `mergeDuplicateOIDCSubjects` also run here.
+- **Schema.** `Migrate` runs on every startup and applies the pending goose migrations embedded from
+  `internal/store/migrations/`, under a Postgres advisory lock so instances starting together apply them once.
+  `00001_baseline.sql` is the schema the last GORM release (v7.0.0) left behind, written with `IF NOT EXISTS` and
+  guarded constraint additions so it adopts such a database as well as creating a new one; it refuses databases
+  older than v7.0.0. Schema changes are new numbered files; a released migration is never edited.
 - **Caching.** Hot-path reads go through a generic `ttlCache`: maps, current versions, aliases, permissions, map
   grants, API keys and their scopes, and MCP and API tokens. Tile serving relies on it most. Every mutation
   must invalidate the entries it affects, using a single key, `invalidateWhere` or `clear`.

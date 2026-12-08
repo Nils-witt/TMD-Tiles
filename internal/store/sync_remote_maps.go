@@ -3,29 +3,15 @@ package store
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5"
 )
-
-type syncRemoteMapModel struct {
-	RemoteID  uuid.UUID `gorm:"column:remote_id;type:uuid;primaryKey"`
-	MapUUID   uuid.UUID `gorm:"column:map_uuid;type:uuid;primaryKey"`
-	CreatedAt time.Time `gorm:"column:created_at;not null;default:now()"`
-}
-
-func (syncRemoteMapModel) TableName() string { return "sync_remote_maps" }
 
 // ListSyncRemoteSelectedMaps returns the maps to mirror when SyncAllMaps is
 // false.
 func (s *Store) ListSyncRemoteSelectedMaps(ctx context.Context, remoteID uuid.UUID) ([]uuid.UUID, error) {
-	ids := []uuid.UUID{}
-
-	err := s.db.WithContext(ctx).Model(&syncRemoteMapModel{}).
-		Where("remote_id = ?", remoteID).
-		Order("map_uuid").
-		Pluck("map_uuid", &ids).Error
+	ids, err := queryColumn[uuid.UUID](ctx, s.db, `SELECT map_uuid FROM sync_remote_maps WHERE remote_id = $1 ORDER BY map_uuid`, remoteID)
 	if err != nil {
 		return nil, fmt.Errorf("list sync remote selected maps: %w", err)
 	}
@@ -36,13 +22,13 @@ func (s *Store) ListSyncRemoteSelectedMaps(ctx context.Context, remoteID uuid.UU
 // SetSyncRemoteSelectedMaps replaces the selection in one transaction, so a
 // concurrent sync never sees it half cleared.
 func (s *Store) SetSyncRemoteSelectedMaps(ctx context.Context, remoteID uuid.UUID, mapUUIDs []uuid.UUID) error {
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("remote_id = ?", remoteID).Delete(&syncRemoteMapModel{}).Error; err != nil {
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM sync_remote_maps WHERE remote_id = $1`, remoteID); err != nil {
 			return fmt.Errorf("clear selected maps: %w", err)
 		}
 
 		for _, id := range mapUUIDs {
-			if err := tx.Create(&syncRemoteMapModel{RemoteID: remoteID, MapUUID: id}).Error; err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO sync_remote_maps (remote_id, map_uuid) VALUES ($1, $2)`, remoteID, id); err != nil {
 				return fmt.Errorf("insert selected map %s: %w", id, err)
 			}
 		}

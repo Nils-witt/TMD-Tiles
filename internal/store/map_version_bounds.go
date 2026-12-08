@@ -2,13 +2,13 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // MapVersionBounds is a version's tile extent, computed once at upload or sync
@@ -55,10 +55,8 @@ func (b *MapVersionBounds) Scan(src any) error {
 func (s *Store) GetMapVersionBounds(ctx context.Context, id uuid.UUID, version string) (*MapVersionBounds, error) {
 	var bounds *MapVersionBounds
 
-	err := s.db.WithContext(ctx).
-		Raw(`SELECT bounds FROM map_versions WHERE map_uuid = ? AND version = ?`, id, version).
-		Row().Scan(&bounds)
-	if errors.Is(err, sql.ErrNoRows) {
+	err := s.db.QueryRow(ctx, `SELECT bounds FROM map_versions WHERE map_uuid = $1 AND version = $2`, id, version).Scan(&bounds)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrMapVersionNotFound
 	}
 
@@ -72,13 +70,12 @@ func (s *Store) GetMapVersionBounds(ctx context.Context, id uuid.UUID, version s
 // SetMapVersionBounds backfills versions recorded before bounds were stored. It
 // returns ErrMapVersionNotFound.
 func (s *Store) SetMapVersionBounds(ctx context.Context, id uuid.UUID, version string, bounds MapVersionBounds) error {
-	res := s.db.WithContext(ctx).
-		Exec(`UPDATE map_versions SET bounds = ? WHERE map_uuid = ? AND version = ?`, bounds, id, version)
-	if res.Error != nil {
-		return fmt.Errorf("set map version bounds: %w", res.Error)
+	tag, err := s.db.Exec(ctx, `UPDATE map_versions SET bounds = $3 WHERE map_uuid = $1 AND version = $2`, id, version, bounds)
+	if err != nil {
+		return fmt.Errorf("set map version bounds: %w", err)
 	}
 
-	if res.RowsAffected == 0 {
+	if tag.RowsAffected() == 0 {
 		return ErrMapVersionNotFound
 	}
 
@@ -87,19 +84,15 @@ func (s *Store) SetMapVersionBounds(ctx context.Context, id uuid.UUID, version s
 
 // MapVersionRef identifies one map version.
 type MapVersionRef struct {
-	MapUUID uuid.UUID
-	Version string
+	MapUUID uuid.UUID `db:"map_uuid"`
+	Version string    `db:"version"`
 }
 
 // ListMapVersionsWithoutBounds feeds the startup backfill.
 func (s *Store) ListMapVersionsWithoutBounds(ctx context.Context) ([]MapVersionRef, error) {
-	var refs []MapVersionRef
-
-	err := s.db.WithContext(ctx).Table("map_versions").
-		Select("map_uuid, version").
-		Where("bounds IS NULL").
-		Order("map_uuid, version").
-		Scan(&refs).Error
+	refs, err := queryAll[MapVersionRef](ctx, s.db, `
+		SELECT map_uuid, version FROM map_versions WHERE bounds IS NULL ORDER BY map_uuid, version
+	`)
 	if err != nil {
 		return nil, fmt.Errorf("list map versions without bounds: %w", err)
 	}

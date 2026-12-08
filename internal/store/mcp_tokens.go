@@ -3,7 +3,6 @@ package store
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,7 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5"
 )
 
 // MCPTokenPrefix lets /mcp tell an MCP token from a JWT without a lookup, and
@@ -36,9 +35,9 @@ var (
 // MCPTokenAccess is what an MCP token may do within one area. Write and Delete
 // imply Read, since an agent has to find something before changing it.
 type MCPTokenAccess struct {
-	Read   bool `json:"read"   gorm:"column:read;not null;default:false"`
-	Write  bool `json:"write"  gorm:"column:write;not null;default:false"`
-	Delete bool `json:"delete" gorm:"column:delete;not null;default:false"`
+	Read   bool `json:"read"`
+	Write  bool `json:"write"`
+	Delete bool `json:"delete"`
 }
 
 func (a MCPTokenAccess) normalized() MCPTokenAccess {
@@ -55,13 +54,13 @@ func (a MCPTokenAccess) normalized() MCPTokenAccess {
 // creating and copying maps; copying also needs read access. A token only
 // reaches the maps in MapIDs, or all its owner sees if AllMaps is set.
 type MCPTokenGrants struct {
-	Maps       MCPTokenAccess `json:"maps"       gorm:"embedded;embeddedPrefix:maps_"`
-	Layers     MCPTokenAccess `json:"layers"     gorm:"embedded;embeddedPrefix:layers_"`
-	GeoObjects MCPTokenAccess `json:"geoObjects" gorm:"embedded;embeddedPrefix:geo_objects_"`
-	CreateMaps bool           `json:"createMaps" gorm:"column:create_maps;not null;default:false"`
-	AllMaps    bool           `json:"allMaps"    gorm:"column:all_maps;not null;default:false"`
+	Maps       MCPTokenAccess `json:"maps"`
+	Layers     MCPTokenAccess `json:"layers"`
+	GeoObjects MCPTokenAccess `json:"geoObjects"`
+	CreateMaps bool           `json:"createMaps"`
+	AllMaps    bool           `json:"allMaps"`
 	// MapIDs lives in mcp_token_maps. It is empty when AllMaps is set.
-	MapIDs []uuid.UUID `json:"mapIds" gorm:"-"`
+	MapIDs []uuid.UUID `json:"mapIds"`
 }
 
 // MapAllowed ignores areas.
@@ -91,29 +90,39 @@ func (g MCPTokenGrants) normalized() MCPTokenGrants {
 // MCPTokenRecord is a long-lived bearer token valid only on /mcp, limited to
 // its Grants. Only its SHA3-256 digest is stored.
 type MCPTokenRecord struct {
-	ID        uuid.UUID `json:"id"        gorm:"column:id;type:uuid;primaryKey"`
-	Username  string    `json:"username"  gorm:"column:username;not null"`
-	Name      string    `json:"name"      gorm:"column:name;not null;default:''"`
-	TokenHash string    `json:"-"         gorm:"column:token_hash;not null;uniqueIndex:idx_mcp_tokens_token_hash"`
+	ID        uuid.UUID `json:"id"`
+	Username  string    `json:"username"`
+	Name      string    `json:"name"`
+	TokenHash string    `json:"-"`
 	// Hint (e.g. "tsmcp_…a1B2") recognizes a token without allowing its use.
-	Hint       string         `json:"hint"                 gorm:"column:hint;not null;default:''"`
-	Grants     MCPTokenGrants `json:"grants"               gorm:"embedded"`
-	CreatedAt  time.Time      `json:"createdAt"            gorm:"column:created_at;not null;default:now()"`
-	ExpiresAt  *time.Time     `json:"expiresAt,omitempty"  gorm:"column:expires_at"`
-	LastUsedAt *time.Time     `json:"lastUsedAt,omitempty" gorm:"column:last_used_at"`
-	RevokedAt  *time.Time     `json:"-"                    gorm:"column:revoked_at"`
+	Hint       string         `json:"hint"`
+	Grants     MCPTokenGrants `json:"grants"`
+	CreatedAt  time.Time      `json:"createdAt"`
+	ExpiresAt  *time.Time     `json:"expiresAt,omitempty"`
+	LastUsedAt *time.Time     `json:"lastUsedAt,omitempty"`
+	RevokedAt  *time.Time     `json:"-"`
 }
 
-// TableName implements the gorm.Tabler interface.
-func (MCPTokenRecord) TableName() string { return "mcp_tokens" }
+//nolint:gosec // G101: column names, not a credential
+const mcpTokenColumns = `id, username, name, token_hash, hint,
+	maps_read, maps_write, maps_delete, layers_read, layers_write, layers_delete,
+	geo_objects_read, geo_objects_write, geo_objects_delete, create_maps, all_maps,
+	created_at, expires_at, last_used_at, revoked_at`
 
-type mcpTokenMapModel struct {
-	TokenID uuid.UUID `gorm:"column:token_id;type:uuid;primaryKey"`
-	MapUUID uuid.UUID `gorm:"column:map_uuid;type:uuid;primaryKey"`
+// scanMCPToken reads the columns of mcpTokenColumns, which flatten the grants.
+func scanMCPToken(row pgx.CollectableRow) (MCPTokenRecord, error) {
+	var (
+		rec MCPTokenRecord
+		g   = &rec.Grants
+	)
+
+	err := row.Scan(&rec.ID, &rec.Username, &rec.Name, &rec.TokenHash, &rec.Hint,
+		&g.Maps.Read, &g.Maps.Write, &g.Maps.Delete, &g.Layers.Read, &g.Layers.Write, &g.Layers.Delete,
+		&g.GeoObjects.Read, &g.GeoObjects.Write, &g.GeoObjects.Delete, &g.CreateMaps, &g.AllMaps,
+		&rec.CreatedAt, &rec.ExpiresAt, &rec.LastUsedAt, &rec.RevokedAt)
+
+	return rec, err
 }
-
-// TableName implements the gorm.Tabler interface.
-func (mcpTokenMapModel) TableName() string { return "mcp_token_maps" }
 
 // MCPTokenSpec describes a token to issue. A nil ExpiresAt means until revoked.
 type MCPTokenSpec struct {
@@ -147,8 +156,8 @@ func (s *Store) CreateMCPToken(ctx context.Context, username string, spec MCPTok
 		ExpiresAt: spec.ExpiresAt,
 	}
 
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return createMCPTokenTx(tx, &rec)
+	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		return createMCPTokenTx(ctx, tx, &rec)
 	})
 	if err != nil {
 		return MCPTokenRecord{}, "", err
@@ -157,13 +166,13 @@ func (s *Store) CreateMCPToken(ctx context.Context, username string, spec MCPTok
 	return rec, token, nil
 }
 
-func createMCPTokenTx(tx *gorm.DB, rec *MCPTokenRecord) error {
+func createMCPTokenTx(ctx context.Context, tx pgx.Tx, rec *MCPTokenRecord) error {
 	// Lock the user's row so concurrent creations can't both pass the count
 	// check.
 	var locked string
 
-	lockErr := tx.Raw(`SELECT username FROM users WHERE username = ? FOR UPDATE`, rec.Username).Row().Scan(&locked)
-	if errors.Is(lockErr, sql.ErrNoRows) {
+	lockErr := tx.QueryRow(ctx, `SELECT username FROM users WHERE username = $1 FOR UPDATE`, rec.Username).Scan(&locked)
+	if errors.Is(lockErr, pgx.ErrNoRows) {
 		return ErrUserNotFound
 	}
 
@@ -172,7 +181,8 @@ func createMCPTokenTx(tx *gorm.DB, rec *MCPTokenRecord) error {
 	}
 
 	var active int64
-	if err := tx.Model(&MCPTokenRecord{}).Where(activeMCPTokens+" AND username = ?", rec.Username).Count(&active).Error; err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM mcp_tokens WHERE `+activeMCPTokens+` AND username = $1`, rec.Username).
+		Scan(&active); err != nil {
 		return fmt.Errorf("count mcp tokens: %w", err)
 	}
 
@@ -180,20 +190,28 @@ func createMCPTokenTx(tx *gorm.DB, rec *MCPTokenRecord) error {
 		return ErrTooManyMCPTokens
 	}
 
-	if err := tx.Create(rec).Error; err != nil {
+	g := rec.Grants
+
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO mcp_tokens (id, username, name, token_hash, hint,
+			maps_read, maps_write, maps_delete, layers_read, layers_write, layers_delete,
+			geo_objects_read, geo_objects_write, geo_objects_delete, create_maps, all_maps, expires_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+		RETURNING created_at
+	`, rec.ID, rec.Username, rec.Name, rec.TokenHash, rec.Hint,
+		g.Maps.Read, g.Maps.Write, g.Maps.Delete, g.Layers.Read, g.Layers.Write, g.Layers.Delete,
+		g.GeoObjects.Read, g.GeoObjects.Write, g.GeoObjects.Delete, g.CreateMaps, g.AllMaps, rec.ExpiresAt).
+		Scan(&rec.CreatedAt); err != nil {
 		return fmt.Errorf("create mcp token: %w", err)
 	}
 
-	if len(rec.Grants.MapIDs) == 0 {
+	if len(g.MapIDs) == 0 {
 		return nil
 	}
 
-	rows := make([]mcpTokenMapModel, len(rec.Grants.MapIDs))
-	for i, mapID := range rec.Grants.MapIDs {
-		rows[i] = mcpTokenMapModel{TokenID: rec.ID, MapUUID: mapID}
-	}
-
-	if err := tx.Create(&rows).Error; err != nil {
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO mcp_token_maps (token_id, map_uuid) SELECT $1, unnest($2::uuid[])
+	`, rec.ID, g.MapIDs); err != nil {
 		if isPgErrCode(err, "23503") {
 			return ErrMCPTokenMapNotFound
 		}
@@ -212,12 +230,14 @@ const activeMCPTokens = "revoked_at IS NULL AND (expires_at IS NULL OR expires_a
 
 // ListMCPTokens returns username's active MCP tokens, newest first.
 func (s *Store) ListMCPTokens(ctx context.Context, username string) ([]MCPTokenRecord, error) {
-	tokens := []MCPTokenRecord{}
+	rows, err := s.db.Query(ctx, `
+		SELECT `+mcpTokenColumns+` FROM mcp_tokens WHERE `+activeMCPTokens+` AND username = $1 ORDER BY created_at DESC
+	`, username)
+	if err != nil {
+		return nil, fmt.Errorf("list mcp tokens: %w", err)
+	}
 
-	err := s.db.WithContext(ctx).
-		Where(activeMCPTokens+" AND username = ?", username).
-		Order("created_at DESC").
-		Find(&tokens).Error
+	tokens, err := pgx.CollectRows(rows, scanMCPToken)
 	if err != nil {
 		return nil, fmt.Errorf("list mcp tokens: %w", err)
 	}
@@ -246,18 +266,21 @@ func (s *Store) mcpTokenMaps(ctx context.Context, ids []uuid.UUID) (map[uuid.UUI
 		return byToken, nil
 	}
 
-	var rows []mcpTokenMapModel
-
-	err := s.db.WithContext(ctx).
-		Where("token_id IN ?", ids).
-		Order("token_id, map_uuid").
-		Find(&rows).Error
+	rows, err := s.db.Query(ctx, `
+		SELECT token_id, map_uuid FROM mcp_token_maps WHERE token_id = ANY($1) ORDER BY token_id, map_uuid
+	`, ids)
 	if err != nil {
 		return nil, fmt.Errorf("list mcp token maps: %w", err)
 	}
 
-	for _, r := range rows {
-		byToken[r.TokenID] = append(byToken[r.TokenID], r.MapUUID)
+	var tokenID, mapID uuid.UUID
+
+	_, err = pgx.ForEachRow(rows, []any{&tokenID, &mapID}, func() error {
+		byToken[tokenID] = append(byToken[tokenID], mapID)
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list mcp token maps: %w", err)
 	}
 
 	return byToken, nil
@@ -266,15 +289,13 @@ func (s *Store) mcpTokenMaps(ctx context.Context, ids []uuid.UUID) (map[uuid.UUI
 // RevokeMCPToken stops the token working at once, or returns
 // ErrMCPTokenNotFound.
 func (s *Store) RevokeMCPToken(ctx context.Context, username string, id uuid.UUID) error {
-	var hashes []string
-
-	res := s.db.WithContext(ctx).Raw(`
+	hashes, err := queryColumn[string](ctx, s.db, `
 		UPDATE mcp_tokens SET revoked_at = now()
-		WHERE id = ? AND username = ? AND revoked_at IS NULL
+		WHERE id = $1 AND username = $2 AND revoked_at IS NULL
 		RETURNING token_hash
-	`, id, username).Scan(&hashes)
-	if res.Error != nil {
-		return fmt.Errorf("revoke mcp token: %w", res.Error)
+	`, id, username)
+	if err != nil {
+		return fmt.Errorf("revoke mcp token: %w", err)
 	}
 
 	if len(hashes) == 0 {
@@ -292,20 +313,18 @@ func (s *Store) RevokeMCPToken(ctx context.Context, username string, id uuid.UUI
 // created or copied. It returns ErrMCPTokenNotFound for an inactive token or
 // one with AllMaps set, and ErrMCPTokenMapNotFound for an unknown map.
 func (s *Store) AddMCPTokenMap(ctx context.Context, tokenID, mapID uuid.UUID) error {
-	var hashes []string
-
 	// A data-modifying CTE runs whether or not the outer query reads it.
-	err := s.db.WithContext(ctx).Raw(`
+	hashes, err := queryColumn[string](ctx, s.db, `
 		WITH token AS (
 			SELECT id, token_hash FROM mcp_tokens
-			WHERE id = ? AND NOT all_maps AND `+activeMCPTokens+`
+			WHERE id = $1 AND NOT all_maps AND `+activeMCPTokens+`
 		), added AS (
 			INSERT INTO mcp_token_maps (token_id, map_uuid)
-			SELECT id, ? FROM token
+			SELECT id, $2 FROM token
 			ON CONFLICT DO NOTHING
 		)
 		SELECT token_hash FROM token
-	`, tokenID, mapID).Scan(&hashes).Error
+	`, tokenID, mapID)
 	if err != nil {
 		if isPgErrCode(err, "23503") {
 			return ErrMCPTokenMapNotFound
@@ -356,10 +375,13 @@ func (s *Store) ResolveMCPToken(ctx context.Context, token string) (ResolvedMCPT
 		return v.token.clone(), nil
 	}
 
-	var rec MCPTokenRecord
+	rows, err := s.db.Query(ctx, `SELECT `+mcpTokenColumns+` FROM mcp_tokens WHERE token_hash = $1 AND `+activeMCPTokens, hash)
+	if err != nil {
+		return ResolvedMCPToken{}, fmt.Errorf("resolve mcp token: %w", err)
+	}
 
-	err := s.db.WithContext(ctx).Where("token_hash = ? AND "+activeMCPTokens, hash).Take(&rec).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	rec, err := pgx.CollectOneRow(rows, scanMCPToken)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return ResolvedMCPToken{}, ErrInvalidMCPToken
 	}
 
@@ -390,23 +412,7 @@ func (t ResolvedMCPToken) clone() ResolvedMCPToken {
 // touchMCPTokenLastUsed only logs a failure: it's observability and must never
 // fail a request.
 func (s *Store) touchMCPTokenLastUsed(ctx context.Context, id uuid.UUID) {
-	if err := s.db.WithContext(ctx).Exec(`UPDATE mcp_tokens SET last_used_at = now() WHERE id = ?`, id).Error; err != nil {
+	if _, err := s.db.Exec(ctx, `UPDATE mcp_tokens SET last_used_at = now() WHERE id = $1`, id); err != nil {
 		slog.Warn("failed to touch mcp token last_used_at", "mcp_token_id", id, "error", err)
 	}
-}
-
-// revokeUngrantedMCPTokens revokes tokens issued before tokens carried grants:
-// they could read everything, which no grant matches now. It runs before
-// AutoMigrate adds the grant columns and does nothing once they exist.
-func revokeUngrantedMCPTokens(db *gorm.DB) error {
-	migrator := db.Migrator()
-	if !migrator.HasTable("mcp_tokens") || migrator.HasColumn("mcp_tokens", "all_maps") {
-		return nil
-	}
-
-	if err := db.Exec(`UPDATE mcp_tokens SET revoked_at = now() WHERE revoked_at IS NULL`).Error; err != nil {
-		return fmt.Errorf("revoke mcp tokens without grants: %w", err)
-	}
-
-	return nil
 }

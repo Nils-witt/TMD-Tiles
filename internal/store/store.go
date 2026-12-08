@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"gorm.io/driver/postgres"
-	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"nilswitt.dev/tmd-tiles/internal/events"
 )
@@ -20,12 +21,6 @@ import (
 const (
 	cacheTTL      = 15 * time.Second
 	mapVersionTTL = 30 * time.Minute
-)
-
-const (
-	colName      = "name"
-	colUpdatedBy = "updated_by"
-	colUpdatedAt = "updated_at"
 )
 
 type mapPermKey struct {
@@ -40,7 +35,7 @@ type apiKeyScopeKey struct {
 
 // Store is the PostgreSQL persistence layer.
 type Store struct {
-	db                  *gorm.DB
+	db                  *pgxpool.Pool
 	mapCache            *ttlCache[uuid.UUID, MapRecord]
 	currentVersionCache *ttlCache[uuid.UUID, string]
 	permsCache          *ttlCache[string, Permissions]
@@ -57,29 +52,26 @@ type Store struct {
 
 // NewStore connects to dsn and pings it.
 func NewStore(ctx context.Context, dsn string) (*Store, error) {
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{
-		Logger: logger.Default.LogMode(logger.Silent),
-	})
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, fmt.Errorf("parse database url: %w", err)
+	}
+
+	// Bounded so a traffic spike can't open unlimited connections.
+	cfg.MaxConns = 20
+	cfg.MaxConnLifetime = time.Hour
+	cfg.MaxConnIdleTime = 30 * time.Minute
+
+	db, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("connect to postgres: %w", err)
 	}
 
-	sqlDB, err := db.DB()
-	if err != nil {
-		return nil, fmt.Errorf("get underlying sql.DB: %w", err)
-	}
-
-	// Bounded so a traffic spike can't open unlimited connections.
-	sqlDB.SetMaxOpenConns(20)
-	sqlDB.SetMaxIdleConns(2)
-	sqlDB.SetConnMaxLifetime(time.Hour)
-	sqlDB.SetConnMaxIdleTime(30 * time.Minute)
-
 	pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	if err := sqlDB.PingContext(pingCtx); err != nil {
-		_ = sqlDB.Close()
+	if err := db.Ping(pingCtx); err != nil {
+		db.Close()
 		return nil, fmt.Errorf("ping postgres: %w", err)
 	}
 
@@ -113,12 +105,7 @@ func (s *Store) PublishEvent(ev events.Event) {
 
 // Ping checks that the database answers: the readiness check.
 func (s *Store) Ping(ctx context.Context) error {
-	sqlDB, err := s.db.DB()
-	if err != nil {
-		return fmt.Errorf("ping database: %w", err)
-	}
-
-	if err := sqlDB.PingContext(ctx); err != nil {
+	if err := s.db.Ping(ctx); err != nil {
 		return fmt.Errorf("ping database: %w", err)
 	}
 
@@ -127,265 +114,75 @@ func (s *Store) Ping(ctx context.Context) error {
 
 // Close closes the connection pool.
 func (s *Store) Close() {
-	if sqlDB, err := s.db.DB(); err == nil {
-		_ = sqlDB.Close()
-	}
+	s.db.Close()
 }
 
-// Migrate brings the schema to its current shape: AutoMigrate, then raw SQL for
-// what struct tags can't express (foreign keys, including composite ones,
-// partial and ordered indexes, defaults, drops) and data fix-ups. It is
-// idempotent and runs on every startup; there is no migration history.
-func (s *Store) Migrate(ctx context.Context) error {
-	db := s.db.WithContext(ctx)
-
-	if err := autoMigrate(db); err != nil {
-		return err
-	}
-
-	if err := execAll(db, "drop table", droppedTables); err != nil {
-		return err
-	}
-
-	if err := addConstraintsIfMissing(db, foreignKeys); err != nil {
-		return err
-	}
-
-	if err := fixUpData(db); err != nil {
-		return err
-	}
-
-	if err := execAll(db, "drop index", droppedIndexes); err != nil {
-		return err
-	}
-
-	if err := execAll(db, "create index", secondaryIndexes); err != nil {
-		return err
-	}
-
-	if err := execAll(db, "set column default", columnDefaults); err != nil {
-		return err
-	}
-
-	return execAll(db, "drop column", droppedColumns)
+// querier is what the pool and a transaction share, so a helper can run
+// inside a caller's transaction or on its own.
+type querier interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// execAll runs stmts in order, naming what failed by what.
-func execAll(db *gorm.DB, what string, stmts []string) error {
-	for _, stmt := range stmts {
-		if err := db.Exec(stmt).Error; err != nil {
-			return fmt.Errorf("%s: %w", what, err)
-		}
-	}
-
-	return nil
-}
-
-// fixUpData runs the data fix-ups that have to happen before the indexes are
-// created and the columns dropped.
-func fixUpData(db *gorm.DB) error {
-	if err := mergeDuplicateOIDCSubjects(db); err != nil {
-		return err
-	}
-
-	if err := retireLDAPLinks(db); err != nil {
-		return err
-	}
-
-	return deleteLocalUsers(db)
-}
-
-// autoMigrate first revokes the MCP tokens that predate grants, which has to
-// happen before their grant columns exist.
-func autoMigrate(db *gorm.DB) error {
-	if err := revokeUngrantedMCPTokens(db); err != nil {
-		return err
-	}
-
-	if err := db.AutoMigrate(
-		&UserRecord{},
-		&MapRecord{},
-		&mapVersionModel{},
-		&GeoObjectRecord{},
-		&mapLayerModel{},
-		&geoObjectGroupModel{},
-		&geoObjectGroupMemberModel{},
-		&mapPermissionModel{},
-		&providerLogoutModel{},
-		&mapVersionAliasModel{},
-		&APIKeyRecord{},
-		&MCPTokenRecord{},
-		&mcpTokenMapModel{},
-		&APITokenRecord{},
-		&SyncRemote{},
-		&syncRemoteMapModel{},
-		&apiKeyScopeModel{},
-		&AuditLogEntry{},
-		&GroupRecord{},
-		&groupMemberModel{},
-		&groupMapPermissionModel{},
-		&AddressSyncState{},
-	); err != nil {
-		return fmt.Errorf("automigrate: %w", err)
-	}
-
-	return nil
-}
-
-type namedConstraint struct {
-	name string
-	sql  string
-}
-
-// foreignKeys are hand-written rather than GORM associations, so each
-// relationship's on-delete behavior is plainly auditable, and because struct
-// tags can't express the composite keys against map_versions and
-// geo_object_groups.
-var foreignKeys = []namedConstraint{
-	{"fk_maps_owner", `ALTER TABLE maps ADD CONSTRAINT fk_maps_owner FOREIGN KEY (owner_id) REFERENCES users(id)`},
-	{"fk_maps_sync_remote", `ALTER TABLE maps ADD CONSTRAINT fk_maps_sync_remote FOREIGN KEY (sync_remote_id) REFERENCES sync_remotes(id) ON DELETE SET NULL`},
-	{"fk_map_versions_map", `ALTER TABLE map_versions ADD CONSTRAINT fk_map_versions_map FOREIGN KEY (map_uuid) REFERENCES maps(uuid) ON DELETE CASCADE`},
-	{"fk_geo_objects_map_version", `ALTER TABLE geo_objects ADD CONSTRAINT fk_geo_objects_map_version FOREIGN KEY (map_uuid, version) REFERENCES map_versions(map_uuid, version) ON DELETE CASCADE`},
-	{"fk_map_version_layers_map_version", `ALTER TABLE map_version_layers ADD CONSTRAINT fk_map_version_layers_map_version FOREIGN KEY (map_uuid, version) REFERENCES map_versions(map_uuid, version) ON DELETE CASCADE`},
-	{"fk_geo_object_groups_map_version", `ALTER TABLE geo_object_groups ADD CONSTRAINT fk_geo_object_groups_map_version FOREIGN KEY (map_uuid, version) REFERENCES map_versions(map_uuid, version) ON DELETE CASCADE`},
-	{"fk_geo_object_group_members_object", `ALTER TABLE geo_object_group_members ADD CONSTRAINT fk_geo_object_group_members_object FOREIGN KEY (geo_object_uuid) REFERENCES geo_objects(uuid) ON DELETE CASCADE`},
-	{"fk_geo_object_group_members_group", `ALTER TABLE geo_object_group_members ADD CONSTRAINT fk_geo_object_group_members_group FOREIGN KEY (map_uuid, version, group_name) REFERENCES geo_object_groups(map_uuid, version, name) ON DELETE CASCADE`},
-	{"fk_map_permissions_map", `ALTER TABLE map_permissions ADD CONSTRAINT fk_map_permissions_map FOREIGN KEY (map_uuid) REFERENCES maps(uuid) ON DELETE CASCADE`},
-	{"fk_map_permissions_user", `ALTER TABLE map_permissions ADD CONSTRAINT fk_map_permissions_user FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE`},
-	{"fk_map_version_aliases_map", `ALTER TABLE map_version_aliases ADD CONSTRAINT fk_map_version_aliases_map FOREIGN KEY (map_uuid) REFERENCES maps(uuid) ON DELETE CASCADE`},
-	{"fk_map_version_aliases_map_version", `ALTER TABLE map_version_aliases ADD CONSTRAINT fk_map_version_aliases_map_version FOREIGN KEY (map_uuid, version) REFERENCES map_versions(map_uuid, version) ON DELETE CASCADE`},
-	{"fk_api_keys_user", `ALTER TABLE api_keys ADD CONSTRAINT fk_api_keys_user FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE`},
-	{"fk_mcp_tokens_user", `ALTER TABLE mcp_tokens ADD CONSTRAINT fk_mcp_tokens_user FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE`},
-	{"fk_mcp_token_maps_token", `ALTER TABLE mcp_token_maps ADD CONSTRAINT fk_mcp_token_maps_token FOREIGN KEY (token_id) REFERENCES mcp_tokens(id) ON DELETE CASCADE`},
-	{"fk_api_tokens_user", `ALTER TABLE api_tokens ADD CONSTRAINT fk_api_tokens_user FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE`},
-	{"fk_mcp_token_maps_map", `ALTER TABLE mcp_token_maps ADD CONSTRAINT fk_mcp_token_maps_map FOREIGN KEY (map_uuid) REFERENCES maps(uuid) ON DELETE CASCADE`},
-	{"fk_sync_remote_maps_remote", `ALTER TABLE sync_remote_maps ADD CONSTRAINT fk_sync_remote_maps_remote FOREIGN KEY (remote_id) REFERENCES sync_remotes(id) ON DELETE CASCADE`},
-	{"fk_api_key_scopes_key", `ALTER TABLE api_key_scopes ADD CONSTRAINT fk_api_key_scopes_key FOREIGN KEY (api_key_id) REFERENCES api_keys(id) ON DELETE CASCADE`},
-	{"fk_api_key_scopes_map", `ALTER TABLE api_key_scopes ADD CONSTRAINT fk_api_key_scopes_map FOREIGN KEY (map_uuid) REFERENCES maps(uuid) ON DELETE CASCADE`},
-	{"fk_group_members_group", `ALTER TABLE group_members ADD CONSTRAINT fk_group_members_group FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE`},
-	{"fk_group_members_user", `ALTER TABLE group_members ADD CONSTRAINT fk_group_members_user FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE`},
-	{"fk_group_map_permissions_map", `ALTER TABLE group_map_permissions ADD CONSTRAINT fk_group_map_permissions_map FOREIGN KEY (map_uuid) REFERENCES maps(uuid) ON DELETE CASCADE`},
-	{"fk_address_sync_states_map", `ALTER TABLE address_sync_states ADD CONSTRAINT fk_address_sync_states_map FOREIGN KEY (map_uuid) REFERENCES maps(uuid) ON DELETE CASCADE`},
-	{"fk_group_map_permissions_group", `ALTER TABLE group_map_permissions ADD CONSTRAINT fk_group_map_permissions_group FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE`},
-}
-
-// Postgres has no "ADD CONSTRAINT IF NOT EXISTS", so each one is checked by
-// name first.
-func addConstraintsIfMissing(db *gorm.DB, constraints []namedConstraint) error {
-	for _, c := range constraints {
-		var exists bool
-		if err := db.Raw(`SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = ?)`, c.name).Scan(&exists).Error; err != nil {
-			return fmt.Errorf("check constraint %s: %w", c.name, err)
-		}
-
-		if exists {
-			continue
-		}
-
-		if err := db.Exec(c.sql).Error; err != nil {
-			return fmt.Errorf("add constraint %s: %w", c.name, err)
-		}
-	}
-
-	return nil
-}
-
-// oidcSubjectIndex's name is also how CreateOIDCUser tells a subject conflict
-// from a username conflict.
-const oidcSubjectIndex = "idx_users_oidc_subject_unique"
-
-var droppedIndexes = []string{
-	// Superseded by oidcSubjectIndex.
-	`DROP INDEX IF EXISTS idx_users_oidc_identity`,
-	`DROP INDEX IF EXISTS idx_users_oidc_subject`,
-	// LDAP login was removed.
-	`DROP INDEX IF EXISTS idx_users_ldap_identity`,
-	`DROP INDEX IF EXISTS idx_groups_ldap_dn`,
-}
-
-// secondaryIndexes are the partial and multi-column indexes GORM's tags can't
-// express.
-var secondaryIndexes = []string{
-	`CREATE INDEX IF NOT EXISTS idx_geo_objects_map_version ON geo_objects (map_uuid, version)`,
-	`CREATE INDEX IF NOT EXISTS idx_geo_object_group_members_group ON geo_object_group_members (map_uuid, version, group_name)`,
-	`CREATE INDEX IF NOT EXISTS idx_api_keys_username ON api_keys (username)`,
-	`CREATE INDEX IF NOT EXISTS idx_mcp_tokens_username ON mcp_tokens (username)`,
-	`CREATE INDEX IF NOT EXISTS idx_api_tokens_username ON api_tokens (username)`,
-	`CREATE INDEX IF NOT EXISTS idx_api_key_scopes_api_key ON api_key_scopes (api_key_id)`,
-	`CREATE INDEX IF NOT EXISTS idx_group_members_username ON group_members (username)`,
-	`CREATE INDEX IF NOT EXISTS idx_audit_logs_occurred_at ON audit_logs (occurred_at DESC, id DESC)`,
-	`CREATE INDEX IF NOT EXISTS idx_audit_logs_entity ON audit_logs (entity_type, entity_id)`,
-	`CREATE INDEX IF NOT EXISTS idx_audit_logs_actor ON audit_logs (actor)`,
-	// '' means "not linked", so the partial unique indexes exclude it.
-	// Duplicate subjects are merged first (see mergeDuplicateOIDCSubjects).
-	`CREATE UNIQUE INDEX IF NOT EXISTS ` + oidcSubjectIndex + ` ON users (oidc_subject) WHERE oidc_subject <> ''`,
-	`CREATE UNIQUE INDEX IF NOT EXISTS idx_groups_oidc_claim ON groups (oidc_group_claim) WHERE oidc_group_claim <> ''`,
-}
-
-// columnDefaults aren't GORM `default:` tags, because GORM replaces a zero
-// value with a literal tagged default on create: an explicit can_create false
-// would silently become true. Plain ALTER COLUMN gives inserts that omit the
-// column the same default without that.
-var columnDefaults = []string{
-	`ALTER TABLE users ALTER COLUMN can_create SET DEFAULT true`,
-	`ALTER TABLE users ALTER COLUMN can_edit SET DEFAULT true`,
-	`ALTER TABLE users ALTER COLUMN can_delete SET DEFAULT true`,
-	`ALTER TABLE users ALTER COLUMN can_edit_geo_objects SET DEFAULT true`,
-	`ALTER TABLE users ALTER COLUMN can_delete_geo_objects SET DEFAULT true`,
-	`ALTER TABLE users ALTER COLUMN is_admin SET DEFAULT true`,
-	`ALTER TABLE sync_remotes ALTER COLUMN enabled SET DEFAULT true`,
-	`ALTER TABLE sync_remotes ALTER COLUMN sync_all_maps SET DEFAULT true`,
-	`ALTER TABLE sync_remotes ALTER COLUMN poll_interval_sec SET DEFAULT 300`,
-}
-
-// droppedTables held the login sessions and their refresh tokens: the UI
-// signs in at the provider now and sends its access tokens.
-var droppedTables = []string{
-	`DROP TABLE IF EXISTS refresh_tokens`,
-	`DROP TABLE IF EXISTS login_sessions`,
-}
-
-// droppedColumns are needed because AutoMigrate never drops columns.
-var droppedColumns = []string{
-	// Every remote is now authenticated with this server's own UUID.
-	`ALTER TABLE sync_remotes DROP COLUMN IF EXISTS remote_api_key_id`,
-	// retireLDAPLinks has already cleared what depended on these.
-	`ALTER TABLE users DROP COLUMN IF EXISTS ldap_dn`,
-	`ALTER TABLE groups DROP COLUMN IF EXISTS ldap_group_dn`,
-	// Password login was removed; deleteLocalUsers removes its accounts.
-	`ALTER TABLE users DROP COLUMN IF EXISTS password_hash`,
-}
-
-// retireLDAPLinks clears what LDAP login left behind before droppedColumns
-// removes its columns:
-//
-//   - memberships of LDAP-linked groups, which nothing would sync again. The
-//     groups stay for an admin to relink or delete.
-//
-// It does nothing once the columns are gone.
-func retireLDAPLinks(db *gorm.DB) error {
-	migrator := db.Migrator()
-
-	var stmts []string
-
-	if migrator.HasColumn("groups", "ldap_group_dn") {
-		stmts = append(stmts, `DELETE FROM group_members WHERE group_id IN (SELECT id FROM groups WHERE ldap_group_dn <> '')`)
-	}
-
-	err := db.Transaction(func(tx *gorm.DB) error {
-		for _, stmt := range stmts {
-			if err := tx.Exec(stmt).Error; err != nil {
-				return err
-			}
-		}
-
-		return nil
-	})
+// queryAll scans every row into a T by column name (the fields' db tags). The
+// result is never nil, so an empty list encodes as [] in JSON.
+func queryAll[T any](ctx context.Context, q querier, sql string, args ...any) ([]T, error) {
+	rows, err := q.Query(ctx, sql, args...)
 	if err != nil {
-		return fmt.Errorf("retire ldap links: %w", err)
+		return nil, err
 	}
 
-	return nil
+	return pgx.CollectRows(rows, pgx.RowToStructByName[T])
+}
+
+// queryOne is queryAll for one row: an error matching pgx.ErrNoRows reports
+// none.
+func queryOne[T any](ctx context.Context, q querier, sql string, args ...any) (T, error) {
+	rows, err := q.Query(ctx, sql, args...)
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+
+	return pgx.CollectOneRow(rows, pgx.RowToStructByName[T])
+}
+
+// queryColumn collects a single-column result. Like queryAll it never returns
+// a nil slice.
+func queryColumn[T any](ctx context.Context, q querier, sql string, args ...any) ([]T, error) {
+	rows, err := q.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+
+	return pgx.CollectRows(rows, pgx.RowTo[T])
+}
+
+// conds builds a WHERE clause from optional conditions, numbering the
+// placeholders of their arguments.
+type conds struct {
+	list []string
+	args []any
+}
+
+// arg records v and returns its placeholder.
+func (c *conds) arg(v any) string {
+	c.args = append(c.args, v)
+	return "$" + strconv.Itoa(len(c.args))
+}
+
+func (c *conds) add(cond string) {
+	c.list = append(c.list, cond)
+}
+
+// where returns " WHERE ..." or nothing without conditions.
+func (c *conds) where() string {
+	if len(c.list) == 0 {
+		return ""
+	}
+
+	return " WHERE " + strings.Join(c.list, " AND ")
 }
 
 // Permissions are a user's global capabilities. The geo object flags don't
@@ -426,21 +223,21 @@ func (s *Store) GetPermissions(ctx context.Context, username string) (Permission
 
 	var p Permissions
 
-	err := s.db.WithContext(ctx).Raw(`
+	err := s.db.QueryRow(ctx, `
 		SELECT
 			bool_or(can_create), bool_or(can_edit), bool_or(can_delete),
 			bool_or(can_edit_geo_objects), bool_or(can_delete_geo_objects),
 			bool_or(can_view_all), bool_or(can_view_all_versions), bool_or(is_admin)
 		FROM (
 			SELECT can_create, can_edit, can_delete, can_edit_geo_objects, can_delete_geo_objects, can_view_all, can_view_all_versions, is_admin
-			FROM users WHERE username = ?
+			FROM users WHERE username = $1
 			UNION ALL
 			SELECT g.can_create, g.can_edit, g.can_delete, g.can_edit_geo_objects, g.can_delete_geo_objects, g.can_view_all, g.can_view_all_versions, g.is_admin
 			FROM groups g
 			JOIN group_members gm ON gm.group_id = g.id
-			WHERE gm.username = ?
+			WHERE gm.username = $1
 		) combined
-	`, username, username).Row().Scan(&p.CanCreate, &p.CanEdit, &p.CanDelete, &p.CanEditGeoObjects, &p.CanDeleteGeoObjects, &p.CanViewAll, &p.CanViewAllVersions, &p.IsAdmin)
+	`, username).Scan(&p.CanCreate, &p.CanEdit, &p.CanDelete, &p.CanEditGeoObjects, &p.CanDeleteGeoObjects, &p.CanViewAll, &p.CanViewAllVersions, &p.IsAdmin)
 	if err != nil {
 		return Permissions{}, fmt.Errorf("get permissions for %q: %w", username, err)
 	}

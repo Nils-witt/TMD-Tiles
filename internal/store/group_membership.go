@@ -2,24 +2,14 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
-	"time"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5"
 )
-
-type groupMemberModel struct {
-	GroupID  uuid.UUID `gorm:"column:group_id;type:uuid;primaryKey"`
-	Username string    `gorm:"column:username;primaryKey"`
-	SyncedAt time.Time `gorm:"column:synced_at;not null;default:now()"`
-}
-
-func (groupMemberModel) TableName() string { return "group_members" }
 
 // SyncGroupMembershipByOIDCClaims sets username's groups to exactly those
 // linked to claimValues, creating groups for unknown values. It runs on every
@@ -88,29 +78,27 @@ func (s *Store) recordAdminChange(ctx context.Context, username string, wasAdmin
 // retry in getOrCreateGroupByOIDCClaim never has to unwind this transaction.
 // It returns the names of the groups username joined and left.
 func (s *Store) replaceGroupMembership(ctx context.Context, username string, ids []uuid.UUID) (added, removed []string, err error) {
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var oldIDs []uuid.UUID
-		if err := tx.Model(&groupMemberModel{}).Where("username = ?", username).Pluck("group_id", &oldIDs).Error; err != nil {
+	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		oldIDs, err := queryColumn[uuid.UUID](ctx, tx, `SELECT group_id FROM group_members WHERE username = $1`, username)
+		if err != nil {
 			return fmt.Errorf("sync group membership: load existing: %w", err)
 		}
 
-		var err error
-
 		addedIDs, removedIDs := diffIDs(oldIDs, ids)
-		if added, err = groupNames(tx, addedIDs); err != nil {
+		if added, err = groupNames(ctx, tx, addedIDs); err != nil {
 			return err
 		}
 
-		if removed, err = groupNames(tx, removedIDs); err != nil {
+		if removed, err = groupNames(ctx, tx, removedIDs); err != nil {
 			return err
 		}
 
-		if err := tx.Where("username = ?", username).Delete(&groupMemberModel{}).Error; err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM group_members WHERE username = $1`, username); err != nil {
 			return fmt.Errorf("sync group membership: clear existing: %w", err)
 		}
 
 		for _, id := range ids {
-			if err := tx.Create(&groupMemberModel{GroupID: id, Username: username}).Error; err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO group_members (group_id, username) VALUES ($1, $2)`, id, username); err != nil {
 				return fmt.Errorf("sync group membership: insert: %w", err)
 			}
 		}
@@ -147,13 +135,13 @@ func diffIDs(prev, next []uuid.UUID) (added, removed []uuid.UUID) {
 }
 
 // groupNames returns the sorted names of the groups ids.
-func groupNames(tx *gorm.DB, ids []uuid.UUID) ([]string, error) {
+func groupNames(ctx context.Context, q querier, ids []uuid.UUID) ([]string, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
 
-	var names []string
-	if err := tx.Model(&GroupRecord{}).Where("id IN ?", ids).Order("name").Pluck("name", &names).Error; err != nil {
+	names, err := queryColumn[string](ctx, q, `SELECT name FROM groups WHERE id = ANY($1) ORDER BY name`, ids)
+	if err != nil {
 		return nil, fmt.Errorf("sync group membership: load group names: %w", err)
 	}
 
@@ -163,16 +151,16 @@ func groupNames(tx *gorm.DB, ids []uuid.UUID) ([]string, error) {
 // IsGroupMember is uncached: it's only used to decide who to notify of a
 // group's permission change.
 func (s *Store) IsGroupMember(ctx context.Context, groupID uuid.UUID, username string) (bool, error) {
-	var count int64
+	var isMember bool
 
-	err := s.db.WithContext(ctx).Model(&groupMemberModel{}).
-		Where("group_id = ? AND username = ?", groupID, username).
-		Count(&count).Error
+	err := s.db.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM group_members WHERE group_id = $1 AND username = $2)
+	`, groupID, username).Scan(&isMember)
 	if err != nil {
 		return false, fmt.Errorf("check group membership: %w", err)
 	}
 
-	return count > 0, nil
+	return isMember, nil
 }
 
 // getOrCreateGroupByOIDCClaim creates a group granting nothing the first time a
@@ -220,8 +208,8 @@ func (s *Store) getOrCreateGroupByOIDCClaim(ctx context.Context, claimValue stri
 func (s *Store) findGroupByOIDCClaim(ctx context.Context, claimValue string) (uuid.UUID, error) {
 	var id uuid.UUID
 
-	err := s.db.WithContext(ctx).Raw(`SELECT id FROM groups WHERE oidc_group_claim = ?`, claimValue).Row().Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
+	err := s.db.QueryRow(ctx, `SELECT id FROM groups WHERE oidc_group_claim = $1`, claimValue).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.UUID{}, ErrGroupNotFound
 	}
 
@@ -235,15 +223,14 @@ func (s *Store) findGroupByOIDCClaim(ctx context.Context, claimValue string) (uu
 func (s *Store) insertOIDCGroup(ctx context.Context, claimValue, name string) (uuid.UUID, error) {
 	const actor = "oidc-sync"
 
-	g := GroupRecord{
+	g, err := insertGroup(ctx, s.db, GroupRecord{
 		ID:             uuid.Must(uuid.NewV7()),
 		Name:           name,
 		OIDCGroupClaim: claimValue,
 		CreatedBy:      actor,
 		UpdatedBy:      actor,
-	}
-
-	if err := s.db.WithContext(ctx).Create(&g).Error; err != nil {
+	})
+	if err != nil {
 		return uuid.UUID{}, err
 	}
 
@@ -260,16 +247,14 @@ func (s *Store) EnsureOIDCAdminGroup(ctx context.Context, claimValue string) (ch
 		return false, fmt.Errorf("ensure oidc admin group: %w", err)
 	}
 
-	res := s.db.WithContext(ctx).Model(&GroupRecord{}).Where("id = ? AND NOT is_admin", id).Updates(map[string]any{
-		"is_admin":   true,
-		colUpdatedBy: "oidc-sync",
-		colUpdatedAt: gorm.Expr("now()"),
-	})
-	if res.Error != nil {
-		return false, fmt.Errorf("ensure oidc admin group: %w", res.Error)
+	tag, err := s.db.Exec(ctx, `
+		UPDATE groups SET is_admin = true, updated_by = $2, updated_at = now() WHERE id = $1 AND NOT is_admin
+	`, id, oidcSyncActor)
+	if err != nil {
+		return false, fmt.Errorf("ensure oidc admin group: %w", err)
 	}
 
-	if res.RowsAffected == 0 {
+	if tag.RowsAffected() == 0 {
 		return false, nil
 	}
 

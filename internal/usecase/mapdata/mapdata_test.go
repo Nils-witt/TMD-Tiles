@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-tiles/internal/domain"
-	"nilswitt.dev/tmd-tiles/internal/tilearchive"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/tilearchive"
 	"nilswitt.dev/tmd-tiles/internal/usecase/mapdata"
 )
 

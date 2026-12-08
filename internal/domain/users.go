@@ -13,7 +13,7 @@ var (
 	ErrUserOwnsMaps = errors.New("user owns one or more maps")
 )
 
-// SyncUsername owns everything internal/sync mirrors: one account for all
+// SyncUsername owns everything the sync workers mirror: one account for all
 // remotes, so ownership stays stable if a remote is renamed or removed.
 const SyncUsername = "sync"
 

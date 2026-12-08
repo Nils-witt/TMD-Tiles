@@ -15,7 +15,7 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
-// syncManager keeps webserver from importing internal/sync.
+// syncManager is the part of sync.Manager the handlers use.
 type syncManager interface {
 	Trigger(id uuid.UUID) error
 	Logs(id uuid.UUID) []domain.SyncLogEntry

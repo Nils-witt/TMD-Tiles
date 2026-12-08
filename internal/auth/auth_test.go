@@ -21,6 +21,7 @@ import (
 	"nilswitt.dev/tmd-kit/tokens"
 
 	authjwt "nilswitt.dev/tmd-tiles/internal/auth/jwt"
+	"nilswitt.dev/tmd-tiles/internal/usecase"
 )
 
 const (
@@ -240,16 +241,16 @@ const (
 // fakeAccessTokens handles the three tokens above.
 type fakeAccessTokens struct{}
 
-func (fakeAccessTokens) AuthenticateAccessToken(_ context.Context, raw string) (AccessToken, bool, error) {
+func (fakeAccessTokens) AuthenticateAccessToken(_ context.Context, raw string) (usecase.AccessToken, bool, error) {
 	switch raw {
 	case fullAccess:
-		return AccessToken{Username: "bob", Principal: oidcauth.Principal{Subject: "sub-bob"}}, true, nil
+		return usecase.AccessToken{Username: "bob", Principal: oidcauth.Principal{Subject: "sub-bob"}}, true, nil
 	case readOnly:
-		return AccessToken{Username: "carol", ReadOnly: true, Principal: oidcauth.Principal{Subject: "sub-carol", ReadOnly: true}}, true, nil
+		return usecase.AccessToken{Username: "carol", ReadOnly: true, Principal: oidcauth.Principal{Subject: "sub-carol", ReadOnly: true}}, true, nil
 	case rejected:
-		return AccessToken{}, true, errors.New("expired")
+		return usecase.AccessToken{}, true, errors.New("expired")
 	default:
-		return AccessToken{}, false, nil
+		return usecase.AccessToken{}, false, nil
 	}
 }
 

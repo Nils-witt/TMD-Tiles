@@ -10,6 +10,7 @@ import (
 	"nilswitt.dev/tmd-kit/tokens"
 
 	"nilswitt.dev/tmd-tiles/internal/auth"
+	"nilswitt.dev/tmd-tiles/internal/usecase"
 )
 
 // credentialContexts are the ways a request can be authenticated, for the
@@ -25,7 +26,7 @@ var credentialContexts = []struct {
 		return auth.ContextWithAPIToken(ctx, "admin", tokens.Token{ID: uuid.NewString(), Owner: "sub-admin"})
 	}, isDelegated: true},
 	{name: "read-only access token", ctx: func(ctx context.Context) context.Context {
-		return auth.ContextWithAccessToken(ctx, auth.AccessToken{Username: "admin", ReadOnly: true})
+		return auth.ContextWithAccessToken(ctx, usecase.AccessToken{Username: "admin", ReadOnly: true})
 	}, isDelegated: true},
 }
 

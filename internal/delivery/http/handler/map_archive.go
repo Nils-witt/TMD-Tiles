@@ -14,7 +14,7 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
-	"nilswitt.dev/tmd-tiles/internal/tilearchive"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/tilearchive"
 )
 
 // mapVersionArchiveHandler serves a version's zip for MapVersionArchiveHandler

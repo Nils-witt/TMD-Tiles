@@ -7,10 +7,10 @@ import (
 	"net/http"
 	"strings"
 
-	"nilswitt.dev/tmd-kit/oidcauth"
 	"nilswitt.dev/tmd-kit/tokens"
 
 	"nilswitt.dev/tmd-tiles/internal/auth/jwt"
+	"nilswitt.dev/tmd-tiles/internal/usecase"
 )
 
 // APITokenAuthenticator authenticates the static API tokens of tmd-kit
@@ -25,24 +25,13 @@ type APITokenAuthenticator interface {
 	AuthenticateAPIToken(ctx context.Context, raw string) (string, tokens.Token, error)
 }
 
-// AccessToken is who a verified access token authenticates.
-type AccessToken struct {
-	Username string
-	// ReadOnly is set for the tokens of a read-only issuer: they may only
-	// read (see readOnlyAllowed).
-	ReadOnly bool
-	// Principal is what the provider says of the token's subject, for
-	// tmd-kit's token routes (the admin group, among others).
-	Principal oidcauth.Principal
-}
-
 // AccessTokenAuthenticator authenticates bearer tokens issued by an
 // external identity provider (see oidc.AccessTokenAuthenticator). handled
 // is false for a token it doesn't recognize as its own, which then falls
 // through to jwt.ParseBearerToken; err is non-nil for a token it does
 // recognize but rejects.
 type AccessTokenAuthenticator interface {
-	AuthenticateAccessToken(ctx context.Context, raw string) (token AccessToken, handled bool, err error)
+	AuthenticateAccessToken(ctx context.Context, raw string) (token usecase.AccessToken, handled bool, err error)
 }
 
 // Middleware authenticates the request's bearer token and stores the

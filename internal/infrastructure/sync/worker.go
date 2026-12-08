@@ -11,7 +11,7 @@ import (
 
 	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
-	"nilswitt.dev/tmd-tiles/internal/tilearchive"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/tilearchive"
 )
 
 // defaultPollInterval keeps a worker from busy-looping if the interval is

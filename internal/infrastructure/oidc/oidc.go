@@ -1,7 +1,8 @@
 // Package oidc accepts the identity provider's access tokens as bearer
-// tokens, provisioning a local account for each new subject, and receives
-// its back-channel logouts. The web UI signs in at the provider itself
-// (authorization code flow with PKCE) and sends the access tokens it gets.
+// tokens, provisioning a local account for each new subject. Its back-channel
+// logouts arrive at handler.BackchannelLogoutHandler. The web UI signs in at
+// the provider itself (authorization code flow with PKCE) and sends the access
+// tokens it gets.
 package oidc
 
 import (
@@ -10,7 +11,6 @@ import (
 	"log/slog"
 
 	"nilswitt.dev/tmd-tiles/internal/domain"
-	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 // oidcClaims is the subset of the token's profile claims used to resolve or
@@ -22,11 +22,19 @@ type oidcClaims struct {
 	Groups []string
 }
 
+// Accounts resolves access tokens' subjects to the tile server's accounts
+// and provisions new ones; postgres.Store implements it.
+type Accounts interface {
+	FindUserByOIDCSubject(ctx context.Context, subject string) (string, error)
+	CreateOIDCUser(ctx context.Context, preferredUsername, issuer, subject string) (domain.UserRecord, error)
+	SyncGroupMembershipByOIDCClaims(ctx context.Context, username string, claimValues []string) error
+}
+
 // resolveOIDCUsername matches the subject regardless of issuer (see
 // postgres.FindUserByOIDCSubject) and provisions an account for a new one.
 // Groups are only synced if syncGroups is set, since a token may not carry
 // them.
-func resolveOIDCUsername(ctx context.Context, st *postgres.Store, issuer, subject string, claims oidcClaims, syncGroups bool) (string, error) {
+func resolveOIDCUsername(ctx context.Context, st Accounts, issuer, subject string, claims oidcClaims, syncGroups bool) (string, error) {
 	username, err := st.FindUserByOIDCSubject(ctx, subject)
 	if err == nil {
 		if syncGroups {
@@ -56,7 +64,7 @@ func resolveOIDCUsername(ctx context.Context, st *postgres.Store, issuer, subjec
 
 // syncOIDCGroups only logs a failure, so an IdP group that can't be linked
 // doesn't lock its members out.
-func syncOIDCGroups(ctx context.Context, st *postgres.Store, username string, claims oidcClaims) {
+func syncOIDCGroups(ctx context.Context, st Accounts, username string, claims oidcClaims) {
 	if err := st.SyncGroupMembershipByOIDCClaims(ctx, username, claims.Groups); err != nil {
 		slog.ErrorContext(ctx, "failed to sync oidc group membership", "user", username, "error", err)
 	}

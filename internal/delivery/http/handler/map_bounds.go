@@ -11,7 +11,7 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
-	"nilswitt.dev/tmd-tiles/internal/tilearchive"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/tilearchive"
 )
 
 // tileBounds' center and MinZoom make a map preview's initial view: MinZoom is

@@ -116,7 +116,7 @@ func (s *Store) UpdateUser(ctx context.Context, username string, perms domain.Pe
 
 // EnsureSyncUser creates the SyncUsername account if needed, so callers can
 // call it unconditionally. The account has no OIDC subject, so it can never
-// sign in, and no permissions, since internal/sync calls the store directly.
+// sign in, and no permissions, since the sync workers call the store directly.
 func (s *Store) EnsureSyncUser(ctx context.Context) error {
 	_, err := s.db.Exec(ctx, `
 		INSERT INTO users (username, can_create, can_edit, can_delete, can_edit_geo_objects, can_delete_geo_objects,

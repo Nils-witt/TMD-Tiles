@@ -20,7 +20,7 @@ import (
 	"nilswitt.dev/tmd-kit/servicebus"
 
 	"nilswitt.dev/tmd-tiles/internal/domain"
-	"nilswitt.dev/tmd-tiles/internal/tilearchive"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/tilearchive"
 )
 
 // Config is the tile server's configuration.

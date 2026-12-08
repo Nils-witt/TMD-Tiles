@@ -13,17 +13,16 @@ import (
 	"github.com/google/uuid"
 	"nilswitt.dev/tmd-kit/health"
 
-	"nilswitt.dev/tmd-tiles/internal/addresssync"
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/auth/jwt"
-	"nilswitt.dev/tmd-tiles/internal/auth/oidc"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/requestlog"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/addresssync"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/kittokens"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
-	"nilswitt.dev/tmd-tiles/internal/kittokens"
-	"nilswitt.dev/tmd-tiles/internal/sync"
-	"nilswitt.dev/tmd-tiles/internal/tilearchive"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/sync"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/tilearchive"
 	"nilswitt.dev/tmd-tiles/internal/usecase/events"
 )
 
@@ -39,7 +38,7 @@ type Deps struct {
 	// UIConfig is served at /ui-config.
 	UIConfig handler.UIConfig
 	// Logouts applies back-channel logouts (logout.Service).
-	Logouts      oidc.LogoutReceiver
+	Logouts      handler.LogoutReceiver
 	AccessTokens auth.AccessTokenAuthenticator
 	// APITokens and MCPTokens authenticate tmd-kit's static tokens, which
 	// Tokens issues on tmd-kit's token routes. Without Tokens.API those

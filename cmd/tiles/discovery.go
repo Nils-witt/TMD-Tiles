@@ -12,9 +12,9 @@ import (
 
 	"nilswitt.dev/tmd-kit/buildinfo"
 	"nilswitt.dev/tmd-kit/servicebus"
-	"nilswitt.dev/tmd-tiles/internal/addresssync"
 	"nilswitt.dev/tmd-tiles/internal/config"
 	"nilswitt.dev/tmd-tiles/internal/domain"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/addresssync"
 )
 
 const (

@@ -6,7 +6,6 @@ import (
 	"nilswitt.dev/tmd-kit/buildinfo"
 
 	"nilswitt.dev/tmd-tiles/internal/auth"
-	"nilswitt.dev/tmd-tiles/internal/auth/oidc"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/docs"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
@@ -22,7 +21,7 @@ func (r *routes) register() {
 	}))
 	r.public.any("/version", handler.VersionHandler(buildinfo.Get(), r.InstanceName, r.ServerUUID, r.addressServerAvailable))
 	r.public.any("/ui-config", handler.UIConfigHandler(r.UIConfig))
-	r.public.any("/login/oidc/backchannel-logout", oidc.BackchannelLogoutHandler(r.Logouts))
+	r.public.any("/login/oidc/backchannel-logout", handler.BackchannelLogoutHandler(r.Logouts))
 
 	r.registerServiceRoutes()
 	r.registerMapRoutes()

@@ -10,7 +10,7 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/usecase/access"
 
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
-	"nilswitt.dev/tmd-tiles/internal/tilearchive"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/tilearchive"
 )
 
 type mapAliasRequest struct {

@@ -9,6 +9,7 @@ import (
 	"nilswitt.dev/tmd-kit/tokens/mcptoken"
 
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/requestlog"
+	"nilswitt.dev/tmd-tiles/internal/usecase"
 )
 
 type contextKey string
@@ -49,7 +50,7 @@ func ContextWithAPIKeyID(ctx context.Context, id uuid.UUID) context.Context {
 
 // ContextWithAccessToken returns a copy of ctx authenticated by the access
 // token t: its username, and its tmd-kit principal for the token routes.
-func ContextWithAccessToken(ctx context.Context, t AccessToken) context.Context {
+func ContextWithAccessToken(ctx context.Context, t usecase.AccessToken) context.Context {
 	p := t.Principal
 
 	return kitauth.WithPrincipal(ContextWithUsername(ctx, t.Username), kitauth.Principal{

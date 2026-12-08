@@ -14,11 +14,11 @@ import (
 	"nilswitt.dev/tmd-kit/tokens/apitoken"
 	"nilswitt.dev/tmd-kit/tokens/mcptoken"
 
-	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler"
 	"nilswitt.dev/tmd-tiles/internal/domain"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/kittokens"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
-	"nilswitt.dev/tmd-tiles/internal/kittokens"
+	"nilswitt.dev/tmd-tiles/internal/usecase"
 	"nilswitt.dev/tmd-tiles/internal/usecase/access"
 	"nilswitt.dev/tmd-tiles/internal/usecase/events"
 )
@@ -35,9 +35,9 @@ const (
 
 // fakeAccessTokens stands in for the provider's access tokens: each maps to
 // who it authenticates.
-type fakeAccessTokens map[string]auth.AccessToken
+type fakeAccessTokens map[string]usecase.AccessToken
 
-func (f fakeAccessTokens) AuthenticateAccessToken(_ context.Context, raw string) (auth.AccessToken, bool, error) {
+func (f fakeAccessTokens) AuthenticateAccessToken(_ context.Context, raw string) (usecase.AccessToken, bool, error) {
 	token, ok := f[raw]
 
 	return token, ok, nil

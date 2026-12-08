@@ -11,8 +11,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"nilswitt.dev/tmd-kit/oidcauth"
 
-	"nilswitt.dev/tmd-tiles/internal/auth"
-	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
+	"nilswitt.dev/tmd-tiles/internal/usecase"
 )
 
 // accessTokenCacheTTL bounds how long a verified access token's resolved
@@ -47,7 +46,7 @@ type AccessTokenAuthenticator struct {
 	issuers []string
 	// groupsClaim names the claim group membership is synced from.
 	groupsClaim string
-	st          *postgres.Store
+	st          Accounts
 	revoked     Revocations
 
 	mu    sync.Mutex
@@ -71,7 +70,7 @@ type cachedAccessToken struct {
 // NewAccessTokenAuthenticator accepts the access tokens verifier verifies,
 // from the given issuers. Group membership follows groupsClaim when a token
 // carries it.
-func NewAccessTokenAuthenticator(verifier Verifier, issuers []string, groupsClaim string, st *postgres.Store) *AccessTokenAuthenticator {
+func NewAccessTokenAuthenticator(verifier Verifier, issuers []string, groupsClaim string, st Accounts) *AccessTokenAuthenticator {
 	return &AccessTokenAuthenticator{
 		verifier:    verifier,
 		issuers:     slices.Clone(issuers),
@@ -97,15 +96,15 @@ func (a *AccessTokenAuthenticator) isRevoked(subject, sid string, issuedAt time.
 // isn't a JWT at all, unhandled for the other authentication paths. err is
 // non-nil only for a handled token that failed verification or account
 // resolution.
-func (a *AccessTokenAuthenticator) AuthenticateAccessToken(ctx context.Context, raw string) (token auth.AccessToken, handled bool, err error) {
+func (a *AccessTokenAuthenticator) AuthenticateAccessToken(ctx context.Context, raw string) (token usecase.AccessToken, handled bool, err error) {
 	if a == nil || !a.handles(raw) {
-		return auth.AccessToken{}, false, nil
+		return usecase.AccessToken{}, false, nil
 	}
 
 	key := sha256.Sum256([]byte(raw))
 	if e, ok := a.cached(key); ok {
 		if a.isRevoked(e.principal.Subject, e.principal.SID, e.principal.IssuedAt) {
-			return auth.AccessToken{}, true, errSignedOut
+			return usecase.AccessToken{}, true, errSignedOut
 		}
 
 		return accessToken(e.username, e.principal), true, nil
@@ -113,11 +112,11 @@ func (a *AccessTokenAuthenticator) AuthenticateAccessToken(ctx context.Context, 
 
 	p, err := a.verify(ctx, raw)
 	if err != nil {
-		return auth.AccessToken{}, true, err
+		return usecase.AccessToken{}, true, err
 	}
 
 	if a.isRevoked(p.Subject, p.SID, p.IssuedAt) {
-		return auth.AccessToken{}, true, errSignedOut
+		return usecase.AccessToken{}, true, errSignedOut
 	}
 
 	// A token without the groups claim (many providers only put it in the ID
@@ -127,7 +126,7 @@ func (a *AccessTokenAuthenticator) AuthenticateAccessToken(ctx context.Context, 
 
 	username, err := resolveOIDCUsername(ctx, a.st, p.Issuer, p.Subject, profile, hasGroups)
 	if err != nil {
-		return auth.AccessToken{}, true, errors.New("failed to resolve account")
+		return usecase.AccessToken{}, true, errors.New("failed to resolve account")
 	}
 
 	a.store(key, cachedAccessToken{username: username, principal: p}, p.ExpiresAt)
@@ -135,8 +134,8 @@ func (a *AccessTokenAuthenticator) AuthenticateAccessToken(ctx context.Context, 
 	return accessToken(username, p), true, nil
 }
 
-func accessToken(username string, p oidcauth.Principal) auth.AccessToken {
-	return auth.AccessToken{Username: username, ReadOnly: p.ReadOnly, Principal: p}
+func accessToken(username string, p oidcauth.Principal) usecase.AccessToken {
+	return usecase.AccessToken{Username: username, ReadOnly: p.ReadOnly, Principal: p}
 }
 
 // handles picks the tokens by their unverified iss claim. It only chooses the

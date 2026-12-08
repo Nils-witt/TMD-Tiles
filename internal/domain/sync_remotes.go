@@ -36,8 +36,8 @@ type SyncRemote struct {
 	UpdatedBy      string     `json:"updatedBy" db:"updated_by"`
 }
 
-// SyncLogEntry is never persisted. It lives here so internal/delivery/http/handler can name
-// it without importing internal/sync.
+// SyncLogEntry is one line of a sync worker's in-memory log; it is never
+// persisted.
 type SyncLogEntry struct {
 	Time    time.Time `json:"time"`
 	Level   string    `json:"level"`

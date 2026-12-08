@@ -11,11 +11,11 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-tiles/internal/access"
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/domain"
-	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
+	"nilswitt.dev/tmd-tiles/internal/usecase/access"
+	"nilswitt.dev/tmd-tiles/internal/usecase/events"
 )
 
 const (
@@ -51,7 +51,7 @@ func (a storeEventAccess) canViewMap(ctx context.Context, mapID uuid.UUID, usern
 		return false, err
 	}
 
-	p := access.PrincipalFromContext(ctx)
+	p := auth.PrincipalFromContext(ctx)
 	p.Username = username
 
 	return access.New(a.st).CanViewMap(ctx, p, m)

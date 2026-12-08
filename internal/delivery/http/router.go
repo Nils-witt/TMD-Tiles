@@ -19,12 +19,12 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/auth/oidc"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/requestlog"
-	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/kittokens"
 	"nilswitt.dev/tmd-tiles/internal/sync"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
+	"nilswitt.dev/tmd-tiles/internal/usecase/events"
 )
 
 // corsExcludedPaths are only meant to be used same-origin, from the UI itself.

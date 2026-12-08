@@ -3,11 +3,11 @@ package handler
 import (
 	"net/http"
 
-	"nilswitt.dev/tmd-tiles/internal/access"
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
 	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/usecase/access"
 
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"

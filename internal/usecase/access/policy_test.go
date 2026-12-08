@@ -1,17 +1,15 @@
 package access_test
 
 import (
-	"context"
 	"errors"
 	"slices"
 	"testing"
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-tiles/internal/access"
-	"nilswitt.dev/tmd-tiles/internal/access/accesstest"
-	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/domain"
+	"nilswitt.dev/tmd-tiles/internal/usecase/access"
+	"nilswitt.dev/tmd-tiles/internal/usecase/access/accesstest"
 )
 
 const (
@@ -72,16 +70,6 @@ func policy(failing bool) access.Policy {
 			keyNoMaps: {},
 		},
 	})
-}
-
-func login(username string) func(context.Context) context.Context {
-	return func(ctx context.Context) context.Context { return auth.ContextWithUsername(ctx, username) }
-}
-
-func viaAPIKey(username string, key uuid.UUID) func(context.Context) context.Context {
-	return func(ctx context.Context) context.Context {
-		return auth.ContextWithAPIKeyID(auth.ContextWithUsername(ctx, username), key)
-	}
 }
 
 func user(username string) access.Principal {

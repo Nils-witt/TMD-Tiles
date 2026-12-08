@@ -12,8 +12,8 @@ import (
 
 	"nilswitt.dev/tmd-tiles/internal/config"
 	"nilswitt.dev/tmd-tiles/internal/domain"
-	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
+	"nilswitt.dev/tmd-tiles/internal/usecase/events"
 )
 
 // logoutOrigin names this server in the logouts it announces.

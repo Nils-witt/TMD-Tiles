@@ -11,13 +11,13 @@ import (
 	"os"
 
 	"github.com/google/uuid"
-	"nilswitt.dev/tmd-tiles/internal/access"
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
 	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
+	"nilswitt.dev/tmd-tiles/internal/usecase/access"
 )
 
 type mapCopyRequest struct {
@@ -89,7 +89,7 @@ func planMapCopy(w http.ResponseWriter, r *http.Request, st *postgres.Store, src
 
 	// Whoever may administer the original may list its grants, so may carry
 	// them over.
-	permissions, err := access.New(st).CanAdminMap(r.Context(), access.PrincipalFromContext(r.Context()), src.UUID)
+	permissions, err := access.New(st).CanAdminMap(r.Context(), auth.PrincipalFromContext(r.Context()), src.UUID)
 	if err != nil {
 		http.Error(w, "failed to check permissions", http.StatusInternalServerError)
 		return mapCopyPlan{}, false

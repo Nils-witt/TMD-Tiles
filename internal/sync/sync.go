@@ -13,8 +13,8 @@ import (
 
 	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
-	"nilswitt.dev/tmd-tiles/internal/mapdata"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
+	"nilswitt.dev/tmd-tiles/internal/usecase/mapdata"
 )
 
 // maxConcurrentMapSyncs is small since each map sync can download a large
@@ -223,7 +223,7 @@ func (s *remoteSyncer) removeVanishedMaps(ctx context.Context, remoteMaps []doma
 	for _, id := range vanishedMaps(mirrored, remoteMaps) {
 		s.remoteLogf("map %s is gone from the remote, deleting it locally", id)
 
-		err := mapdata.Delete(ctx, s.st, s.dataRoot, id)
+		err := mapdata.Delete(ctx, s.st, tilearchive.DataRoot(s.dataRoot), id)
 
 		switch {
 		case errors.Is(err, mapdata.ErrFilesLeft):

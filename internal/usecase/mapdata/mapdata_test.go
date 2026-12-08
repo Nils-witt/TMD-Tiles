@@ -10,8 +10,8 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-tiles/internal/domain"
-	"nilswitt.dev/tmd-tiles/internal/mapdata"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
+	"nilswitt.dev/tmd-tiles/internal/usecase/mapdata"
 )
 
 type fakeStore struct{ err error }
@@ -96,7 +96,7 @@ func TestDelete(t *testing.T) {
 				seedVersions(t, dataRoot, other)
 			}
 
-			err := mapdata.Delete(t.Context(), fakeStore{err: tt.rowsErr}, dataRoot, id)
+			err := mapdata.Delete(t.Context(), fakeStore{err: tt.rowsErr}, tilearchive.DataRoot(dataRoot), id)
 
 			checkErr(t, "Delete", err, tt.wantErr, tt.wantFilesErr)
 
@@ -152,7 +152,7 @@ func TestDeleteVersion(t *testing.T) {
 				writeFile(t, filepath.Join(archive, "blocker"))
 			}
 
-			err := mapdata.DeleteVersion(t.Context(), fakeStore{err: tt.rowsErr}, dataRoot, id, "1")
+			err := mapdata.DeleteVersion(t.Context(), fakeStore{err: tt.rowsErr}, tilearchive.DataRoot(dataRoot), id, "1")
 
 			checkErr(t, "DeleteVersion", err, tt.wantErr, tt.wantFilesErr)
 

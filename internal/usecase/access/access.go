@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-tiles/internal/domain"
-	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 )
 
 // Store is the read side of the permission model. *postgres.Store implements it
@@ -23,5 +22,3 @@ type Store interface {
 	APIKeyCanAccessMapVersion(ctx context.Context, apiKeyID, mapID uuid.UUID, version string) (bool, error)
 	APIKeyScopedVersions(ctx context.Context, apiKeyID, mapID uuid.UUID) (versions []string, restricted bool, err error)
 }
-
-var _ Store = (*postgres.Store)(nil)

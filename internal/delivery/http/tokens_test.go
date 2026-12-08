@@ -14,13 +14,13 @@ import (
 	"nilswitt.dev/tmd-kit/tokens/apitoken"
 	"nilswitt.dev/tmd-kit/tokens/mcptoken"
 
-	"nilswitt.dev/tmd-tiles/internal/access"
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler"
 	"nilswitt.dev/tmd-tiles/internal/domain"
-	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/kittokens"
+	"nilswitt.dev/tmd-tiles/internal/usecase/access"
+	"nilswitt.dev/tmd-tiles/internal/usecase/events"
 )
 
 const (

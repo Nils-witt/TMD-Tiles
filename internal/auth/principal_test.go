@@ -1,4 +1,4 @@
-package access_test
+package auth_test
 
 import (
 	"context"
@@ -8,7 +8,6 @@ import (
 
 	"nilswitt.dev/tmd-kit/tokens/mcptoken"
 
-	"nilswitt.dev/tmd-tiles/internal/access"
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/domain"
 )
@@ -37,7 +36,7 @@ func TestPrincipalFromContext(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			p := access.PrincipalFromContext(tt.ctx(t.Context()))
+			p := auth.PrincipalFromContext(tt.ctx(t.Context()))
 
 			if p.Username != tt.username || p.APIKeyID != tt.apiKey || (p.MCPGrants != nil) != tt.withToken {
 				t.Errorf("PrincipalFromContext() = %+v, want username %q, api key %v, mcp token: %v", p, tt.username, tt.apiKey, tt.withToken)
@@ -47,5 +46,17 @@ func TestPrincipalFromContext(t *testing.T) {
 				t.Errorf("MCPGrants = %+v, want map %v allowed", p.MCPGrants, listed)
 			}
 		})
+	}
+}
+
+const userAlice = "alice"
+
+func login(username string) func(context.Context) context.Context {
+	return func(ctx context.Context) context.Context { return auth.ContextWithUsername(ctx, username) }
+}
+
+func viaAPIKey(username string, key uuid.UUID) func(context.Context) context.Context {
+	return func(ctx context.Context) context.Context {
+		return auth.ContextWithAPIKeyID(auth.ContextWithUsername(ctx, username), key)
 	}
 }

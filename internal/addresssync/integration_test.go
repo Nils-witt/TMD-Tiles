@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-tiles/internal/domain"
-	"nilswitt.dev/tmd-tiles/internal/events"
+	"nilswitt.dev/tmd-tiles/internal/usecase/events"
 )
 
 // TestSyncerAgainstAddressServer runs the syncer against a real address-serv

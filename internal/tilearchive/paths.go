@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"nilswitt.dev/tmd-tiles/internal/usecase/mapdata"
 )
 
 // NumericSegmentRE matches a version number or a z/x/y directory name.
@@ -96,6 +97,30 @@ func RemoveMapFiles(dataRoot string, id uuid.UUID) error {
 		if e.Type().IsRegular() && strings.HasPrefix(name, prefix) && strings.HasSuffix(name, ".zip") {
 			errs = append(errs, os.Remove(filepath.Join(archivesDir, name)))
 		}
+	}
+
+	return errors.Join(errs...)
+}
+
+// DataRoot is the data root as a value, so it can stand in for the tile
+// files where a use case asks for them (mapdata.Files).
+type DataRoot string
+
+var _ mapdata.Files = DataRoot("")
+
+// RemoveMapFiles is RemoveMapFiles under root.
+func (root DataRoot) RemoveMapFiles(id uuid.UUID) error {
+	return RemoveMapFiles(string(root), id)
+}
+
+// RemoveVersionFiles removes a version's tiles and its archive, which may
+// not exist. Like RemoveMapFiles it keeps going after a failure and returns
+// all errors joined.
+func (root DataRoot) RemoveVersionFiles(mapID uuid.UUID, version string) error {
+	errs := []error{os.RemoveAll(MapVersionDir(string(root), mapID, version))}
+
+	if err := os.Remove(MapVersionArchivePath(string(root), mapID, version)); !errors.Is(err, os.ErrNotExist) {
+		errs = append(errs, err)
 	}
 
 	return errors.Join(errs...)

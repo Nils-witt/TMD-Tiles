@@ -9,8 +9,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-tiles/internal/access"
 	"nilswitt.dev/tmd-tiles/internal/domain"
+	"nilswitt.dev/tmd-tiles/internal/usecase/access"
 )
 
 // MapUser keys a per-map grant.

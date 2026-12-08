@@ -13,15 +13,15 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"nilswitt.dev/tmd-tiles/internal/access"
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler/auditlog"
 	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/httputil"
+	"nilswitt.dev/tmd-tiles/internal/usecase/access"
 
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
-	"nilswitt.dev/tmd-tiles/internal/mapdata"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
+	"nilswitt.dev/tmd-tiles/internal/usecase/mapdata"
 )
 
 const currentVersionKeyword = "current"
@@ -92,7 +92,7 @@ func readColorBody(w http.ResponseWriter, r *http.Request, maxSize int64, normal
 // requireMapPermission answers 403, or 500 if the check fails (see
 // access.Policy.CanActOnMap).
 func requireMapPermission(w http.ResponseWriter, r *http.Request, st access.Store, mapID uuid.UUID, act access.Action) bool {
-	allowed, err := access.New(st).CanActOnMap(r.Context(), access.PrincipalFromContext(r.Context()), mapID, act)
+	allowed, err := access.New(st).CanActOnMap(r.Context(), auth.PrincipalFromContext(r.Context()), mapID, act)
 
 	return requireAllowed(w, allowed, err)
 }
@@ -135,7 +135,7 @@ func requireNotSynced(w http.ResponseWriter, r *http.Request, st *postgres.Store
 // requireMapAdmin answers 403 without revealing whether mapID exists, or 500 if
 // the check fails (see access.Policy.CanAdminMap).
 func requireMapAdmin(w http.ResponseWriter, r *http.Request, st access.Store, mapID uuid.UUID) bool {
-	allowed, err := access.New(st).CanAdminMap(r.Context(), access.PrincipalFromContext(r.Context()), mapID)
+	allowed, err := access.New(st).CanAdminMap(r.Context(), auth.PrincipalFromContext(r.Context()), mapID)
 
 	return requireAllowed(w, allowed, err)
 }
@@ -143,7 +143,7 @@ func requireMapAdmin(w http.ResponseWriter, r *http.Request, st access.Store, ma
 // requireMapView answers 403, or 500 if the check fails (see
 // access.Policy.CanViewMap).
 func requireMapView(w http.ResponseWriter, r *http.Request, st access.Store, m domain.MapRecord) bool {
-	allowed, err := access.New(st).CanViewMap(r.Context(), access.PrincipalFromContext(r.Context()), m)
+	allowed, err := access.New(st).CanViewMap(r.Context(), auth.PrincipalFromContext(r.Context()), m)
 
 	return requireAllowed(w, allowed, err)
 }
@@ -333,7 +333,7 @@ func classifyVersionSegment(segment string) versionSegmentKind {
 // requireVersionView answers 404 for an unknown map, 403, or 500 if the check
 // fails (see access.Policy.CanViewVersion).
 func requireVersionView(w http.ResponseWriter, r *http.Request, st access.Store, mapID uuid.UUID, version string) bool {
-	allowed, err := access.New(st).CanViewVersion(r.Context(), access.PrincipalFromContext(r.Context()), mapID, version)
+	allowed, err := access.New(st).CanViewVersion(r.Context(), auth.PrincipalFromContext(r.Context()), mapID, version)
 	if errors.Is(err, domain.ErrMapNotFound) {
 		http.Error(w, "map not found", http.StatusNotFound)
 		return false
@@ -374,7 +374,7 @@ func resolveVersionSegment(w http.ResponseWriter, r *http.Request, st *postgres.
 		return "", false
 	}
 
-	allowed, err := access.New(st).ScopeAllowsVersion(r.Context(), access.PrincipalFromContext(r.Context()), id, version)
+	allowed, err := access.New(st).ScopeAllowsVersion(r.Context(), auth.PrincipalFromContext(r.Context()), id, version)
 	if !requireAllowed(w, allowed, err) {
 		return "", false
 	}
@@ -418,7 +418,7 @@ func MapsListHandler(st *postgres.Store) http.HandlerFunc {
 			return
 		}
 
-		maps, err = access.New(st).FilterMapsByScope(r.Context(), access.PrincipalFromContext(r.Context()), maps)
+		maps, err = access.New(st).FilterMapsByScope(r.Context(), auth.PrincipalFromContext(r.Context()), maps)
 		if err != nil {
 			http.Error(w, "failed to list maps", http.StatusInternalServerError)
 			return
@@ -595,7 +595,7 @@ func deleteMapItem(w http.ResponseWriter, r *http.Request, st *postgres.Store, d
 		return
 	}
 
-	err := mapdata.Delete(r.Context(), st, dataRoot, id)
+	err := mapdata.Delete(r.Context(), st, tilearchive.DataRoot(dataRoot), id)
 
 	switch {
 	case errors.Is(err, domain.ErrMapNotFound):
@@ -646,7 +646,7 @@ func viewableMapVersions(ctx context.Context, st *postgres.Store, m domain.MapRe
 		return nil, err
 	}
 
-	return access.New(st).ViewableVersions(ctx, access.PrincipalFromContext(ctx), m, versions)
+	return access.New(st).ViewableVersions(ctx, auth.PrincipalFromContext(ctx), m, versions)
 }
 
 // MapVersionDeleteHandler serves DELETE /maps/{id}/version/{version}
@@ -665,12 +665,12 @@ func MapVersionDeleteHandler(st *postgres.Store, dataRoot string) http.HandlerFu
 			return
 		}
 
-		allowed, err := access.New(st).ScopeAllowsVersion(r.Context(), access.PrincipalFromContext(r.Context()), id, version)
+		allowed, err := access.New(st).ScopeAllowsVersion(r.Context(), auth.PrincipalFromContext(r.Context()), id, version)
 		if !requireAllowed(w, allowed, err) {
 			return
 		}
 
-		err = mapdata.DeleteVersion(r.Context(), st, dataRoot, id, version)
+		err = mapdata.DeleteVersion(r.Context(), st, tilearchive.DataRoot(dataRoot), id, version)
 
 		switch {
 		case errors.Is(err, mapdata.ErrFilesLeft):

@@ -1,11 +1,8 @@
 package access
 
 import (
-	"context"
-
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/domain"
 )
 
@@ -24,23 +21,6 @@ type Principal struct {
 	// MCPGrants is set when an MCP token authenticated the request: its
 	// scopes, including the maps it reaches (see domain.MCPGrants.MapAllowed).
 	MCPGrants *domain.MCPGrants
-}
-
-// PrincipalFromContext returns the Principal the auth middleware stored in
-// ctx.
-func PrincipalFromContext(ctx context.Context) Principal {
-	p := Principal{Username: auth.UsernameFromContext(ctx)}
-
-	if id, ok := auth.APIKeyIDFromContext(ctx); ok {
-		p.APIKeyID = uuid.NullUUID{UUID: id, Valid: true}
-	}
-
-	if token, ok := auth.MCPTokenFromContext(ctx); ok {
-		g := domain.MCPGrantsOf(token.Scopes)
-		p.MCPGrants = &g
-	}
-
-	return p
 }
 
 // tokenAllowsMap needs no lookup, so callers check it before anything that

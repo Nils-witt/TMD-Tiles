@@ -9,7 +9,7 @@ import (
 	"nilswitt.dev/tmd-kit/buildinfo"
 	"nilswitt.dev/tmd-kit/health"
 
-	"nilswitt.dev/tmd-tiles/internal/events"
+	"nilswitt.dev/tmd-tiles/internal/usecase/events"
 )
 
 // TestNew catches conflicting routes, which make Gin panic at

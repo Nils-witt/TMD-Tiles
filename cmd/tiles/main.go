@@ -27,7 +27,6 @@ import (
 	"nilswitt.dev/tmd-kit/serverkey"
 
 	"nilswitt.dev/tmd-tiles/frontend"
-	"nilswitt.dev/tmd-tiles/internal/access"
 	"nilswitt.dev/tmd-tiles/internal/addresssync"
 	"nilswitt.dev/tmd-tiles/internal/auth"
 	"nilswitt.dev/tmd-tiles/internal/auth/oidc"
@@ -35,11 +34,12 @@ import (
 	httpdelivery "nilswitt.dev/tmd-tiles/internal/delivery/http"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/spa"
-	"nilswitt.dev/tmd-tiles/internal/events"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/kittokens"
 	"nilswitt.dev/tmd-tiles/internal/sync"
 	"nilswitt.dev/tmd-tiles/internal/tilearchive"
+	"nilswitt.dev/tmd-tiles/internal/usecase/access"
+	"nilswitt.dev/tmd-tiles/internal/usecase/events"
 )
 
 func main() {

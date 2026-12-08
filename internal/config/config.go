@@ -25,8 +25,9 @@ import (
 
 // Config is the tile server's configuration.
 type Config struct {
-	// Port is the bare port the server listens on, on every interface.
-	Port         string `env:"PORT"          envDefault:"80"`
+	// HTTPAddr is the listen address, host:port; an empty host listens on
+	// every interface.
+	HTTPAddr     string `env:"HTTP_ADDR"     envDefault:":8080"`
 	DatabaseURL  string `env:"DATABASE_URL,required,notEmpty"`
 	DataRoot     string `env:"DATA_ROOT"     envDefault:"./data/overlays"`
 	KeysDir      string `env:"KEYS_DIR"      envDefault:"./data/keys"`
@@ -47,10 +48,28 @@ type Config struct {
 	// forever.
 	AuditLogRetention time.Duration `env:"AUDIT_LOG_RETENTION" envDefault:"8760h"`
 
-	OIDC          OIDC
-	Logout        Logout
-	Discovery     Discovery
-	AddressServer AddressServer
+	OIDC      OIDC
+	Logout    Logout
+	Discovery Discovery
+	Address   Address
+
+	// Renamed lists the variables of earlier versions that are still set,
+	// each with its new name. They are not read.
+	Renamed []string `env:"-"`
+}
+
+// renamedVars are the variables earlier versions read, with what replaced
+// them. They're optional, so a deployment that still sets one would otherwise
+// run on the defaults without a word.
+var renamedVars = map[string]string{ //nolint:gosec // G101: variable names, not credentials
+	"PORT":                       "HTTP_ADDR",
+	"ADDRESS_SERVER_URL":         "ADDRESS_URL",
+	"ADDRESS_SERVER_TOKEN":       "ADDRESS_TOKEN",
+	"ADDRESS_SERVER_ALLOW_HTTP":  "ADDRESS_ALLOW_HTTP",
+	"OIDC_ISSUER_URL":            "OIDC_ISSUER",
+	"OIDC_ACCESS_TOKEN_AUDIENCE": "OIDC_AUDIENCE",
+	"OIDC_ACCESS_TOKEN_ISSUERS":  "OIDC_TRUSTED_ISSUERS or OIDC_READONLY_ISSUERS",
+	"OIDC_ADMIN_GROUP":           "ADMIN_GROUP",
 }
 
 // Archives sets the permissions of the pre-built version archives in
@@ -117,13 +136,15 @@ type Discovery struct {
 	AnnounceInterval time.Duration `env:"SERVICE_ANNOUNCE_INTERVAL" envDefault:"1m"`
 }
 
-// AddressServer connects to an address-serv instance for address search and
+// Address connects to an address-serv instance for address search and
 // per-map geo object sync. An empty URL turns both off unless service
 // discovery finds one.
-type AddressServer struct {
-	URL       string `env:"ADDRESS_SERVER_URL"`
-	Token     string `env:"ADDRESS_SERVER_TOKEN"`
-	AllowHTTP bool   `env:"ADDRESS_SERVER_ALLOW_HTTP"`
+type Address struct {
+	URL   string `env:"ADDRESS_URL"`
+	Token string `env:"ADDRESS_TOKEN"`
+	// AllowHTTP accepts a plain http:// URL, configured or announced: the
+	// token then travels in the clear.
+	AllowHTTP bool `env:"ADDRESS_ALLOW_HTTP"`
 	// SyncInterval is how often every map is pushed in full.
 	SyncInterval time.Duration `env:"ADDRESS_SYNC_INTERVAL" envDefault:"15m"`
 	// Discover is set by Load: service discovery finds the address server
@@ -153,6 +174,7 @@ func load(environ map[string]string) (Config, error) {
 	}
 
 	c.normalize()
+	c.Renamed = renamedIn(environ)
 
 	if err := c.Validate(); err != nil {
 		return Config{}, err
@@ -162,6 +184,7 @@ func load(environ map[string]string) (Config, error) {
 }
 
 func (c *Config) normalize() {
+	c.HTTPAddr = strings.TrimSpace(c.HTTPAddr)
 	c.CORSAllowedOrigins = trimList(c.CORSAllowedOrigins)
 	c.OIDC.Audience = strings.TrimSpace(c.OIDC.Audience)
 	c.OIDC.AdminGroup = strings.TrimSpace(c.OIDC.AdminGroup)
@@ -177,19 +200,24 @@ func (c *Config) normalize() {
 	c.Logout.Queue = strings.TrimSpace(c.Logout.Queue)
 	c.Discovery.Secret = strings.TrimSpace(c.Discovery.Secret)
 	c.Discovery.URL = strings.TrimSpace(c.Discovery.URL)
-	c.AddressServer.URL = strings.TrimSpace(c.AddressServer.URL)
-	c.AddressServer.Token = strings.TrimSpace(c.AddressServer.Token)
-	c.AddressServer.Discover = c.AddressServer.URL == "" && c.Discovery.Secret != "" && c.Logout.AMQPURL != ""
+	c.Address.URL = strings.TrimSpace(c.Address.URL)
+	c.Address.Token = strings.TrimSpace(c.Address.Token)
+	c.Address.Discover = c.Address.URL == "" && c.Discovery.Secret != "" && c.Logout.AMQPURL != ""
 }
 
 // Validate rejects a configuration the server can't start with, before it
 // touches the keys directory or the database.
 func (c *Config) Validate() error {
+	// A bare port is what the old PORT took.
+	if _, _, err := net.SplitHostPort(c.HTTPAddr); err != nil {
+		return fmt.Errorf("HTTP_ADDR %q must be host:port, e.g. :8080: %w", c.HTTPAddr, err)
+	}
+
 	if c.AuditLogRetention < 0 {
 		return fmt.Errorf("AUDIT_LOG_RETENTION %s is negative", c.AuditLogRetention)
 	}
 
-	for _, validate := range []func() error{c.OIDC.validate, c.Logout.validate, c.Discovery.validate, c.AddressServer.validate} {
+	for _, validate := range []func() error{c.OIDC.validate, c.Logout.validate, c.Discovery.validate, c.Address.validate} {
 		if err := validate(); err != nil {
 			return err
 		}
@@ -262,7 +290,7 @@ func (d Discovery) validate() error {
 
 // validate requires a token with a URL, and a URL fit to send it to.
 // Discovered address servers are checked as they're announced.
-func (a AddressServer) validate() error {
+func (a Address) validate() error {
 	if a.SyncInterval < time.Minute {
 		return fmt.Errorf("ADDRESS_SYNC_INTERVAL %s must be at least 1m", a.SyncInterval)
 	}
@@ -272,14 +300,28 @@ func (a AddressServer) validate() error {
 	}
 
 	if a.Token == "" {
-		return errors.New("ADDRESS_SERVER_TOKEN is required with ADDRESS_SERVER_URL")
+		return errors.New("ADDRESS_TOKEN is required with ADDRESS_URL")
 	}
 
 	if err := domain.ValidateBaseURL(a.URL, a.AllowHTTP); err != nil {
-		return fmt.Errorf("ADDRESS_SERVER_URL: %w", err)
+		return fmt.Errorf("ADDRESS_URL: %w", err)
 	}
 
 	return nil
+}
+
+func renamedIn(environ map[string]string) []string {
+	var found []string
+
+	for old, now := range renamedVars {
+		if _, ok := environ[old]; ok {
+			found = append(found, old+" (now "+now+")")
+		}
+	}
+
+	slices.Sort(found)
+
+	return found
 }
 
 // FileMode is an octal permission: 0644, 644 or 0o644. Setuid, setgid and

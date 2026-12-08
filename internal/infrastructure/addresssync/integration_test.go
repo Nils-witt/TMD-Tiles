@@ -15,15 +15,14 @@ import (
 )
 
 // TestSyncerAgainstAddressServer runs the syncer against a real address-serv
-// instance. It skips unless TEST_ADDRESS_SERVER_URL and
-// TEST_ADDRESS_SERVER_TOKEN point at a throwaway one: it creates a street and
-// leaves it behind.
+// instance. It skips unless TEST_ADDRESS_URL and TEST_ADDRESS_TOKEN point
+// at a throwaway one: it creates a street and leaves it behind.
 func TestSyncerAgainstAddressServer(t *testing.T) {
 	t.Parallel()
 
-	baseURL, token := os.Getenv("TEST_ADDRESS_SERVER_URL"), os.Getenv("TEST_ADDRESS_SERVER_TOKEN")
+	baseURL, token := os.Getenv("TEST_ADDRESS_URL"), os.Getenv("TEST_ADDRESS_TOKEN")
 	if baseURL == "" || token == "" {
-		t.Skip("TEST_ADDRESS_SERVER_URL and TEST_ADDRESS_SERVER_TOKEN not set")
+		t.Skip("TEST_ADDRESS_URL and TEST_ADDRESS_TOKEN not set")
 	}
 
 	streetName := "Integration " + uuid.NewString()
@@ -82,7 +81,7 @@ func createStreet(t *testing.T, baseURL, token, name string) {
 		t.Fatal(err)
 	}
 
-	//nolint:gosec // G704: the test's own TEST_ADDRESS_SERVER_URL
+	//nolint:gosec // G704: the test's own TEST_ADDRESS_URL
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, baseURL+"/api/streets", bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)

@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"maps"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,10 +16,10 @@ var testSecret = strings.Repeat("s", 32)
 const (
 	keyDiscoverySecret = "SERVICE_DISCOVERY_SECRET"
 	keyServiceURL      = "SERVICE_URL"
-	keyAddressURL      = "ADDRESS_SERVER_URL"
-	keyAddressToken    = "ADDRESS_SERVER_TOKEN"
+	keyAddressURL      = "ADDRESS_URL"
+	keyAddressToken    = "ADDRESS_TOKEN"
 	keyAMQPURL         = "AMQP_URL"
-	tilesURL           = "http://tiles:80"
+	tilesURL           = "http://tiles:8080"
 	keyIssuers         = "OIDC_TRUSTED_ISSUERS"
 	keyReadOnly        = "OIDC_READONLY_ISSUERS"
 	tilesIssuer        = "https://idp.example.com/application/o/tiles/"
@@ -57,8 +58,8 @@ func TestLoadDefaults(t *testing.T) {
 		t.Fatalf("load: %v", err)
 	}
 
-	if c.Port != "80" || c.DataRoot != "./data/overlays" || c.KeysDir != "./data/keys" {
-		t.Errorf("port, data root, keys dir = %q, %q, %q", c.Port, c.DataRoot, c.KeysDir)
+	if c.HTTPAddr != ":8080" || c.DataRoot != "./data/overlays" || c.KeysDir != "./data/keys" {
+		t.Errorf("http addr, data root, keys dir = %q, %q, %q", c.HTTPAddr, c.DataRoot, c.KeysDir)
 	}
 
 	if opts := c.OIDC.Options(); opts.Audience != clientID || opts.GroupsClaim != "groups" {
@@ -73,16 +74,20 @@ func TestLoadDefaults(t *testing.T) {
 		t.Errorf("archive modes = %#o, %#o, want 0600, 0750", c.Archives.FileMode, c.Archives.DirMode)
 	}
 
-	if c.AuditLogRetention != 365*24*time.Hour || c.Logout.Retention != 24*time.Hour || c.AddressServer.SyncInterval != 15*time.Minute {
-		t.Errorf("retentions and intervals = %s, %s, %s", c.AuditLogRetention, c.Logout.Retention, c.AddressServer.SyncInterval)
+	if c.AuditLogRetention != 365*24*time.Hour || c.Logout.Retention != 24*time.Hour || c.Address.SyncInterval != 15*time.Minute {
+		t.Errorf("retentions and intervals = %s, %s, %s", c.AuditLogRetention, c.Logout.Retention, c.Address.SyncInterval)
 	}
 
 	if c.Logout.Exchange != "oidc.logout" || c.Logout.Queue != "oidc.logout.tiles" || c.Discovery.AnnounceInterval != time.Minute {
 		t.Errorf("logout exchange, queue, announce interval = %q, %q, %s", c.Logout.Exchange, c.Logout.Queue, c.Discovery.AnnounceInterval)
 	}
 
-	if c.AddressServer.Discover {
+	if c.Address.Discover {
 		t.Error("address discovery must be off by default")
+	}
+
+	if c.Renamed != nil {
+		t.Errorf("renamed = %q, want none", c.Renamed)
 	}
 }
 
@@ -97,6 +102,7 @@ func TestLoadRejects(t *testing.T) {
 		wantIn  string
 	}{
 		{name: "no database", environ: without("DATABASE_URL"), wantIn: "DATABASE_URL"},
+		{name: "bare port as http addr", environ: with(map[string]string{"HTTP_ADDR": "8080"}), wantIn: "HTTP_ADDR"},
 		{name: "no oidc issuer", environ: without("OIDC_ISSUER"), wantIn: "OIDC_ISSUER"},
 		{name: "no oidc client id", environ: without("OIDC_CLIENT_ID"), wantIn: "OIDC_CLIENT_ID"},
 		{name: "several audiences", environ: with(map[string]string{"OIDC_AUDIENCE": "a,b"}), wantIn: "single audience"},
@@ -179,7 +185,7 @@ func TestLoadAccepts(t *testing.T) {
 			check: func(t *testing.T, c Config) {
 				t.Helper()
 
-				if !c.AddressServer.Discover {
+				if !c.Address.Discover {
 					t.Error("the address server should be discovered")
 				}
 			},
@@ -193,8 +199,48 @@ func TestLoadAccepts(t *testing.T) {
 			check: func(t *testing.T, c Config) {
 				t.Helper()
 
-				if c.AddressServer.Discover {
+				if c.Address.Discover {
 					t.Error("a configured address server must not be discovered")
+				}
+			},
+		},
+		{
+			name:    "http addr with a host",
+			environ: with(map[string]string{"HTTP_ADDR": " 127.0.0.1:8085 "}),
+			check: func(t *testing.T, c Config) {
+				t.Helper()
+
+				if c.HTTPAddr != "127.0.0.1:8085" {
+					t.Errorf("http addr = %q", c.HTTPAddr)
+				}
+			},
+		},
+		{
+			name: "plain http address server allowed",
+			environ: with(map[string]string{
+				keyAddressURL: "http://address:8080", keyAddressToken: "t", "ADDRESS_ALLOW_HTTP": "true",
+			}),
+			check: func(t *testing.T, c Config) {
+				t.Helper()
+
+				if c.Address.URL != "http://address:8080" || c.Address.Token != "t" || !c.Address.AllowHTTP {
+					t.Errorf("address = %+v", c.Address)
+				}
+			},
+		},
+		{
+			name:    "renamed variables are reported, not read",
+			environ: with(map[string]string{"PORT": "80", "ADDRESS_SERVER_URL": "https://address.example.com"}),
+			check: func(t *testing.T, c Config) {
+				t.Helper()
+
+				want := []string{"ADDRESS_SERVER_URL (now ADDRESS_URL)", "PORT (now HTTP_ADDR)"}
+				if !slices.Equal(c.Renamed, want) {
+					t.Errorf("renamed = %q, want %q", c.Renamed, want)
+				}
+
+				if c.HTTPAddr != ":8080" || c.Address.URL != "" {
+					t.Errorf("http addr, address url = %q, %q, want the defaults", c.HTTPAddr, c.Address.URL)
 				}
 			},
 		},

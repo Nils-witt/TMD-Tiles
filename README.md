@@ -70,7 +70,7 @@ The UI is embedded with `go:embed`, so build it before building the Go binary:
 ```sh
 npm --prefix frontend ci && npm --prefix frontend run build
 DATABASE_URL="postgres://user:pass@localhost:5432/tiles?sslmode=disable" \
-DATA_ROOT=./data PORT=8085 \
+DATA_ROOT=./data HTTP_ADDR=:8085 \
 OIDC_ISSUER=https://idp.example.com/application/o/tiles/ \
 OIDC_CLIENT_ID=tiles \
 ADMIN_GROUP=tmd-admins \
@@ -103,12 +103,12 @@ To run it in Docker:
 
 ```sh
 docker build -t tmd-tiles .
-docker run -p 8085:80 \
+docker run -p 8085:8080 \
   -e DATABASE_URL="postgres://user:pass@db:5432/tiles?sslmode=disable" \
   -v /path/to/data:/data tmd-tiles
 ```
 
-`tiles healthcheck` checks whether the local server on `PORT` is up (`GET /health`); it is the image's `HEALTHCHECK`.
+`tiles healthcheck` checks whether the local server on `HTTP_ADDR` is up (`GET /health`); it is the image's `HEALTHCHECK`.
 The server also serves `/ready` (it reaches its database) and `/api/status` (version, commit, build time, instance),
 both from tmd-kit and without a token.
 
@@ -126,7 +126,7 @@ repository root) and `compose.yaml` read it, and real environment variables take
 | `DATABASE_URL` | Postgres connection string |
 | `DATA_ROOT` | Directory for tile files and archives |
 | `KEYS_DIR` | This server's key pair and UUID (used for sync) |
-| `PORT` | Listen port (default `80`) |
+| `HTTP_ADDR` | Listen address, `host:port` (default `:8080`, every interface) |
 | `INSTANCE_NAME` | Display name shown in the UI |
 | `ANONYMOUS_DISABLED` | Turn off anonymous tile access server-wide |
 | `ANONYMOUS_ALLOWED_SUBNETS` | CIDRs allowed to fetch tiles anonymously |
@@ -145,15 +145,15 @@ repository root) and `compose.yaml` read it, and real environment variables take
 | `OIDC_DISCOVERY_TIMEOUT` | How long the discovery of every issuer at startup may take (default `15s`) |
 | `ADMIN_GROUP` | Group claim value whose members are admins |
 | `SYNC_ALLOW_HTTP` | Allow sync remotes with a plain `http://` base URL (by default only `https://`) |
-| `ADDRESS_SERVER_URL` | Base URL of an [TMD-Address](https://github.com/Nils-witt/TMD-Address) instance. Enables address autocompletion in the geo object forms and the per-map address sync switch; empty (the default) disables both, unless service discovery finds the address server |
-| `ADDRESS_SERVER_TOKEN` | API token (`asv_…`) used on the address server; required with `ADDRESS_SERVER_URL` |
-| `ADDRESS_SERVER_ALLOW_HTTP` | Allow a plain `http://` address server URL (by default only `https://`) |
+| `ADDRESS_URL` | Base URL of an [TMD-Address](https://github.com/Nils-witt/TMD-Address) instance. Enables address autocompletion in the geo object forms and the per-map address sync switch; empty (the default) disables both, unless service discovery finds the address server |
+| `ADDRESS_TOKEN` | API token (`asv_…`) used on the address server; required with `ADDRESS_URL` |
+| `ADDRESS_ALLOW_HTTP` | Allow a plain `http://` address server URL, configured or found by service discovery (by default only `https://`) |
 | `ADDRESS_SYNC_INTERVAL` | How often every map with address sync on is pushed in full (default `15m`, at least `1m`); changes are also pushed as they happen |
 | `AMQP_URL` | RabbitMQ `amqp://user:pass@host:5672/vhost` (or `amqps://`) sharing OIDC back-channel logouts with the other services (the API, address-serv). The logouts this server receives are published, and the ones they receive applied here. It also consumes the users the API disables (fanout exchange `tmd.users`, durable queue `tmd.users.tiles`) and revokes their API and MCP tokens. Empty: logouts stay on this server, and disabled users' tokens keep working until their account is deleted here |
 | `AMQP_LOGOUT_EXCHANGE` | Fanout exchange every service publishes its logouts to (default `oidc.logout`); the same everywhere |
 | `AMQP_LOGOUT_QUEUE` | This server's durable queue on that exchange, shared by its replicas (default `oidc.logout.tiles`) |
-| `SERVICE_DISCOVERY_SECRET` | Secret shared by the TMD services (at least 32 bytes). With `AMQP_URL`, this server announces itself on the RabbitMQ topic exchange `tmd.services` and, unless `ADDRESS_SERVER_URL` is set, finds address-serv there and gets an API token from it automatically (renewed at half its lifetime and after a 401). Messages not signed with the secret are ignored. Empty (the default): off |
-| `SERVICE_URL` | Base URL the other services reach this server at, e.g. `http://tiles:80`; announced, required with `SERVICE_DISCOVERY_SECRET` |
+| `SERVICE_DISCOVERY_SECRET` | Secret shared by the TMD services (at least 32 bytes). With `AMQP_URL`, this server announces itself on the RabbitMQ topic exchange `tmd.services` and, unless `ADDRESS_URL` is set, finds address-serv there and gets an API token from it automatically (renewed at half its lifetime and after a 401). Messages not signed with the secret are ignored. Empty (the default): off |
+| `SERVICE_URL` | Base URL the other services reach this server at, e.g. `http://tiles:8080`; announced, required with `SERVICE_DISCOVERY_SECRET` |
 | `SERVICE_ANNOUNCE_INTERVAL` | How often this server announces itself (default `1m`) |
 | `OIDC_LOGOUT_RETENTION` | How long a back-channel logout is remembered (default `24h`); longer than the provider's access tokens live |
 | `AUDIT_LOG_RETENTION` | How long audit log entries are kept (default `8760h`, 365 days; `0` keeps them forever) |
@@ -182,7 +182,7 @@ example are in [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md).
 
 ### Secrets and keys
 
-- Pass secrets (`DATABASE_URL`, `ADDRESS_SERVER_TOKEN`, `SERVICE_DISCOVERY_SECRET`, `AMQP_URL`) through the
+- Pass secrets (`DATABASE_URL`, `ADDRESS_TOKEN`, `SERVICE_DISCOVERY_SECRET`, `AMQP_URL`) through the
   environment or your orchestrator's secret store, not on the command line, where other local users can see them in
   the process list.
 - `<keys-dir>` holds this server's identity: `server.key` (its private key, which sync remotes trust),
@@ -203,6 +203,24 @@ Back up the database (e.g. `pg_dump -Fc`) and `<data-root>` at the same time. Th
 the server, or to take a snapshot of the volumes. If an upload or deletion runs between the two copies, a restore
 may have versions without files or files without versions. Restore all three parts together, and test a restore
 from time to time.
+
+## Upgrading to the TMD runtime interface
+
+The server now listens like every TMD service: on port 8080 instead of 80, configured by `HTTP_ADDR`, and its health
+check is tmd-kit's `/health` only.
+
+| Before | Now |
+| --- | --- |
+| `PORT` (bare port, default `80`) | `HTTP_ADDR` (`host:port`, default `:8080`); a bare port stops the server |
+| `ADDRESS_SERVER_URL` | `ADDRESS_URL` |
+| `ADDRESS_SERVER_TOKEN` | `ADDRESS_TOKEN` |
+| `ADDRESS_SERVER_ALLOW_HTTP` | `ADDRESS_ALLOW_HTTP` |
+| `GET /healthz` | `GET /health` (`/ready` and `/api/status` as before) |
+
+The old names are not read; the server logs a warning naming those still set. Update the container's port mapping and every reverse proxy, health check and
+`SERVICE_URL` that points at port 80 (e.g. `http://tiles:80` becomes `http://tiles:8080`). `/healthz` is not a route
+any more: like any unknown path it now gets the web UI's page with status 200, so move probes to `/health`. The image
+no longer sets `PORT`, and its `HEALTHCHECK` (`tiles healthcheck`) probes `HTTP_ADDR`.
 
 ## Upgrading to tmd-kit tokens
 
@@ -240,7 +258,7 @@ which have kept their names, and refuses to start when given any argument other 
 its variable, e.g. `-db-dsn` to `DATABASE_URL`. A few values are checked more strictly than before:
 
 - `DATABASE_URL` no longer defaults to a local placeholder; it is required.
-- Booleans (`ANONYMOUS_DISABLED`, `SYNC_ALLOW_HTTP`, `ADDRESS_SERVER_ALLOW_HTTP`) accept `true`/`false`, `1`/`0` and
+- Booleans (`ANONYMOUS_DISABLED`, `SYNC_ALLOW_HTTP`, `ADDRESS_ALLOW_HTTP`) accept `true`/`false`, `1`/`0` and
   the like; any other value stops the server, where it used to count as false.
 - `OIDC_ACCESS_TOKEN_AUDIENCE` (now `OIDC_AUDIENCE`) takes a single audience.
 - `LOG_FORMAT` defaults to `json`.

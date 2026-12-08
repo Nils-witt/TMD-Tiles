@@ -50,8 +50,8 @@ func startDiscovery(ctx context.Context, cfg *config.Config, serverUUID uuid.UUI
 		return fmt.Errorf("service discovery: %w", err)
 	}
 
-	if cfg.AddressServer.Discover && address != nil {
-		w := newAddressWatcher(bus, address, cfg.AddressServer.AllowHTTP)
+	if cfg.Address.Discover && address != nil {
+		w := newAddressWatcher(bus, address, cfg.Address.AllowHTTP)
 		bus.Watch(addressServiceName, w.observe)
 		address.OnUnauthorized(w.rejected)
 
@@ -60,7 +60,7 @@ func startDiscovery(ctx context.Context, cfg *config.Config, serverUUID uuid.UUI
 
 	go bus.Run(ctx)
 
-	slog.Info("service discovery on", "service_url", d.URL, "find_address_server", cfg.AddressServer.Discover)
+	slog.Info("service discovery on", "service_url", d.URL, "find_address_server", cfg.Address.Discover)
 
 	return nil
 }
@@ -111,7 +111,7 @@ func (w *addressWatcher) observe(a servicebus.Announcement) {
 	}
 
 	if err := domain.ValidateBaseURL(a.URL, w.allowHTTP); err != nil {
-		slog.Warn("ignored an address server announcement", "url", a.URL, "error", err, "hint", "set ADDRESS_SERVER_ALLOW_HTTP for an http:// URL")
+		slog.Warn("ignored an address server announcement", "url", a.URL, "error", err, "hint", "set ADDRESS_ALLOW_HTTP for an http:// URL")
 		return
 	}
 

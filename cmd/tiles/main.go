@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -45,7 +44,7 @@ import (
 func main() {
 	if len(os.Args) > 1 {
 		if os.Args[1] == health.CommandName {
-			os.Exit(healthcheck(os.Stdout))
+			os.Exit(health.Command(os.Stderr, "HTTP_ADDR", ":8080"))
 		}
 
 		// The flags are gone; ignoring one would start the server with a
@@ -74,7 +73,7 @@ func fatal(msg string, err error) {
 // startAddressSync returns nil when no address server is configured or to
 // be discovered. Otherwise it starts pushing geo objects until ctx is done;
 // a discovered address server is used once it has been found.
-func startAddressSync(ctx context.Context, cfg config.AddressServer, st *postgres.Store, hub *events.Hub, serverUUID uuid.UUID) *addresssync.Client {
+func startAddressSync(ctx context.Context, cfg config.Address, st *postgres.Store, hub *events.Hub, serverUUID uuid.UUID) *addresssync.Client {
 	if cfg.URL == "" && !cfg.Discover {
 		return nil
 	}
@@ -93,30 +92,10 @@ func startAddressSync(ctx context.Context, cfg config.AddressServer, st *postgre
 	if cfg.Discover {
 		slog.Info("address server to be found by service discovery")
 	} else {
-		slog.Info("address server configured", "address_server_url", cfg.URL)
+		slog.Info("address server configured", "address_url", cfg.URL)
 	}
 
 	return client
-}
-
-// healthcheck probes GET /health of the server listening on PORT, without
-// reading the rest of the configuration, and returns the exit code: 0 when
-// it is up. It is the image's HEALTHCHECK.
-func healthcheck(w io.Writer) int {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "80"
-	}
-
-	if err := health.Probe(ctx, ":"+port, health.LivePath); err != nil {
-		_, _ = fmt.Fprintln(w, err)
-		return 1
-	}
-
-	return 0
 }
 
 // ensureServerUUID warns when a legacy non-v7 UUID was replaced: every sync
@@ -138,6 +117,10 @@ func ensureServerUUID(keysDir string) (uuid.UUID, error) {
 
 // warnAboutConfig logs the settings that are valid but probably not meant.
 func warnAboutConfig(cfg *config.Config) {
+	if len(cfg.Renamed) > 0 {
+		slog.Warn("ignoring renamed environment variables, set the new names instead", "renamed", cfg.Renamed)
+	}
+
 	if cfg.Discovery.Secret != "" && cfg.Logout.AMQPURL == "" {
 		slog.Warn("SERVICE_DISCOVERY_SECRET is set but AMQP_URL is not, so service discovery is off")
 	}
@@ -193,7 +176,7 @@ func run(cfg *config.Config) error {
 	syncManager := sync.NewManager(st, cfg.DataRoot, cfg.Archives.Perms(), serverPrivateKey, serverUUID)
 	go syncManager.Start(ctx)
 
-	addressServer := startAddressSync(ctx, cfg.AddressServer, st, hub, serverUUID)
+	addressServer := startAddressSync(ctx, cfg.Address, st, hub, serverUUID)
 
 	if err := startDiscovery(ctx, cfg, serverUUID, addressServer); err != nil {
 		return err
@@ -250,7 +233,7 @@ func run(cfg *config.Config) error {
 		CORSAllowedOrigins: cfg.CORSAllowedOrigins,
 	})
 
-	return serve(ctx, newHTTPServer(":"+cfg.Port, routes), ready, syncManager, hub, cfg.InstanceName, serverUUID)
+	return serve(ctx, newHTTPServer(cfg.HTTPAddr, routes), ready, syncManager, hub, cfg.InstanceName, serverUUID)
 }
 
 func newHTTPServer(addr string, handler http.Handler) *http.Server {

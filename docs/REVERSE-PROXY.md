@@ -2,7 +2,8 @@
 
 The tile server speaks plain HTTP only and has no rate limiting of its own. Put
 it behind a reverse proxy that terminates TLS and limits requests, and don't
-expose its port anywhere else: every request carries bearer tokens.
+expose its port anywhere else: every request carries bearer tokens. It
+listens on `HTTP_ADDR`, port 8080 by default (it used to be port 80).
 
 The web UI signs in at the OpenID Connect provider itself (authorization code
 flow with PKCE) and sends the provider's access tokens; the server has no
@@ -49,10 +50,13 @@ sign-in, callback or refresh routes of its own. The UI's own routes are
 
 ## Should
 
-- Use `GET /health` as the health check (`tiles healthcheck` probes it) and
-  `GET /ready` for readiness (it fails while the database is unreachable).
-  `/healthz` still answers like `/health` until it is removed. Forward
-  `/api/status` too: it reports the version and instance, without a token.
+- Forward `/health`, `/ready` and `/api/status`, all without a token (they
+  come from tmd-kit, like in every TMD service). Use `GET /health` as the
+  health check (`tiles healthcheck` probes it) and `GET /ready` for readiness
+  (it fails while the database is unreachable); `/api/status` reports the
+  version and instance. `/healthz` is gone: like any unknown path it now gets
+  the web UI's page with status 200, so a probe still pointing at it no
+  longer tells you anything. Move it to `/health`.
 - Not cache `/ui/`, the API or `/version`. Tiles may be cached by clients;
   don't cache them in the proxy unless the map is anonymous, since access
   depends on the token.
@@ -104,28 +108,28 @@ server {
 
     location ~ ^/(ui-config|login/oidc/backchannel-logout)$ {
         limit_req zone=tiles_auth burst=10 nodelay;
-        proxy_pass http://tiles:80;
+        proxy_pass http://tiles:8080;
     }
 
     location ~ ^/api/(tokens|mcp-tokens|service-accounts)(/|$) {
         limit_req zone=tiles_auth burst=10 nodelay;
-        proxy_pass http://tiles:80;
+        proxy_pass http://tiles:8080;
     }
 
     location = /mcp {
         limit_req zone=tiles_mcp burst=50 nodelay;
-        proxy_pass http://tiles:80;
+        proxy_pass http://tiles:8080;
     }
 
     location = /ws {
         limit_req zone=tiles_auth burst=10 nodelay;
-        proxy_pass http://tiles:80;
+        proxy_pass http://tiles:8080;
         proxy_read_timeout 1h;
     }
 
     location / {
         limit_req zone=tiles_api burst=500 nodelay;
-        proxy_pass http://tiles:80;
+        proxy_pass http://tiles:8080;
     }
 }
 

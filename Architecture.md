@@ -53,14 +53,15 @@ missing or invalid one. `run` then starts the server in this order:
    uses the store.
 4. Starts two backfills in the background. `tilearchive.EnsureTileIndexes` writes any missing `index.json` and
    version archives, and `handler.BackfillMapVersionBounds` computes any missing version bounds.
-5. Starts `sync.Manager`, and the `addresssync.Syncer` if `ADDRESS_SERVER_URL` is set.
+5. Starts `sync.Manager`, and the `addresssync.Syncer` if `ADDRESS_URL` is set or service discovery is to find the
+   address server.
 6. Discovers the OIDC provider (tmd-kit `oidcauth`, also every trusted and read-only issuer), starts the
    back-channel logouts and builds the access-token authenticator. Then builds tmd-kit's token services
    ([`internal/infrastructure/kittokens`](internal/infrastructure/kittokens)) and, with `AMQP_URL`, starts consuming disabled users (`userbus`,
    queue `tmd.users.tiles`), whose tokens it revokes. Then builds the SPA handler, whose Content-Security-Policy
    lets the UI connect to the provider's origins.
 7. Builds the route table with `httpdelivery.New` ([`internal/delivery/http`](internal/delivery/http)), which also wraps it in CORS
-   handling and security headers, and starts listening.
+   handling and security headers, and starts listening on `HTTP_ADDR` (`:8080`).
 
 `httputil.SecurityHeaders` gives every response a deny-all Content-Security-Policy, `nosniff`, `X-Frame-Options: DENY`,
 `Referrer-Policy: no-referrer`, `Cache-Control: no-store` and, over HTTPS, HSTS. Handlers replace what doesn't fit them:
@@ -257,9 +258,10 @@ their group is the target of a permission change. The connection is send-only. I
 
 ## Address server
 
-[`internal/infrastructure/addresssync`](internal/infrastructure/addresssync) connects to one address-serv instance, configured with
-`ADDRESS_SERVER_URL` and an `asv_` API token. Without it, `/address-search` and `/address-reverse` answer 503 and `/version` reports
-`addressServerAvailable: false`, which hides the related UI.
+[`internal/infrastructure/addresssync`](internal/infrastructure/addresssync) connects to one address-serv instance,
+configured with `ADDRESS_URL` and an `asv_` API token (`ADDRESS_TOKEN`), or found by service discovery. Without it,
+`/address-search` and `/address-reverse` answer 503 and `/version` reports `addressServerAvailable: false`, which hides
+the related UI.
 
 - `GET /address-search` proxies the address server's address search for the geo object forms, so the token never
   reaches the browser.

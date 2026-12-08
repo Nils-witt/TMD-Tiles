@@ -29,9 +29,8 @@ FROM gcr.io/distroless/static-debian13:nonroot
 LABEL org.opencontainers.image.source="https://github.com/Nils-witt/TMD-Tiles"
 COPY --from=build /out/tiles /tiles
 ENV DATA_ROOT=/data
-ENV PORT=80
 VOLUME ["/data"]
-EXPOSE 80
+EXPOSE 8080
 USER nonroot:nonroot
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD ["/tiles", "healthcheck"]

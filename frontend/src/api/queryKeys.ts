@@ -37,7 +37,7 @@ export const queryKeys = {
 
   // Both under one prefix, so a realtime notice refreshes whichever is shown.
   apiTokens: ['api-tokens', 'mine'] as const,
-  userApiTokens: (username: string) => ['api-tokens', 'user', username] as const,
+  serviceAccountTokens: (name: string) => ['api-tokens', 'service-account', name] as const,
 
   syncRemotes: ['sync', 'remotes'] as const,
   syncRemoteMaps: (remoteId: string) => ['sync', 'remotes', remoteId, 'maps'] as const,

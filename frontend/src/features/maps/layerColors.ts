@@ -12,5 +12,5 @@ const LAYER_COLORS = [
 /** The color of the layer at `index` in its version's layer list, so layers
  * that are shown together stay distinguishable (colors repeat after eight). */
 export function layerColor(index: number): string {
-  return LAYER_COLORS[index % LAYER_COLORS.length];
+  return LAYER_COLORS[index % LAYER_COLORS.length]!;
 }

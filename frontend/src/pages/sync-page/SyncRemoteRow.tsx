@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { Button, Checkbox, Snackbar, Stack, TableCell, TableRow, Typography } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import { useApi } from '../../hooks/useApi';
 import type { SyncRemote } from '../../api/types';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -26,7 +25,6 @@ export default function SyncRemoteRow({
   onOpenLog: () => void;
   onOpenMapsPicker: () => void;
 }) {
-  const { t } = useTranslation();
   const api = useApi();
   const confirm = useConfirm();
   const [error, setError] = useState<string | null>(null);
@@ -71,7 +69,7 @@ export default function SyncRemoteRow({
     setError(null);
     try {
       await api.triggerSyncRemote(r.id);
-      setNotice(t('syncRemote.syncStarted'));
+      setNotice('Sync started');
       setTriggered({ since: Date.now(), lastSyncAt: r.lastSyncAt });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -80,9 +78,9 @@ export default function SyncRemoteRow({
 
   const remove = async () => {
     const ok = await confirm({
-      title: t('syncRemote.removeTitle'),
-      message: t('syncRemote.removeMessage', { name: r.name }),
-      confirmLabel: t('syncRemote.remove'),
+      title: 'Remove sync remote',
+      message: `Remove "${r.name}"? Already-mirrored maps keep their local data.`,
+      confirmLabel: 'Remove',
       destructive: true,
     });
     if (!ok) return;
@@ -103,14 +101,12 @@ export default function SyncRemoteRow({
       </TableCell>
       <TableCell>{r.baseUrl}</TableCell>
       <TableCell>{r.pollIntervalSec}s</TableCell>
-      <TableCell>
-        {r.syncAllMaps ? t('syncRemote.allMaps') : t('syncRemote.selectedMaps')}
-      </TableCell>
+      <TableCell>{r.syncAllMaps ? 'All maps' : 'Selected maps'}</TableCell>
       <TableCell align="center" padding="checkbox">
         <Checkbox
           checked={r.enabled}
           disabled={saving}
-          slotProps={{ input: { 'aria-label': t('syncRemote.enabledAria', { name: r.name }) } }}
+          slotProps={{ input: { 'aria-label': `${r.name}: enabled` } }}
           onChange={(e) => updatePatch({ enabled: e.target.checked })}
         />
       </TableCell>
@@ -119,7 +115,7 @@ export default function SyncRemoteRow({
           checked={r.syncGeoObjects}
           disabled={saving}
           slotProps={{
-            input: { 'aria-label': t('syncRemote.syncGeoObjectsAria', { name: r.name }) },
+            input: { 'aria-label': `${r.name}: sync geo objects` },
           }}
           onChange={(e) => updatePatch({ syncGeoObjects: e.target.checked })}
         />
@@ -128,26 +124,26 @@ export default function SyncRemoteRow({
         <SyncStatus remote={r} />
         {syncing && (
           <Typography variant="caption" color="text.secondary" role="status">
-            {t('syncRemote.syncing')}
+            Syncing…
           </Typography>
         )}
       </TableCell>
       <TableCell className="sync-remote-row__actions">
         <Stack direction="row" spacing={1} useFlexGap className="sync-remote-row__action-buttons">
           <Button size="small" onClick={onOpenEdit}>
-            {t('common.edit')}
+            Edit
           </Button>
           <Button size="small" onClick={onOpenMapsPicker}>
-            {t('syncRemote.selectMaps')}
+            Select maps
           </Button>
           <Button size="small" onClick={trigger} disabled={syncing}>
-            {t('syncRemote.syncNow')}
+            Sync now
           </Button>
           <Button size="small" onClick={onOpenLog}>
-            {t('syncRemote.logs')}
+            Logs
           </Button>
           <Button size="small" color="error" onClick={remove}>
-            {t('common.delete')}
+            Delete
           </Button>
         </Stack>
         <Snackbar

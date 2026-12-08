@@ -12,7 +12,6 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import CopyButton from '../../components/CopyButton';
 import './McpTokenSecretDialog.scss';
 
@@ -30,7 +29,6 @@ export default function McpTokenSecretDialog({
   token: string | null;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
   const [saved, setSaved] = useState(false);
 
   const endpoint = `${window.location.origin}/mcp`;
@@ -43,12 +41,15 @@ export default function McpTokenSecretDialog({
 
   return (
     <Dialog open={token !== null} maxWidth="md" fullWidth aria-labelledby="mcp-token-secret-title">
-      <DialogTitle id="mcp-token-secret-title">{t('mcpTokens.secretTitle')}</DialogTitle>
+      <DialogTitle id="mcp-token-secret-title">Save your MCP token</DialogTitle>
       <DialogContent>
         <Stack spacing={2}>
-          <Alert severity="warning">{t('mcpTokens.secretWarning')}</Alert>
+          <Alert severity="warning">
+            This token is shown exactly once. The server only keeps a hash of it, so a lost token
+            can't be recovered — revoke it and create a new one.
+          </Alert>
           <TextField
-            label={t('mcpTokens.tokenLabel')}
+            label="Token"
             fullWidth
             value={token ?? ''}
             slotProps={{ input: { readOnly: true }, htmlInput: monospace }}
@@ -58,10 +59,10 @@ export default function McpTokenSecretDialog({
             <CopyButton text={token ?? ''} />
           </Stack>
           <Typography variant="body2" color="text.secondary">
-            {t('mcpTokens.usage', { endpoint })}
+            {`Send it as “Authorization: Bearer <token>” to ${endpoint}. For Claude Code:`}
           </Typography>
           <TextField
-            label={t('mcpTokens.commandLabel')}
+            label="Command"
             multiline
             fullWidth
             value={command}
@@ -76,10 +77,10 @@ export default function McpTokenSecretDialog({
       <DialogActions className="mcp-token-secret-dialog__actions">
         <FormControlLabel
           control={<Checkbox checked={saved} onChange={(e) => setSaved(e.target.checked)} />}
-          label={t('mcpTokens.savedConfirm')}
+          label="I have saved this token"
         />
         <Button variant="contained" disabled={!saved} onClick={close}>
-          {t('privateKeyDialog.done')}
+          Done
         </Button>
       </DialogActions>
     </Dialog>

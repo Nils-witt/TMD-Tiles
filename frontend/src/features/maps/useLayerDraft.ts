@@ -111,7 +111,7 @@ export function useLayerDraft(key: string | null): LayerDraftControls {
     () =>
       setState((cur) => {
         if (!cur || cur.key !== key || cur.past.length === 0) return cur;
-        return { key: cur.key, draft: cur.past[cur.past.length - 1], past: cur.past.slice(0, -1) };
+        return { key: cur.key, draft: cur.past[cur.past.length - 1]!, past: cur.past.slice(0, -1) };
       }),
     [key],
   );

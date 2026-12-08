@@ -9,14 +9,13 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { McpTokenGrants } from '../../api/types';
 import { useMaps } from '../../hooks/useMaps';
 import {
   MCP_ACCESS_KINDS,
   MCP_AREAS,
-  accessLabels,
-  areaLabels,
+  ACCESS_LABELS,
+  AREA_LABELS,
   withAccess,
 } from '../../lib/mcpTokenGrants';
 import './McpTokenGrantFields.scss';
@@ -30,28 +29,26 @@ export default function McpTokenGrantFields({
   value: McpTokenGrants;
   onChange: (next: McpTokenGrants) => void;
 }) {
-  const { t } = useTranslation();
   const { maps, mapName } = useMaps();
-  const areas = areaLabels(t);
-  const kinds = accessLabels(t);
 
   return (
     <div className="mcp-token-grant-fields">
       <FormControl component="fieldset" variant="standard">
-        <FormLabel component="legend">{t('mcpTokens.grantsLabel')}</FormLabel>
+        <FormLabel component="legend">Access</FormLabel>
         <Typography variant="body2" color="text.secondary">
-          {t('mcpTokens.grantsHelp')}
+          Nothing is allowed unless you tick it. Write and delete include read. Access can't be
+          changed later; create a new token instead.
         </Typography>
         <div className="mcp-token-grant-fields__matrix" role="group">
           <span />
           {MCP_ACCESS_KINDS.map((kind) => (
             <Typography key={kind} variant="body2" className="mcp-token-grant-fields__kind">
-              {kinds[kind]}
+              {ACCESS_LABELS[kind]}
             </Typography>
           ))}
           {MCP_AREAS.map((area) => [
             <Typography key={area} variant="body2">
-              {areas[area]}
+              {AREA_LABELS[area]}
             </Typography>,
             ...MCP_ACCESS_KINDS.map((kind) => (
               <Checkbox
@@ -63,10 +60,7 @@ export default function McpTokenGrantFields({
                 }
                 slotProps={{
                   input: {
-                    'aria-label': t('mcpTokens.accessAria', {
-                      access: kinds[kind],
-                      area: areas[area],
-                    }),
+                    'aria-label': `${ACCESS_LABELS[kind]} ${AREA_LABELS[area]}`,
                   },
                 }}
               />
@@ -74,7 +68,7 @@ export default function McpTokenGrantFields({
           ])}
         </div>
         <FormControlLabel
-          label={t('mcpTokens.createMaps')}
+          label="Create and copy maps"
           control={
             <Checkbox
               size="small"
@@ -85,7 +79,7 @@ export default function McpTokenGrantFields({
         />
       </FormControl>
       <FormControl component="fieldset" variant="standard">
-        <FormLabel component="legend">{t('mcpTokens.mapsLabel')}</FormLabel>
+        <FormLabel component="legend">Maps</FormLabel>
         <RadioGroup
           value={value.allMaps ? 'all' : 'selected'}
           onChange={(e) => onChange({ ...value, allMaps: e.target.value === 'all' })}
@@ -93,12 +87,12 @@ export default function McpTokenGrantFields({
           <FormControlLabel
             value="selected"
             control={<Radio size="small" />}
-            label={t('mcpTokens.selectedMaps')}
+            label="Only these maps"
           />
           <FormControlLabel
             value="all"
             control={<Radio size="small" />}
-            label={t('mcpTokens.allMaps')}
+            label="All maps I can see"
           />
         </RadioGroup>
         {!value.allMaps && (
@@ -112,8 +106,8 @@ export default function McpTokenGrantFields({
             renderInput={(params) => (
               <TextField
                 {...params}
-                label={t('mcpTokens.selectMaps')}
-                helperText={t('mcpTokens.selectedMapsHelp')}
+                label="Maps"
+                helperText="Maps the token creates or copies are added automatically."
               />
             )}
           />

@@ -37,14 +37,15 @@ frontend/node_modules: frontend/package-lock.json
 build: frontend/dist ## Build bin/tiles (with whatever is in frontend/dist)
 	CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o bin/ ./cmd/tiles
 
-run: frontend/dist ## Run the server; pass flags with ARGS="-db-dsn ..."
-	go run ./cmd/tiles $(ARGS)
+run: frontend/dist ## Run the server, configured by the environment and .env
+	go run ./cmd/tiles
 
 ui: frontend/node_modules ## Build the embedded UI into frontend/dist
 	npm --prefix frontend run build
 
-test: frontend/dist ## Run the tests (store DB tests skip without TEST_DATABASE_URL)
+test: frontend/dist frontend/node_modules ## Run the Go and UI tests (store DB tests skip without TEST_DATABASE_URL)
 	go test -race -shuffle=on ./...
+	npm --prefix frontend test
 
 cover: frontend/dist ## Write a coverage profile to coverage.out and print the total
 	go test -race -shuffle=on -coverprofile=coverage.out ./...

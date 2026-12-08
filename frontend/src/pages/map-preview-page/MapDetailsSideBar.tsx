@@ -5,7 +5,6 @@ import LayersSidebar from './LayersSidebar.tsx';
 import LayerDrawPanel from './LayerDrawPanel.tsx';
 import MapDetailsPanel from './MapDetailsPanel.tsx';
 import { Box, Tab, Tabs } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import ErrorBanner from '../../components/ErrorBanner.tsx';
 import { useMap } from '../../hooks/useMap.ts';
 
@@ -14,7 +13,6 @@ import './MapDetailsSideBar.scss';
 type TabKey = 'geoObjects' | 'layers' | 'details';
 
 export default function MapDetailsSideBar() {
-  const { t } = useTranslation();
   const { error, layerDraft } = useMap();
   const [tab, setTab] = useState<TabKey>('geoObjects');
 
@@ -28,9 +26,9 @@ export default function MapDetailsSideBar() {
         variant="fullWidth"
         className="MapDetailsSideBar__tabs"
       >
-        <Tab value="geoObjects" label={t('mapDetailsSideBar.tabGeoObjects')} />
-        <Tab value="layers" label={t('mapDetailsSideBar.tabLayers')} />
-        <Tab value="details" label={t('mapDetailsSideBar.tabDetails')} />
+        <Tab value="geoObjects" label="Geo objects" />
+        <Tab value="layers" label="Layers" />
+        <Tab value="details" label="Map details" />
       </Tabs>
       {/* Whichever tab is open: the map keeps taking clicks while drawing. */}
       {layerDraft.draft && <LayerDrawPanel />}

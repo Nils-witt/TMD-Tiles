@@ -1,6 +1,5 @@
 import { type FormEvent, useState } from 'react';
 import { Button, Stack } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { AccountPermissions, User } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
@@ -18,7 +17,6 @@ function UserForm({
   onClose: () => void;
   onSubmit: (perms: AccountPermissions) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   const [perms, setPerms] = useState<AccountPermissions>(() => pickPerms(user));
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -42,10 +40,10 @@ function UserForm({
       <PermissionFields value={perms} onChange={setPerms} />
       <Stack direction="row" spacing={1} className="user-dialog__actions">
         <Button onClick={onClose} disabled={submitting}>
-          {t('common.cancel')}
+          Cancel
         </Button>
         <Button type="submit" variant="contained" disabled={submitting}>
-          {t('common.save')}
+          Save
         </Button>
       </Stack>
     </Stack>
@@ -65,11 +63,10 @@ export default function UserDialog({
   onClose: () => void;
   onSubmit: (perms: AccountPermissions) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   return (
     <Modal
       open={open && user != null}
-      title={user ? t('userDialog.editTitle', { name: user.username }) : ''}
+      title={user ? `Edit ${user.username}` : ''}
       onClose={onClose}
     >
       {user && <UserForm user={user} onClose={onClose} onSubmit={onSubmit} />}

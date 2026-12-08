@@ -1,5 +1,3 @@
-import type { TFunction } from 'i18next';
-
 export interface GrantFormState {
   canView: boolean;
   canViewAllVersions: boolean;
@@ -18,17 +16,28 @@ const GRANT_KEYS: (keyof GrantFormState)[] = [
   'canDeleteGeoObjects',
 ];
 
+const GRANT_LABELS: Record<keyof GrantFormState, string> = {
+  canView: 'Can view',
+  canViewAllVersions: 'Can view all versions',
+  canEdit: 'Can edit',
+  canDelete: 'Can delete',
+  canEditGeoObjects: 'Can edit geo objects',
+  canDeleteGeoObjects: 'Can delete geo objects',
+};
+
+const GRANT_CHIPS: Record<keyof GrantFormState, string> = {
+  canView: 'View',
+  canViewAllVersions: 'All versions',
+  canEdit: 'Edit',
+  canDelete: 'Delete',
+  canEditGeoObjects: 'Geo edit',
+  canDeleteGeoObjects: 'Geo delete',
+};
+
 /** The flags of a grant, in display order: `label` for the checkbox that sets
  * it, `chip` for the short form shown in a list of grants. */
-export function grantFields(
-  t: TFunction,
-): { key: keyof GrantFormState; label: string; chip: string }[] {
-  return GRANT_KEYS.map((key) => ({
-    key,
-    label: t(`permissionsPanel.fields.${key}`),
-    chip: t(`permissionsPanel.chips.${key}`),
-  }));
-}
+export const GRANT_FIELDS: { key: keyof GrantFormState; label: string; chip: string }[] =
+  GRANT_KEYS.map((key) => ({ key, label: GRANT_LABELS[key], chip: GRANT_CHIPS[key] }));
 
 /** Just the grant's flags, without whatever else the object carries (who
  * holds it, when it was granted...). */

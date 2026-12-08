@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Button, CircularProgress, ListItemText, Menu, MenuItem } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { Address, NearbyAddress } from '../../api/types';
 import { useApi } from '../../hooks/useApi';
 import { useAddressServerAvailable } from '../../hooks/useAddressServer';
@@ -20,7 +19,6 @@ export default function AddressReverseButton({
   onSelect: (address: Address) => void;
   onError: (message: string) => void;
 }) {
-  const { t } = useTranslation();
   const api = useApi();
   const available = useAddressServerAvailable();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -61,11 +59,11 @@ export default function AddressReverseButton({
         startIcon={loading ? <CircularProgress size={14} /> : undefined}
         onClick={(e) => void handleClick(e.currentTarget)}
       >
-        {t('geoObjectDialog.reverseLookup')}
+        Look up address
       </Button>
       <Menu anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)}>
         {addresses.length === 0 ? (
-          <MenuItem disabled>{t('geoObjectDialog.reverseLookupNone')}</MenuItem>
+          <MenuItem disabled>No addresses nearby</MenuItem>
         ) : (
           addresses.map((address) => (
             <MenuItem
@@ -74,9 +72,7 @@ export default function AddressReverseButton({
             >
               <ListItemText
                 primary={formatAddress(address)}
-                secondary={t('geoObjectDialog.reverseLookupDistance', {
-                  distance: Math.round(address.distanceMeters),
-                })}
+                secondary={`${Math.round(address.distanceMeters)} m away`}
               />
             </MenuItem>
           ))

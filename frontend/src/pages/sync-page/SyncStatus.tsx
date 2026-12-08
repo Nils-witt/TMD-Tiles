@@ -1,20 +1,18 @@
 import { Typography } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { SyncRemote } from '../../api/types';
 import { fmtDate } from '../../lib/format';
 
 export default function SyncStatus({ remote: r }: { remote: SyncRemote }) {
-  const { t } = useTranslation();
   if (!r.lastSyncAt)
     return (
       <Typography variant="body2" color="text.secondary">
-        {t('syncRemote.neverSynced')}
+        never synced
       </Typography>
     );
   const status =
     r.lastSyncStatus === 'error' ? (
       <Typography component="span" color="error.main">
-        {t('syncRemote.error')}
+        error
       </Typography>
     ) : (
       r.lastSyncStatus || '-'

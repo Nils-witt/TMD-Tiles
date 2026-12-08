@@ -10,13 +10,6 @@ import {
   Paper,
   Typography,
 } from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
-import DeleteIcon from '@mui/icons-material/Delete';
-import DrawIcon from '@mui/icons-material/Draw';
-import EditIcon from '@mui/icons-material/Edit';
-import VisibilityIcon from '@mui/icons-material/Visibility';
-import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
-import { useTranslation } from 'react-i18next';
 import ErrorBanner from '../../components/ErrorBanner.tsx';
 import LayerColorInput from '../../features/maps/LayerColorInput.tsx';
 import LayerDialog from '../../features/maps/LayerDialog.tsx';
@@ -26,11 +19,11 @@ import { useMap } from '../../hooks/useMap.ts';
 import SyncedMapNotice from '../../features/maps/SyncedMapNotice.tsx';
 import { isSyncedMap } from '../../features/maps/syncedMap.ts';
 import './LayersSidebar.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 /** The GeoJSON layers of the selected version: each can be shown on the map,
  * and new ones are added from a GeoJSON file or drawn on the map. */
 export default function LayersSidebar() {
-  const { t } = useTranslation();
   const {
     map,
     layers,
@@ -65,7 +58,7 @@ export default function LayersSidebar() {
     try {
       setPicked({ name: layerNameFromFile(file.name), text: await file.text() });
     } catch {
-      setError(t('layersSidebar.couldNotReadFile'));
+      setError('Could not read the file.');
     }
   };
 
@@ -91,9 +84,9 @@ export default function LayersSidebar() {
 
   const onDelete = async (name: string) => {
     const ok = await confirm({
-      title: t('layersSidebar.deleteLayerTitle'),
-      message: t('layersSidebar.deleteLayerMessage', { name }),
-      confirmLabel: t('common.delete'),
+      title: 'Delete layer',
+      message: `Delete the layer "${name}"? This cannot be undone.`,
+      confirmLabel: 'Delete',
       destructive: true,
     });
     if (!ok) return;
@@ -109,24 +102,24 @@ export default function LayersSidebar() {
     <>
       <Paper variant="outlined" className="layers-sidebar">
         <div className="layers-sidebar__header">
-          <Typography variant="subtitle2">{t('layersSidebar.title')}</Typography>
+          <Typography variant="subtitle2">GeoJSON layers</Typography>
           <div className="layers-sidebar__header-actions">
             <Button
               size="small"
-              startIcon={<DrawIcon />}
+              startIcon={<SymbolIcon name="draw" />}
               disabled={drafting || readOnly}
               onClick={() => layerDraft.start('point')}
             >
-              {t('layersSidebar.draw')}
+              Draw
             </Button>
             <Button
               size="small"
               variant="contained"
-              startIcon={<AddIcon />}
+              startIcon={<SymbolIcon name="add" />}
               disabled={readOnly}
               onClick={() => fileInputRef.current?.click()}
             >
-              {t('layersSidebar.addLayer')}
+              Add layer
             </Button>
           </div>
           <input
@@ -134,7 +127,7 @@ export default function LayersSidebar() {
             type="file"
             accept=".geojson,.json,application/geo+json,application/json"
             className="layers-sidebar__file"
-            aria-label={t('layersSidebar.geoJsonFile')}
+            aria-label="GeoJSON file"
             tabIndex={-1}
             onChange={(e) => void onFilePicked(e)}
           />
@@ -153,26 +146,26 @@ export default function LayersSidebar() {
                   <>
                     <LayerColorInput
                       className="layers-sidebar__color"
-                      label={t('layersSidebar.colorOf', { name: l.name })}
-                      color={layerColors[l.name]}
+                      label={`Color of ${l.name}`}
+                      color={layerColors[l.name]!}
                       disabled={readOnly}
                       onSave={(color) => onColor(l.name, color)}
                     />
                     <IconButton
                       onClick={() => void onEdit(l.name)}
-                      aria-label={t('permissionsPanel.editAria', { name: l.name })}
+                      aria-label={`Edit ${l.name}`}
                       color="warning"
                       disabled={drafting || readOnly}
                     >
-                      <EditIcon />
+                      <SymbolIcon name="edit" />
                     </IconButton>
                     <IconButton
                       onClick={() => void onDelete(l.name)}
-                      aria-label={t('geoObjectGroupsDialog.deleteAria', { name: l.name })}
+                      aria-label={`Delete ${l.name}`}
                       color="error"
                       disabled={readOnly || layerDraft.draft?.editing?.name === l.name}
                     >
-                      <DeleteIcon />
+                      <SymbolIcon name="delete" />
                     </IconButton>
                   </>
                 }
@@ -184,17 +177,14 @@ export default function LayersSidebar() {
                 >
                   <ListItemIcon className="layers-sidebar__eye">
                     {visible ? (
-                      <VisibilityIcon htmlColor={layerColors[l.name]} />
+                      <SymbolIcon name="visibility" style={{ color: layerColors[l.name] }} />
                     ) : (
-                      <VisibilityOffIcon />
+                      <SymbolIcon name="visibility_off" />
                     )}
                   </ListItemIcon>
                   <ListItemText
                     primary={l.name}
-                    secondary={t('geoObjectGroupsDialog.updatedBy', {
-                      date: new Date(l.updatedAt).toLocaleString(),
-                      name: l.updatedBy,
-                    })}
+                    secondary={`Updated ${new Date(l.updatedAt).toLocaleString()} by ${l.updatedBy}`}
                   />
                 </ListItemButton>
               </ListItem>
@@ -203,7 +193,7 @@ export default function LayersSidebar() {
           {layers.length === 0 && (
             <ListItem>
               <ListItemText
-                secondary={t('layersSidebar.empty')}
+                secondary="No layers in this version yet"
                 slotProps={{ secondary: { variant: 'body2' } }}
               />
             </ListItem>

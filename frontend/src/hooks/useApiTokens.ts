@@ -28,9 +28,9 @@ export function useApiTokens(): ApiTokensData {
   );
 }
 
-/** The active API tokens of `username` (admin-only); nothing is loaded while it
- * is null (modal closed). */
-export function useUserApiTokens(username: string | null): ApiTokensData {
+/** The active API tokens of the service account `name` (admin group only);
+ * nothing is loaded while it is null (modal closed). */
+export function useServiceAccountTokens(name: string | null): ApiTokensData {
   const api = useApi();
   const {
     data: tokens,
@@ -39,9 +39,9 @@ export function useUserApiTokens(username: string | null): ApiTokensData {
     reload: reloadTokens,
   } = useApiQuery(
     {
-      queryKey: queryKeys.userApiTokens(username ?? ''),
-      queryFn: () => api.listUserApiTokens(username!),
-      enabled: !!username,
+      queryKey: queryKeys.serviceAccountTokens(name ?? ''),
+      queryFn: () => api.listServiceAccountTokens(name!),
+      enabled: !!name,
       fresh: true,
     },
     NO_TOKENS,

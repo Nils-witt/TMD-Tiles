@@ -8,7 +8,6 @@ import {
   TableRow,
   TableSortLabel,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { User } from '../../api/types';
 import type { SortDirection } from '../../lib/sort';
 import UserRow from './UserRow';
@@ -26,7 +25,7 @@ export default function UsersListCard({
   onSort,
   onEdit,
   onOpenApiKeys,
-  onOpenApiTokens,
+  onOpenServiceAccountTokens,
   onDelete,
 }: {
   users: User[];
@@ -39,10 +38,9 @@ export default function UsersListCard({
   onSort: (key: UserSortKey) => void;
   onEdit: (u: User) => void;
   onOpenApiKeys: (u: User) => void;
-  onOpenApiTokens: (u: User) => void;
+  onOpenServiceAccountTokens: (u: User) => void;
   onDelete: (u: User) => void;
 }) {
-  const { t } = useTranslation();
   // Users other than yourself, since your own account can't be selected for bulk delete.
   const selectableUsers = users.filter((u) => u.username !== currentUsername);
   const allSelected =
@@ -72,13 +70,13 @@ export default function UsersListCard({
                 indeterminate={someSelected && !allSelected}
                 disabled={selectableUsers.length === 0}
                 onChange={(e) => onToggleAll(e.target.checked)}
-                slotProps={{ input: { 'aria-label': t('usersListCard.selectAll') } }}
+                slotProps={{ input: { 'aria-label': 'Select all users' } }}
               />
             </TableCell>
-            {sortCell('username', t('login.usernameLabel'))}
-            <TableCell>{t('mapFormModal.tabs.permissions')}</TableCell>
-            {sortCell('createdAt', t('mapsList.columns.created'))}
-            <TableCell>{t('mapsList.actions')}</TableCell>
+            {sortCell('username', 'Username')}
+            <TableCell>Permissions</TableCell>
+            {sortCell('createdAt', 'Created')}
+            <TableCell>Actions</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
@@ -91,14 +89,14 @@ export default function UsersListCard({
               onToggleSelect={(checked) => onToggleOne(u.username, checked)}
               onEdit={() => onEdit(u)}
               onOpenApiKeys={() => onOpenApiKeys(u)}
-              onOpenApiTokens={() => onOpenApiTokens(u)}
+              onOpenServiceAccountTokens={() => onOpenServiceAccountTokens(u)}
               onDelete={() => onDelete(u)}
             />
           ))}
           {users.length === 0 && (
             <TableRow>
               <TableCell colSpan={5} align="center">
-                {t('usersListCard.empty')}
+                No users found
               </TableCell>
             </TableRow>
           )}

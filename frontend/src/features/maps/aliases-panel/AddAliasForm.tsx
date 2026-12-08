@@ -1,5 +1,4 @@
 import { Button, Stack, TextField } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import './AddAliasForm.scss';
 
 export default function AddAliasForm({
@@ -15,25 +14,24 @@ export default function AddAliasForm({
   onVersionChange: (version: string) => void;
   onSave: () => void;
 }) {
-  const { t } = useTranslation();
   return (
     <Stack direction="row" spacing={2} useFlexGap className="add-alias-form">
       <TextField
-        label={t('aliases.nameLabel')}
+        label="Alias name"
         size="small"
-        placeholder={t('aliases.namePlaceholder')}
+        placeholder="e.g. stable"
         value={name}
         onChange={(e) => onNameChange(e.target.value)}
       />
       <TextField
-        label={t('aliases.versionLabel')}
+        label="Version"
         size="small"
-        placeholder={t('aliases.versionPlaceholder')}
+        placeholder="e.g. 7"
         value={version}
         onChange={(e) => onVersionChange(e.target.value)}
       />
       <Button variant="contained" onClick={onSave}>
-        {t('common.save')}
+        Save
       </Button>
     </Stack>
   );

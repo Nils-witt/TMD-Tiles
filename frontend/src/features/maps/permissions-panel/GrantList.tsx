@@ -1,13 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Button, Typography } from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
-import { useTranslation } from 'react-i18next';
 import ErrorBanner from '../../../components/ErrorBanner';
 import { useConfirm } from '../../../hooks/useConfirm';
 import GrantDialog, { type GrantSubject } from './GrantDialog';
 import GrantRow from './GrantRow';
 import type { GrantFormState } from './grantForm';
 import './GrantList.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 /** A map's grants of one kind (to users, or to groups): the existing ones as a
  * list, and one dialog for adding a grant and for changing one. */
@@ -34,7 +33,6 @@ export default function GrantList({
   /** Revokes the subject's grant; shows its own errors. */
   onRevoke: (subjectId: string) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   const confirm = useConfirm();
   // The subject stays after the dialog closes so it doesn't flip to "add"
   // while it fades out.
@@ -51,9 +49,9 @@ export default function GrantList({
 
   const revoke = async (subject: GrantSubject) => {
     const ok = await confirm({
-      title: t('permissionsPanel.revokeTitle'),
-      message: t('permissionsPanel.revokeMessage', { name: subject.name }),
-      confirmLabel: t('permissionsPanel.revoke'),
+      title: 'Revoke permission',
+      message: `Revoke the permissions of ${subject.name} on this map?`,
+      confirmLabel: 'Revoke',
       destructive: true,
     });
     if (ok) await onRevoke(subject.id);
@@ -68,11 +66,11 @@ export default function GrantList({
         <Button
           size="small"
           variant="contained"
-          startIcon={<AddIcon />}
+          startIcon={<SymbolIcon name="add" />}
           disabled={unGranted.length === 0}
           onClick={() => setDialog({ open: true, subjectId: null })}
         >
-          {t('common.add')}
+          Add
         </Button>
       </div>
       <ErrorBanner message={error} />
@@ -94,11 +92,7 @@ export default function GrantList({
       )}
       <GrantDialog
         open={dialog.open}
-        title={
-          editing
-            ? t('permissionsPanel.editSubject', { name: editing.subject.name })
-            : t('permissionsPanel.addSubject', { subject: subjectLabel })
-        }
+        title={editing ? `Edit permissions — ${editing.subject.name}` : `Add ${subjectLabel}`}
         subjectLabel={subjectLabel}
         candidates={unGranted}
         initial={editing}

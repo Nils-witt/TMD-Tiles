@@ -1,5 +1,4 @@
 import { Box, Button, Typography } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { SyncRemote } from '../../../api/types';
 import Modal from '../../../components/Modal';
 import ErrorBanner from '../../../components/ErrorBanner';
@@ -14,7 +13,6 @@ export default function SyncLogModal({
   remote: SyncRemote | null;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
   const { entries, error, reloadLog } = useSyncLog(remote?.id ?? null);
 
   // Newest entry first, since that's the one an admin checking on a sync is
@@ -43,13 +41,11 @@ export default function SyncLogModal({
   return (
     <Modal
       open={!!remote}
-      title={
-        remote ? t('syncLogModal.title', { name: remote.name }) : t('syncLogModal.titleDefault')
-      }
+      title={remote ? `Sync log — ${remote.name}` : 'Sync log'}
       onClose={onClose}
       headerExtra={
         <Button size="small" onClick={reloadLog}>
-          {t('syncLogModal.refresh')}
+          Refresh
         </Button>
       }
     >
@@ -59,7 +55,7 @@ export default function SyncLogModal({
       </Box>
       {entries.length === 0 && (
         <Typography variant="body2" color="text.secondary">
-          {t('syncLogModal.empty')}
+          No log entries yet.
         </Typography>
       )}
     </Modal>

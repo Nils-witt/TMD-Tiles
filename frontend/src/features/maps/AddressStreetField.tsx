@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Autocomplete, TextField } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { Address } from '../../api/types';
 import {
   MIN_ADDRESS_SEARCH,
@@ -23,7 +22,6 @@ export default function AddressStreetField({
   onChange: (street: string) => void;
   onSelect: (address: Address) => void;
 }) {
-  const { t } = useTranslation();
   const available = useAddressServerAvailable();
   // Searching stops once a suggestion is picked, until the street is typed in again.
   const [typing, setTyping] = useState(false);
@@ -73,11 +71,15 @@ export default function AddressStreetField({
       loading={loading}
       noOptionsText={
         value.trim().length < MIN_ADDRESS_SEARCH
-          ? t('addressStreetField.searchHint')
-          : t('addressStreetField.noMatches')
+          ? 'Type at least 2 letters to search addresses.'
+          : 'No matching address. You can keep the typed street.'
       }
       renderInput={(params) => (
-        <TextField {...params} label={label} helperText={t('addressStreetField.helper')} />
+        <TextField
+          {...params}
+          label={label}
+          helperText="Pick a suggestion to fill in the whole address."
+        />
       )}
     />
   );

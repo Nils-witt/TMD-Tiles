@@ -1,10 +1,9 @@
 import { type FormEvent, useState } from 'react';
 import { Button, MenuItem, Stack, TextField } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { McpTokenGrants } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
-import { NO_GRANTS } from '../../lib/mcpTokenGrants';
+import { NO_GRANTS, grantsToScopes } from '../../lib/mcpTokenGrants';
 import {
   DEFAULT_TOKEN_LIFETIME,
   TOKEN_LIFETIMES,
@@ -29,7 +28,6 @@ function CreateMcpTokenForm({
   onClose: () => void;
   onSubmit: (values: McpTokenFormValues) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   const [name, setName] = useState('');
   const [lifetime, setLifetime] = useState<TokenLifetime>(DEFAULT_TOKEN_LIFETIME);
   const [grants, setGrants] = useState<McpTokenGrants>(NO_GRANTS);
@@ -58,37 +56,40 @@ function CreateMcpTokenForm({
     >
       <ErrorBanner message={error} />
       <TextField
-        label={t('common.name')}
+        label="Name"
         size="small"
         required
         autoFocus
-        placeholder={t('mcpTokens.namePlaceholder')}
+        placeholder="e.g. Claude on my laptop"
         value={name}
         onChange={(e) => setName(e.target.value)}
         slotProps={{ htmlInput: { maxLength: 100 } }}
       />
       <TextField
         select
-        label={t('mcpTokens.expiresLabel')}
+        label="Expires"
         size="small"
         value={lifetime}
         onChange={(e) => setLifetime(Number(e.target.value) as TokenLifetime)}
       >
         {TOKEN_LIFETIMES.map((days) => (
           <MenuItem key={days} value={days}>
-            {days === 0
-              ? t('mcpTokens.lifetimeNever')
-              : t('mcpTokens.lifetimeDays', { count: days })}
+            {days === 0 ? 'Never' : `In ${days} days`}
           </MenuItem>
         ))}
       </TextField>
       <McpTokenGrantFields value={grants} onChange={setGrants} />
       <Stack direction="row" spacing={1} className="create-mcp-token-dialog__actions">
         <Button onClick={onClose} disabled={submitting}>
-          {t('common.cancel')}
+          Cancel
         </Button>
-        <Button type="submit" variant="contained" disabled={submitting || !name.trim()}>
-          {t('common.create')}
+        <Button
+          type="submit"
+          variant="contained"
+          // The server refuses a token without a single scope.
+          disabled={submitting || !name.trim() || grantsToScopes(grants).length === 0}
+        >
+          Create
         </Button>
       </Stack>
     </Stack>
@@ -104,9 +105,8 @@ export default function CreateMcpTokenDialog({
   onClose: () => void;
   onSubmit: (values: McpTokenFormValues) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   return (
-    <Modal open={open} title={t('mcpTokens.newTitle')} onClose={onClose}>
+    <Modal open={open} title="New MCP token" onClose={onClose}>
       <CreateMcpTokenForm onClose={onClose} onSubmit={onSubmit} />
     </Modal>
   );

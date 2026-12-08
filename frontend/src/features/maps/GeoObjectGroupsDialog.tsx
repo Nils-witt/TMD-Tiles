@@ -1,8 +1,5 @@
 import { useState } from 'react';
 import { Button, IconButton, List, ListItem, ListItemText, Stack, Typography } from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
-import DeleteIcon from '@mui/icons-material/Delete';
-import { useTranslation } from 'react-i18next';
 import Modal from '../../components/Modal';
 import ErrorBanner from '../../components/ErrorBanner';
 import LayerColorInput from './LayerColorInput';
@@ -11,6 +8,7 @@ import { useConfirm } from '../../hooks/useConfirm.ts';
 import { useMap } from '../../hooks/useMap.ts';
 import { isSyncedMap } from './syncedMap.ts';
 import './GeoObjectGroupsDialog.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 /** Manages the geo object groups of the selected version: create, recolor
  * and delete. Deleting a group only ungroups its geo objects, it doesn't
@@ -22,7 +20,6 @@ export default function GeoObjectGroupsDialog({
   open: boolean;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
   const {
     map,
     geoObjectGroups,
@@ -53,9 +50,9 @@ export default function GeoObjectGroupsDialog({
 
   const onDelete = async (name: string) => {
     const ok = await confirm({
-      title: t('geoObjectGroupsDialog.deleteTitle'),
-      message: t('geoObjectGroupsDialog.deleteMessage', { name }),
-      confirmLabel: t('common.delete'),
+      title: 'Delete geo object group',
+      message: `Delete the group "${name}"? Its geo objects will be ungrouped, not deleted.`,
+      confirmLabel: 'Delete',
       destructive: true,
     });
     if (!ok) return;
@@ -69,20 +66,20 @@ export default function GeoObjectGroupsDialog({
 
   return (
     <>
-      <Modal open={open} title={t('geoObjectGroupsDialog.title')} onClose={onClose}>
+      <Modal open={open} title="Geo object groups" onClose={onClose}>
         <Stack spacing={2} className="geo-object-groups-dialog">
           <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
             <Typography variant="body2" color="text.secondary">
-              {t('geoObjectGroupsDialog.description')}
+              Groups a geo object can belong to, for organizing and color-coding them.
             </Typography>
             <Button
               size="small"
               variant="contained"
-              startIcon={<AddIcon />}
+              startIcon={<SymbolIcon name="add" />}
               disabled={readOnly}
               onClick={() => setAddOpen(true)}
             >
-              {t('geoObjectGroupsDialog.addGroup')}
+              Add group
             </Button>
           </Stack>
           <ErrorBanner message={error} />
@@ -94,34 +91,31 @@ export default function GeoObjectGroupsDialog({
                 secondaryAction={
                   <IconButton
                     onClick={() => void onDelete(g.name)}
-                    aria-label={t('geoObjectGroupsDialog.deleteAria', { name: g.name })}
+                    aria-label={`Delete ${g.name}`}
                     color="error"
                     disabled={readOnly}
                   >
-                    <DeleteIcon />
+                    <SymbolIcon name="delete" />
                   </IconButton>
                 }
               >
                 <LayerColorInput
                   className="geo-object-groups-dialog__color"
-                  label={t('geoObjectGroupsDialog.colorAria', { name: g.name })}
-                  color={geoObjectGroupColors[g.name]}
+                  label={`Color of ${g.name}`}
+                  color={geoObjectGroupColors[g.name]!}
                   disabled={readOnly}
                   onSave={(color) => onColor(g.name, color)}
                 />
                 <ListItemText
                   primary={g.name}
-                  secondary={t('geoObjectGroupsDialog.updatedBy', {
-                    date: new Date(g.updatedAt).toLocaleString(),
-                    name: g.updatedBy,
-                  })}
+                  secondary={`Updated ${new Date(g.updatedAt).toLocaleString()} by ${g.updatedBy}`}
                 />
               </ListItem>
             ))}
             {geoObjectGroups.length === 0 && (
               <ListItem>
                 <ListItemText
-                  secondary={t('geoObjectGroupsDialog.empty')}
+                  secondary="No geo object groups in this version yet"
                   slotProps={{ secondary: { variant: 'body2' } }}
                 />
               </ListItem>

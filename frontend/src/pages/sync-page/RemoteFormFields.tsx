@@ -1,5 +1,4 @@
 import { TextField } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { RemoteFormValues } from './remoteForm';
 
 /** The text fields shared by "register" and "edit" for a sync remote. Renders
@@ -13,11 +12,10 @@ export default function RemoteFormFields({
   onChange: (patch: Partial<RemoteFormValues>) => void;
   fullWidth?: boolean;
 }) {
-  const { t } = useTranslation();
   return (
     <>
       <TextField
-        label={t('common.name')}
+        label="Name"
         size="small"
         required
         fullWidth={fullWidth}
@@ -25,7 +23,7 @@ export default function RemoteFormFields({
         onChange={(e) => onChange({ name: e.target.value })}
       />
       <TextField
-        label={t('syncRemote.baseUrlLabel')}
+        label="Base URL"
         size="small"
         placeholder="https://source.example.com"
         required
@@ -35,7 +33,7 @@ export default function RemoteFormFields({
         onChange={(e) => onChange({ baseUrl: e.target.value })}
       />
       <TextField
-        label={t('syncRemote.pollIntervalLabel')}
+        label="Poll interval (s)"
         type="number"
         size="small"
         required

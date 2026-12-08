@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { Autocomplete, Button, Stack, TextField, Typography } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import { useApi } from '../../hooks/useApi';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useUsers } from '../../hooks/useUsers';
@@ -15,7 +14,6 @@ export default function TransferOwnerPanel({
   map: MapSummary;
   onSaved: () => void | Promise<void>;
 }) {
-  const { t } = useTranslation();
   const api = useApi();
   const confirm = useConfirm();
   const { users } = useUsers();
@@ -39,9 +37,9 @@ export default function TransferOwnerPanel({
   const save = async () => {
     if (!canTransfer) return;
     const ok = await confirm({
-      title: t('transferOwnerPanel.confirmTitle'),
-      message: t('transferOwnerPanel.confirmMessage', { name: map.name, owner: newOwner }),
-      confirmLabel: t('transferOwnerPanel.transfer'),
+      title: 'Transfer ownership',
+      message: `Make ${newOwner} the owner of “${map.name}”? Unless you are an admin, you can't change its owner or permissions afterwards.`,
+      confirmLabel: 'Transfer',
       destructive: true,
     });
     if (!ok) return;
@@ -61,7 +59,7 @@ export default function TransferOwnerPanel({
     <>
       <ErrorBanner message={error} />
       <Typography variant="body2" className="transfer-owner-panel__current">
-        {t('transferOwnerPanel.currentOwner', { owner: map.owner })}
+        {`Current owner: ${map.owner}`}
       </Typography>
       <Stack direction="row" spacing={2} useFlexGap className="transfer-owner-panel__form">
         <Autocomplete
@@ -71,11 +69,11 @@ export default function TransferOwnerPanel({
           onInputChange={(_, value) => setOwner(value)}
           className="transfer-owner-panel__input"
           renderInput={(params) => (
-            <TextField {...params} label={t('transferOwnerPanel.newOwnerLabel')} size="small" />
+            <TextField {...params} label="New owner username" size="small" />
           )}
         />
         <Button variant="contained" disabled={!canTransfer} onClick={save}>
-          {t('transferOwnerPanel.transfer')}
+          Transfer
         </Button>
       </Stack>
     </>

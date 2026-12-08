@@ -1,16 +1,5 @@
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Button, Paper, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
-import CheckIcon from '@mui/icons-material/Check';
-import CloseIcon from '@mui/icons-material/Close';
-import DeleteIcon from '@mui/icons-material/Delete';
-import NearMeIcon from '@mui/icons-material/NearMe';
-import PentagonIcon from '@mui/icons-material/Pentagon';
-import PlaceIcon from '@mui/icons-material/Place';
-import SaveIcon from '@mui/icons-material/Save';
-import TimelineIcon from '@mui/icons-material/Timeline';
-import UndoIcon from '@mui/icons-material/Undo';
-import type { TFunction } from 'i18next';
-import { useTranslation } from 'react-i18next';
 import ErrorBanner from '../../components/ErrorBanner.tsx';
 import LayerDialog from '../../features/maps/LayerDialog.tsx';
 import {
@@ -23,54 +12,64 @@ import {
 import { useConfirm } from '../../hooks/useConfirm.ts';
 import { useMap } from '../../hooks/useMap.ts';
 import './LayerDrawPanel.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
-function tools(t: TFunction): { tool: DrawTool; label: string; icon: ReactNode }[] {
-  return [
-    {
-      tool: 'select',
-      label: t('layerDrawPanel.tools.select'),
-      icon: <NearMeIcon fontSize="small" />,
-    },
-    { tool: 'point', label: t('layerDrawPanel.tools.point'), icon: <PlaceIcon fontSize="small" /> },
-    {
-      tool: 'line',
-      label: t('layerDrawPanel.tools.line'),
-      icon: <TimelineIcon fontSize="small" />,
-    },
-    {
-      tool: 'polygon',
-      label: t('layerDrawPanel.tools.polygon'),
-      icon: <PentagonIcon fontSize="small" />,
-    },
-  ];
-}
+const TOOL_LABELS: Record<DrawTool, string> = {
+  select: 'Select',
+  point: 'Point',
+  line: 'Line',
+  polygon: 'Polygon',
+};
 
-function hint({ tool, vertices, features, selected }: LayerDraft, t: TFunction): string {
+const TOOLS: { tool: DrawTool; label: string; icon: ReactNode }[] = [
+  {
+    tool: 'select',
+    label: TOOL_LABELS.select,
+    icon: <SymbolIcon name="near_me" fontSize="small" />,
+  },
+  {
+    tool: 'point',
+    label: TOOL_LABELS.point,
+    icon: <SymbolIcon name="location_on" fontSize="small" />,
+  },
+  {
+    tool: 'line',
+    label: TOOL_LABELS.line,
+    icon: <SymbolIcon name="timeline" fontSize="small" />,
+  },
+  {
+    tool: 'polygon',
+    label: TOOL_LABELS.polygon,
+    icon: <SymbolIcon name="pentagon" fontSize="small" />,
+  },
+];
+
+function hint({ tool, vertices, features, selected }: LayerDraft): string {
   if (tool === 'select') {
     if (selected != null) {
-      return t('layerDrawPanel.hintSelectEditing');
+      return 'Drag a vertex to move it, drag a small handle to add a vertex, right-click a vertex to remove it.';
     }
-    return features.length === 0
-      ? t('layerDrawPanel.hintNothingToSelect')
-      : t('layerDrawPanel.hintClickToSelect');
+    return features.length === 0 ? 'Nothing to select yet.' : 'Click a shape to select it.';
   }
-  if (tool === 'point') return t('layerDrawPanel.hintClickToPlacePoints');
+  if (tool === 'point') return 'Click the map to place points.';
   const missing = MIN_VERTICES[tool] - vertices.length;
-  const toolLabel = t(`layerDrawPanel.tools.${tool}`).toLowerCase();
-  if (vertices.length === 0) return t('layerDrawPanel.hintStartShape', { tool: toolLabel });
+  const toolLabel = TOOL_LABELS[tool].toLowerCase();
+  if (vertices.length === 0) return `Click the map to start a ${toolLabel}.`;
   if (missing > 0) {
-    return t('layerDrawPanel.hintAddVertices', { count: missing });
+    return missing === 1
+      ? `Click the map to add ${missing} more vertex.`
+      : `Click the map to add ${missing} more vertices.`;
   }
-  return t('layerDrawPanel.hintFinishShape');
+  return 'Click to add vertices. Double-click or press Enter to finish.';
 }
 
-function shapeCount({ features }: LayerDraft, t: TFunction): string {
-  return t('layerDrawPanel.shapeCount', { count: features.length });
+function shapeCount({ features }: LayerDraft): string {
+  return features.length === 1 ? `${features.length} shape` : `${features.length} shapes`;
 }
 
 /** The first "Drawing", "Drawing 2", … that no layer is called yet. */
-function suggestName(existing: readonly string[], t: TFunction): string {
-  const base = t('layerDrawPanel.drawingName');
+function suggestName(existing: readonly string[]): string {
+  const base = 'Drawing';
   let name = base;
   for (let n = 2; existing.includes(name); n++) name = `${base} ${n}`;
   return name;
@@ -80,7 +79,6 @@ function suggestName(existing: readonly string[], t: TFunction): string {
  * existing one, shown while the user does. The map itself takes the clicks (see
  * `MapPreviewPage`). */
 export default function LayerDrawPanel() {
-  const { t } = useTranslation();
   const { layers, layerDraft, saveLayerDraft, suggestLayerColor } = useMap();
   const { draft, canUndo, start, finishShape, deleteSelected, undo, discard } = layerDraft;
   const confirm = useConfirm();
@@ -115,11 +113,11 @@ export default function LayerDrawPanel() {
   const onDiscard = async () => {
     if (changed) {
       const ok = await confirm({
-        title: t('layerDrawPanel.discardTitle'),
+        title: 'Discard drawing',
         message: editing
-          ? t('layerDrawPanel.discardEditingMessage', { name: editing.name })
-          : t('layerDrawPanel.discardNewMessage'),
-        confirmLabel: t('layerDrawPanel.discard'),
+          ? `Discard your changes to "${editing.name}"? This cannot be undone.`
+          : 'Discard everything drawn on the map? This cannot be undone.',
+        confirmLabel: 'Discard',
         destructive: true,
       });
       if (!ok) return;
@@ -150,20 +148,18 @@ export default function LayerDrawPanel() {
     <>
       <Paper variant="outlined" className="layer-draw-panel">
         <Typography variant="subtitle2">
-          {editing
-            ? t('layerDrawPanel.editingLayer', { name: editing.name })
-            : t('layerDrawPanel.drawLayer')}
+          {editing ? `Editing “${editing.name}”` : 'Draw a layer'}
         </Typography>
         <ToggleButtonGroup
           exclusive
           fullWidth
           size="small"
           value={draft.tool}
-          aria-label={t('layerDrawPanel.toolAria')}
+          aria-label="Tool"
           // Clicking the selected tool reports null; the tool stays.
           onChange={(_, tool: DrawTool | null) => tool && start(tool)}
         >
-          {tools(t).map(({ tool, label, icon }) => (
+          {TOOLS.map(({ tool, label, icon }) => (
             <ToggleButton key={tool} value={tool} aria-label={label}>
               {icon}
               &nbsp;{label}
@@ -171,56 +167,61 @@ export default function LayerDrawPanel() {
           ))}
         </ToggleButtonGroup>
         <Typography variant="body2" color="text.secondary">
-          {hint(draft, t)} {shapeCount(draft, t)}.
+          {hint(draft)} {shapeCount(draft)}.
         </Typography>
         <ErrorBanner message={error} />
         <div className="layer-draw-panel__actions">
-          <Button size="small" startIcon={<UndoIcon />} disabled={!canUndo} onClick={undo}>
-            {t('layerDrawPanel.undo')}
+          <Button
+            size="small"
+            startIcon={<SymbolIcon name="undo" />}
+            disabled={!canUndo}
+            onClick={undo}
+          >
+            Undo
           </Button>
           {draft.tool === 'select' ? (
             <Button
               size="small"
-              startIcon={<DeleteIcon />}
+              startIcon={<SymbolIcon name="delete" />}
               disabled={draft.selected == null}
               onClick={deleteSelected}
             >
-              {t('layerDrawPanel.deleteShape')}
+              Delete shape
             </Button>
           ) : (
             <Button
               size="small"
-              startIcon={<CheckIcon />}
+              startIcon={<SymbolIcon name="check" />}
               disabled={!canFinishShape(draft)}
               onClick={finishShape}
             >
-              {t('layerDrawPanel.finishShape')}
+              Finish shape
             </Button>
           )}
           <span className="layer-draw-panel__spacer" />
           <Button
             size="small"
             color="error"
-            startIcon={<CloseIcon />}
+            startIcon={<SymbolIcon name="close" />}
             disabled={saving}
             onClick={() => void onDiscard()}
           >
-            {editing ? t('common.cancel') : t('layerDrawPanel.discard')}
+            {editing ? 'Cancel' : 'Discard'}
           </Button>
           <Button
             size="small"
             variant="contained"
-            startIcon={<SaveIcon />}
+            startIcon={<SymbolIcon name="save" />}
             disabled={!canSave || saving}
             onClick={() => void onSave()}
           >
-            {editing ? t('common.save') : t('layerDrawPanel.saveEllipsis')}
+            {editing ? 'Save' : 'Save…'}
           </Button>
         </div>
       </Paper>
       <LayerDialog
         open={naming}
-        initialName={suggestName(layerNames, t)}
+        initialName={suggestName(layerNames)}
         existingNames={layerNames}
         colorFor={suggestLayerColor}
         onClose={() => setNaming(false)}

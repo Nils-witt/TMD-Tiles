@@ -2,7 +2,9 @@
 ### provider (OIDC_ISSUER, with OIDC_AUDIENCE in aud), an API token
 ### (tmd_tiles_api_…) or an API-key JWT. authToken is configured in
 ### http-client.env.json. The token routes (/api/tokens, /api/mcp-tokens,
-### /api/service-accounts/…) need the provider's access token.
+### /api/service-accounts/…) need the provider's access token. The requests
+### go to port 8085, the port the UI's dev server proxies to: run the server
+### with HTTP_ADDR=:8085 (its default is 8080).
 
 ### Sign-in settings of the web UI (no token)
 GET http://localhost:8085/ui-config

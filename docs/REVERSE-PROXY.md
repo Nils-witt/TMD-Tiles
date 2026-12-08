@@ -1,9 +1,11 @@
 # Reverse proxy
 
-The tile server speaks plain HTTP only and has no rate limiting of its own. Put
-it behind a reverse proxy that terminates TLS and limits requests, and don't
-expose its port anywhere else: every request carries bearer tokens. It
-listens on `HTTP_ADDR`, port 8080 by default (it used to be port 80).
+The tile server speaks plain HTTP only and has no rate limiting of its own. In
+production it runs behind a reverse proxy that terminates TLS and limits
+requests; don't expose its port anywhere else, since every request carries
+bearer tokens. It listens on `HTTP_ADDR`, port 8080 by default. This document
+lists what that proxy must do. Coming from tileserve-go, see
+[UPGRADING.md](UPGRADING.md#reverse-proxy) for what changed.
 
 The web UI signs in at the OpenID Connect provider itself (authorization code
 flow with PKCE) and sends the provider's access tokens; the server has no
@@ -37,9 +39,8 @@ sign-in, callback or refresh routes of its own. The UI's own routes are
   own request log. MCP tokens (`tmd_tiles_mcp_…`) are only accepted in the
   `Authorization` header, on `/mcp`.
 - **Pass `/api/tokens`, `/api/mcp-tokens` and `/api/service-accounts/`** to
-  the server like the rest of the API: they are tmd-kit's token routes
-  (they replaced `/api-tokens`, `/mcp-tokens` and
-  `/users/{username}/api-tokens`), and the UI manages tokens there.
+  the server like the rest of the API: they are tmd-kit's token routes (the
+  same in every TMD service), and the UI manages tokens there.
 - **Keep the `Content-Security-Policy` the server sends on `/ui/`**. It allows
   the UI to connect only to this origin and to the provider's (`OIDC_ISSUER`
   and the token endpoint it publishes), which the UI needs to sign in and
@@ -54,25 +55,24 @@ sign-in, callback or refresh routes of its own. The UI's own routes are
   come from tmd-kit, like in every TMD service). Use `GET /health` as the
   health check (`tiles healthcheck` probes it) and `GET /ready` for readiness
   (it fails while the database is unreachable); `/api/status` reports the
-  version and instance. `/healthz` is gone: like any unknown path it now gets
-  the web UI's page with status 200, so a probe still pointing at it no
-  longer tells you anything. Move it to `/health`.
+  version and instance. Any other unknown path gets the web UI's page with
+  status 200, so a probe of a path that isn't one of these tells you nothing.
 - Not cache `/ui/`, the API or `/version`. Tiles may be cached by clients;
   don't cache them in the proxy unless the map is anonymous, since access
   depends on the token.
 
 ## Rate limiting
 
-Every request with a token costs database lookups. Limit by client IP, and be
-strictest on the endpoints that need no token:
+The tile server limits nothing itself, and every request with a token costs
+database lookups. Limit by client IP, strictest on the routes that need no
+token:
 
-- `/login/oidc/backchannel-logout`, `/ui-config` and the `/ws` handshake: a
-  few requests per minute per IP is plenty
-- `/mcp`: AI agents make bursts of calls, so give it a moderate limit
-- `/api/tokens`, `/api/mcp-tokens` and `/api/service-accounts/`: people
-  create tokens rarely, so a strict limit costs nothing
-- everything else, tiles included: opening a map loads hundreds of tiles at
-  once, so allow a large burst
+| Routes | Limit |
+| --- | --- |
+| `/login/oidc/backchannel-logout`, `/ui-config`, the `/ws` handshake (no token needed, or checked once) | Strict, e.g. 30 per minute, burst 10 |
+| `/api/tokens`, `/api/mcp-tokens`, `/api/service-accounts/` | Strict: people create tokens rarely |
+| `/mcp` | Moderate, e.g. 10 per second: AI agents make bursts of calls |
+| Everything else, tiles included | Generous, e.g. 50 per second, burst 500: opening a map loads hundreds of tiles at once |
 
 Signing in and renewing tokens happen at your OpenID Connect provider, so
 failed attempts are handled there. Configure lockout or throttling there.
@@ -155,4 +155,4 @@ users who sign in with a client certificate load map overlays, the mTLS proxy
 must authenticate them to the tile server itself, e.g. by setting
 `Authorization: Bearer tmd_tiles_api_…` with an API token of a service account
 (`service:<name>`, issued by an admin on the users page) that can read the
-overlay maps. Tokens of the form `tsapi_…` no longer work. The SPA reaches that proxy as `mtlsTilesBaseUrl`.
+overlay maps. The SPA reaches that proxy as `mtlsTilesBaseUrl`.

@@ -13,11 +13,13 @@ info:
     WebSocket accepts the same origins in addition to its own.
   version: "1.0.0"
 servers:
-  - url: http://localhost:8085
+  - url: http://localhost:8080
 
 tags:
   - name: auth
-    description: Login and token issuance
+    description: >-
+      The web UI's sign-in settings and the provider's back-channel logout.
+      Signing in happens at the OpenID Connect provider.
   - name: maps
     description: CRUD and version uploads for maps
   - name: geo-objects
@@ -104,22 +106,6 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Status" }
 
-  /login:
-    get:
-      tags: [auth]
-      summary: Login page
-      description: >-
-        Returns the web UI, whose sign-in page sends the browser to the
-        OpenID Connect provider (see GET /ui-config). OpenID Connect is the
-        only way to sign in.
-      security: []
-      responses:
-        "200":
-          description: HTML login page
-          content:
-            text/html:
-              schema:
-                type: string
   /ui-config:
     get:
       tags: [auth]
@@ -196,10 +182,13 @@ paths:
       tags: [ui]
       summary: Management UI
       description: >-
-        Self-contained HTML/JS page for managing maps (create/edit/delete,
-        upload versions, view history). The page itself is public; it signs
-        in at the OpenID Connect provider (GET /ui-config) and drives the rest of
-        this API with the access token it gets.
+        The embedded web UI for maps, versions, layers and geo objects,
+        users, groups, API keys, API and MCP tokens, sync remotes and the
+        audit log. The page itself is public; it signs in at the OpenID
+        Connect provider (GET /ui-config), which sends the browser back to
+        `/ui/callback` (and to `/ui/login` after sign-out), and drives the rest
+        of this API with the access token it gets. Every path under `/ui/`
+        serves the same page.
       security: []
       responses:
         "200":

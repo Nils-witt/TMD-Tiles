@@ -32,6 +32,7 @@ OIDC client needs the dev server's `/ui/callback` and `/ui/login` among its redi
 - `src/components/` – shared, page-independent UI.
 - `src/features/` – domain-specific dialogs, panels and tables that pages compose.
 - `src/api/` – `ApiClient`, the OIDC client (`oidc.ts`), query keys and API types (no React state).
+- `src/auth/` – the route guards (`ProtectedRoute`, `AdminOnlyRoute`) and the redirect from `/ui/`.
 - `src/lib/` – pure helpers.
 
 `@/` is an alias for `src/`.

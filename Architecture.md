@@ -61,7 +61,7 @@ missing or invalid one. `run` then starts the server in this order:
    queue `tmd.users.tiles`), whose tokens it revokes. Then builds the SPA handler, whose Content-Security-Policy
    lets the UI connect to the provider's origins.
 7. Builds the route table with `httpdelivery.New` ([`internal/delivery/http`](internal/delivery/http)), which also wraps it in CORS
-   handling and security headers, and starts listening on `HTTP_ADDR` (`:8080`).
+   handling, security headers and the request log, and starts listening on `HTTP_ADDR` (`:8080`).
 
 `httputil.SecurityHeaders` gives every response a deny-all Content-Security-Policy, `nosniff`, `X-Frame-Options: DENY`,
 `Referrer-Policy: no-referrer`, `Cache-Control: no-store` and, over HTTPS, HSTS. Handlers replace what doesn't fit them:
@@ -328,7 +328,7 @@ The packages follow the clean-architecture layout every TMD service uses (api's 
 - `cmd/tiles` wires them together; `internal/config` reads the environment.
 
 The handlers still run most of their logic against `postgres.Store` and `tilearchive` directly, and the router's
-`Config` names the adapters' types, so `delivery` imports `infrastructure`. Moving that logic behind use cases is a
+`Deps` names the adapters' types, so `delivery` imports `infrastructure`. Moving that logic behind use cases is a
 rewrite of the handlers rather than a move, and is left for later.
 
 | Package | Responsibility |

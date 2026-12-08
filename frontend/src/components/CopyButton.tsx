@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@mui/material';
-import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import { useTranslation } from 'react-i18next';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 type CopyState = 'idle' | 'copied' | 'failed';
 
@@ -28,7 +28,7 @@ export default function CopyButton({ text, label }: { text: string; label?: stri
   };
 
   return (
-    <Button size="small" startIcon={<ContentCopyIcon />} onClick={copy}>
+    <Button size="small" startIcon={<SymbolIcon name="content_copy" />} onClick={copy}>
       {state === 'copied'
         ? t('common.copied')
         : state === 'failed'

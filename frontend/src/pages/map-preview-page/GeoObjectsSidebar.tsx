@@ -18,17 +18,6 @@ import {
 } from '@mui/material';
 import type { GeoObject } from '../../api/types';
 import './GeoObjectsSidebar.scss';
-import AddLocationAltIcon from '@mui/icons-material/AddLocationAlt';
-import CheckIcon from '@mui/icons-material/Check';
-import EditIcon from '@mui/icons-material/Edit';
-import DeleteIcon from '@mui/icons-material/Delete';
-import EditRoadIcon from '@mui/icons-material/EditRoad';
-import FilterAltIcon from '@mui/icons-material/FilterAlt';
-import MoreVertIcon from '@mui/icons-material/MoreVert';
-import SortIcon from '@mui/icons-material/Sort';
-import TravelExploreIcon from '@mui/icons-material/TravelExplore';
-import ViewListIcon from '@mui/icons-material/ViewList';
-import WorkspacesIcon from '@mui/icons-material/Workspaces';
 import { useTranslation } from 'react-i18next';
 import { useMap } from '../../hooks/useMap.ts';
 import GeoObjectDialog from '../../features/maps/GeoObjectDialog.tsx';
@@ -56,6 +45,7 @@ import { useConfirm } from '../../hooks/useConfirm.ts';
 import { useAddressServerAvailable } from '../../hooks/useAddressServer.ts';
 import SyncedMapNotice from '../../features/maps/SyncedMapNotice.tsx';
 import { isSyncedMap } from '../../features/maps/syncedMap.ts';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function GeoObjectsSidebar() {
   const { t } = useTranslation();
@@ -303,7 +293,7 @@ export default function GeoObjectsSidebar() {
                 onClick={onCreateObject}
                 color={'primary'}
               >
-                <AddLocationAltIcon />
+                <SymbolIcon name="add_location_alt" />
               </IconButton>
             </Tooltip>
             <Tooltip title={t('geoObjectsSidebar.sort')}>
@@ -314,7 +304,7 @@ export default function GeoObjectsSidebar() {
                 onClick={(e) => setSortAnchor(e.currentTarget)}
                 color={'primary'}
               >
-                <SortIcon />
+                <SymbolIcon name="sort" />
               </IconButton>
             </Tooltip>
             <Tooltip title={t('geoObjectsSidebar.filter')}>
@@ -330,7 +320,7 @@ export default function GeoObjectsSidebar() {
                   color="primary"
                   invisible={!isGeoObjectGroupFilterActive(geoObjectGroupFilter)}
                 >
-                  <FilterAltIcon />
+                  <SymbolIcon name="filter_alt" />
                 </Badge>
               </IconButton>
             </Tooltip>
@@ -342,7 +332,7 @@ export default function GeoObjectsSidebar() {
                 onClick={(e) => setDisplayAnchor(e.currentTarget)}
                 color={'primary'}
               >
-                <ViewListIcon />
+                <SymbolIcon name="view_list" />
               </IconButton>
             </Tooltip>
             <Tooltip title={t('geoObjectsSidebar.moreActions')}>
@@ -353,7 +343,7 @@ export default function GeoObjectsSidebar() {
                 onClick={(e) => setMenuAnchor(e.currentTarget)}
                 color={'primary'}
               >
-                <MoreVertIcon />
+                <SymbolIcon name="more_vert" />
               </IconButton>
             </Tooltip>
           </div>
@@ -403,7 +393,7 @@ export default function GeoObjectsSidebar() {
               >
                 {geoObjectGroupFilter.groups.includes(g.name) && (
                   <ListItemIcon>
-                    <CheckIcon fontSize="small" />
+                    <SymbolIcon name="check" fontSize="small" />
                   </ListItemIcon>
                 )}
                 <ListItemText inset={!geoObjectGroupFilter.groups.includes(g.name)}>
@@ -415,7 +405,7 @@ export default function GeoObjectsSidebar() {
             <MenuItem selected={geoObjectGroupFilter.ungrouped} onClick={toggleUngroupedFilter}>
               {geoObjectGroupFilter.ungrouped && (
                 <ListItemIcon>
-                  <CheckIcon fontSize="small" />
+                  <SymbolIcon name="check" fontSize="small" />
                 </ListItemIcon>
               )}
               <ListItemText inset={!geoObjectGroupFilter.ungrouped}>
@@ -446,7 +436,7 @@ export default function GeoObjectsSidebar() {
               >
                 {displayFields.includes(key) && (
                   <ListItemIcon>
-                    <CheckIcon fontSize="small" />
+                    <SymbolIcon name="check" fontSize="small" />
                   </ListItemIcon>
                 )}
                 <ListItemText inset={!displayFields.includes(key)}>{label}</ListItemText>
@@ -509,7 +499,7 @@ export default function GeoObjectsSidebar() {
                   color="warning"
                   onClick={() => setAddressDialogOpen(true)}
                 >
-                  <EditRoadIcon />
+                  <SymbolIcon name="edit_road" />
                 </IconButton>
               </Tooltip>
               {addressServerAvailable && (
@@ -522,7 +512,7 @@ export default function GeoObjectsSidebar() {
                       aria-label={t('geoObjectsSidebar.lookUpAddresses')}
                       onClick={() => void onLookUpAddresses(checkedObjects)}
                     >
-                      <TravelExploreIcon />
+                      <SymbolIcon name="travel_explore" />
                     </IconButton>
                   </span>
                 </Tooltip>
@@ -535,7 +525,7 @@ export default function GeoObjectsSidebar() {
                   color={'primary'}
                   onClick={(e) => setAddToGroupAnchor(e.currentTarget)}
                 >
-                  <WorkspacesIcon />
+                  <SymbolIcon name="workspaces" />
                 </IconButton>
               </Tooltip>
               <Menu
@@ -557,7 +547,7 @@ export default function GeoObjectsSidebar() {
                   color="error"
                   onClick={() => void onDeleteObjects(checkedObjects)}
                 >
-                  <DeleteIcon />
+                  <SymbolIcon name="delete" />
                 </IconButton>
               </Tooltip>
             </>
@@ -586,7 +576,7 @@ export default function GeoObjectsSidebar() {
                       color={'warning'}
                       disabled={readOnly}
                     >
-                      <EditIcon />
+                      <SymbolIcon name="edit" />
                     </IconButton>
                     <IconButton
                       onClick={() => void onDeleteObjects([o])}
@@ -594,7 +584,7 @@ export default function GeoObjectsSidebar() {
                       color={'error'}
                       disabled={readOnly}
                     >
-                      <DeleteIcon />
+                      <SymbolIcon name="delete" />
                     </IconButton>
                   </>
                 }

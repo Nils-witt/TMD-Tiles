@@ -1,9 +1,8 @@
 import { Chip, IconButton, Tooltip, Typography } from '@mui/material';
-import DeleteIcon from '@mui/icons-material/Delete';
-import EditIcon from '@mui/icons-material/Edit';
 import { useTranslation } from 'react-i18next';
 import { grantFields, type GrantFormState } from './grantForm';
 import './GrantRow.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 /** One existing grant: who holds it, which flags it sets, and the actions on
  * it. Meant for a list (`<ul className="grant-list">`). */
@@ -43,7 +42,7 @@ export default function GrantRow({
             aria-label={t('permissionsPanel.editAria', { name })}
             onClick={onEdit}
           >
-            <EditIcon fontSize="small" />
+            <SymbolIcon name="edit" fontSize="small" />
           </IconButton>
         </Tooltip>
         <Tooltip title={t('permissionsPanel.revokeTooltip')}>
@@ -53,7 +52,7 @@ export default function GrantRow({
             aria-label={t('permissionsPanel.revokeAria', { name })}
             onClick={onRevoke}
           >
-            <DeleteIcon fontSize="small" />
+            <SymbolIcon name="delete" fontSize="small" />
           </IconButton>
         </Tooltip>
       </div>

@@ -1,14 +1,5 @@
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Button, Paper, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
-import CheckIcon from '@mui/icons-material/Check';
-import CloseIcon from '@mui/icons-material/Close';
-import DeleteIcon from '@mui/icons-material/Delete';
-import NearMeIcon from '@mui/icons-material/NearMe';
-import PentagonIcon from '@mui/icons-material/Pentagon';
-import PlaceIcon from '@mui/icons-material/Place';
-import SaveIcon from '@mui/icons-material/Save';
-import TimelineIcon from '@mui/icons-material/Timeline';
-import UndoIcon from '@mui/icons-material/Undo';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import ErrorBanner from '../../components/ErrorBanner.tsx';
@@ -23,24 +14,29 @@ import {
 import { useConfirm } from '../../hooks/useConfirm.ts';
 import { useMap } from '../../hooks/useMap.ts';
 import './LayerDrawPanel.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 function tools(t: TFunction): { tool: DrawTool; label: string; icon: ReactNode }[] {
   return [
     {
       tool: 'select',
       label: t('layerDrawPanel.tools.select'),
-      icon: <NearMeIcon fontSize="small" />,
+      icon: <SymbolIcon name="near_me" fontSize="small" />,
     },
-    { tool: 'point', label: t('layerDrawPanel.tools.point'), icon: <PlaceIcon fontSize="small" /> },
+    {
+      tool: 'point',
+      label: t('layerDrawPanel.tools.point'),
+      icon: <SymbolIcon name="location_on" fontSize="small" />,
+    },
     {
       tool: 'line',
       label: t('layerDrawPanel.tools.line'),
-      icon: <TimelineIcon fontSize="small" />,
+      icon: <SymbolIcon name="timeline" fontSize="small" />,
     },
     {
       tool: 'polygon',
       label: t('layerDrawPanel.tools.polygon'),
-      icon: <PentagonIcon fontSize="small" />,
+      icon: <SymbolIcon name="pentagon" fontSize="small" />,
     },
   ];
 }
@@ -175,13 +171,18 @@ export default function LayerDrawPanel() {
         </Typography>
         <ErrorBanner message={error} />
         <div className="layer-draw-panel__actions">
-          <Button size="small" startIcon={<UndoIcon />} disabled={!canUndo} onClick={undo}>
+          <Button
+            size="small"
+            startIcon={<SymbolIcon name="undo" />}
+            disabled={!canUndo}
+            onClick={undo}
+          >
             {t('layerDrawPanel.undo')}
           </Button>
           {draft.tool === 'select' ? (
             <Button
               size="small"
-              startIcon={<DeleteIcon />}
+              startIcon={<SymbolIcon name="delete" />}
               disabled={draft.selected == null}
               onClick={deleteSelected}
             >
@@ -190,7 +191,7 @@ export default function LayerDrawPanel() {
           ) : (
             <Button
               size="small"
-              startIcon={<CheckIcon />}
+              startIcon={<SymbolIcon name="check" />}
               disabled={!canFinishShape(draft)}
               onClick={finishShape}
             >
@@ -201,7 +202,7 @@ export default function LayerDrawPanel() {
           <Button
             size="small"
             color="error"
-            startIcon={<CloseIcon />}
+            startIcon={<SymbolIcon name="close" />}
             disabled={saving}
             onClick={() => void onDiscard()}
           >
@@ -210,7 +211,7 @@ export default function LayerDrawPanel() {
           <Button
             size="small"
             variant="contained"
-            startIcon={<SaveIcon />}
+            startIcon={<SymbolIcon name="save" />}
             disabled={!canSave || saving}
             onClick={() => void onSave()}
           >

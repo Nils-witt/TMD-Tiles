@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Button, Stack, Typography } from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
 import { useTranslation } from 'react-i18next';
 import type { ApiToken, ApiTokenInput } from '../../../api/types';
 import ErrorBanner from '../../../components/ErrorBanner';
@@ -12,6 +11,7 @@ import { useApi } from '../../../hooks/useApi';
 import { useServiceAccountTokens } from '../../../hooks/useApiTokens';
 import { useConfirm } from '../../../hooks/useConfirm';
 import './ServiceAccountTokensModal.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 /** The account name prefix of service accounts ("service:<name>"). */
 export const SERVICE_ACCOUNT_PREFIX = 'service:';
@@ -70,7 +70,7 @@ export default function ServiceAccountTokensModal({
           <Button
             size="small"
             variant="contained"
-            startIcon={<AddIcon />}
+            startIcon={<SymbolIcon name="add" />}
             onClick={() => setCreateOpen(true)}
           >
             {t('apiTokens.newToken')}

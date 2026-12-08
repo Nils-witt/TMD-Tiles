@@ -11,10 +11,10 @@ import {
   Stack,
   TextField,
 } from '@mui/material';
-import DownloadIcon from '@mui/icons-material/Download';
 import { useTranslation } from 'react-i18next';
 import CopyButton from '../../../components/CopyButton';
 import './PrivateKeyDialog.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 /** Shows a freshly generated private key, which the server never stores and
  * can't show again. There is no `onClose` on the Dialog, so Escape and clicks
@@ -73,7 +73,7 @@ export default function PrivateKeyDialog({
           />
           <Stack direction="row" spacing={1}>
             <CopyButton text={privateKeyPem ?? ''} />
-            <Button size="small" startIcon={<DownloadIcon />} onClick={download}>
+            <Button size="small" startIcon={<SymbolIcon name="download" />} onClick={download}>
               {t('common.download')}
             </Button>
           </Stack>

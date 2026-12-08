@@ -10,12 +10,6 @@ import {
   Paper,
   Typography,
 } from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
-import DeleteIcon from '@mui/icons-material/Delete';
-import DrawIcon from '@mui/icons-material/Draw';
-import EditIcon from '@mui/icons-material/Edit';
-import VisibilityIcon from '@mui/icons-material/Visibility';
-import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import { useTranslation } from 'react-i18next';
 import ErrorBanner from '../../components/ErrorBanner.tsx';
 import LayerColorInput from '../../features/maps/LayerColorInput.tsx';
@@ -26,6 +20,7 @@ import { useMap } from '../../hooks/useMap.ts';
 import SyncedMapNotice from '../../features/maps/SyncedMapNotice.tsx';
 import { isSyncedMap } from '../../features/maps/syncedMap.ts';
 import './LayersSidebar.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 /** The GeoJSON layers of the selected version: each can be shown on the map,
  * and new ones are added from a GeoJSON file or drawn on the map. */
@@ -113,7 +108,7 @@ export default function LayersSidebar() {
           <div className="layers-sidebar__header-actions">
             <Button
               size="small"
-              startIcon={<DrawIcon />}
+              startIcon={<SymbolIcon name="draw" />}
               disabled={drafting || readOnly}
               onClick={() => layerDraft.start('point')}
             >
@@ -122,7 +117,7 @@ export default function LayersSidebar() {
             <Button
               size="small"
               variant="contained"
-              startIcon={<AddIcon />}
+              startIcon={<SymbolIcon name="add" />}
               disabled={readOnly}
               onClick={() => fileInputRef.current?.click()}
             >
@@ -164,7 +159,7 @@ export default function LayersSidebar() {
                       color="warning"
                       disabled={drafting || readOnly}
                     >
-                      <EditIcon />
+                      <SymbolIcon name="edit" />
                     </IconButton>
                     <IconButton
                       onClick={() => void onDelete(l.name)}
@@ -172,7 +167,7 @@ export default function LayersSidebar() {
                       color="error"
                       disabled={readOnly || layerDraft.draft?.editing?.name === l.name}
                     >
-                      <DeleteIcon />
+                      <SymbolIcon name="delete" />
                     </IconButton>
                   </>
                 }
@@ -184,9 +179,9 @@ export default function LayersSidebar() {
                 >
                   <ListItemIcon className="layers-sidebar__eye">
                     {visible ? (
-                      <VisibilityIcon htmlColor={layerColors[l.name]} />
+                      <SymbolIcon name="visibility" style={{ color: layerColors[l.name] }} />
                     ) : (
-                      <VisibilityOffIcon />
+                      <SymbolIcon name="visibility_off" />
                     )}
                   </ListItemIcon>
                   <ListItemText

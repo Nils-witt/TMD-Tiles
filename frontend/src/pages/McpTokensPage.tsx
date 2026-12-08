@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Box, Button, Typography } from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
 import { useTranslation } from 'react-i18next';
 import type { McpToken } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
@@ -13,6 +12,7 @@ import CreateMcpTokenDialog, {
 import McpTokenSecretDialog from './mcp-tokens-page/McpTokenSecretDialog';
 import McpTokensTable from './mcp-tokens-page/McpTokensTable';
 import './users-page/UsersToolbar.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 /** The signed-in user's own MCP tokens: long-lived bearer tokens for AI agents
  * that only work on the /mcp endpoint, within the grants chosen when each one is
@@ -59,7 +59,11 @@ export default function McpTokensPage() {
             {t('mcpTokens.intro')}
           </Typography>
         </Box>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setDialogOpen(true)}>
+        <Button
+          variant="contained"
+          startIcon={<SymbolIcon name="add" />}
+          onClick={() => setDialogOpen(true)}
+        >
           {t('mcpTokens.newToken')}
         </Button>
       </div>

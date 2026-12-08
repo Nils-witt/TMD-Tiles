@@ -1,6 +1,5 @@
 import { type ChangeEvent, useMemo, useState } from 'react';
 import { Alert, Button, Stack, Typography } from '@mui/material';
-import UploadFileIcon from '@mui/icons-material/UploadFile';
 import { useTranslation } from 'react-i18next';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
@@ -11,6 +10,7 @@ import {
   parseGeoObjectsCsv,
 } from './geoObjectsCsv.ts';
 import { useMap } from '../../hooks/useMap.ts';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 const MAX_LISTED_ERRORS = 10;
 
@@ -76,7 +76,7 @@ function ImportForm({
         <Button
           component="label"
           variant="outlined"
-          startIcon={<UploadFileIcon />}
+          startIcon={<SymbolIcon name="upload_file" />}
           disabled={submitting || failed}
         >
           {t('geoObjectsImportDialog.chooseFile')}

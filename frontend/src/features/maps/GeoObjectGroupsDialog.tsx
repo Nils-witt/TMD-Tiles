@@ -1,7 +1,5 @@
 import { useState } from 'react';
 import { Button, IconButton, List, ListItem, ListItemText, Stack, Typography } from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
-import DeleteIcon from '@mui/icons-material/Delete';
 import { useTranslation } from 'react-i18next';
 import Modal from '../../components/Modal';
 import ErrorBanner from '../../components/ErrorBanner';
@@ -11,6 +9,7 @@ import { useConfirm } from '../../hooks/useConfirm.ts';
 import { useMap } from '../../hooks/useMap.ts';
 import { isSyncedMap } from './syncedMap.ts';
 import './GeoObjectGroupsDialog.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 /** Manages the geo object groups of the selected version: create, recolor
  * and delete. Deleting a group only ungroups its geo objects, it doesn't
@@ -78,7 +77,7 @@ export default function GeoObjectGroupsDialog({
             <Button
               size="small"
               variant="contained"
-              startIcon={<AddIcon />}
+              startIcon={<SymbolIcon name="add" />}
               disabled={readOnly}
               onClick={() => setAddOpen(true)}
             >
@@ -98,7 +97,7 @@ export default function GeoObjectGroupsDialog({
                     color="error"
                     disabled={readOnly}
                   >
-                    <DeleteIcon />
+                    <SymbolIcon name="delete" />
                   </IconButton>
                 }
               >

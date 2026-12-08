@@ -1,10 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { Chip, IconButton, Stack, TableCell, TableRow, Tooltip, Typography } from '@mui/material';
-import ContentCopyIcon from '@mui/icons-material/ContentCopy';
-import SyncIcon from '@mui/icons-material/Sync';
-import VisibilityIcon from '@mui/icons-material/Visibility';
-import VpnKeyOffIcon from '@mui/icons-material/VpnKeyOff';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../hooks/useApi.ts';
 import type { MapSummary } from '../../api/types.ts';
@@ -12,10 +8,10 @@ import ErrorBanner from '../../components/ErrorBanner.tsx';
 import { useConfirm } from '../../hooks/useConfirm.ts';
 import { fmtDate } from '../../lib/format.ts';
 import './MapRow.scss';
-import DeleteIcon from '@mui/icons-material/Delete';
 import { ROUTES } from '../../routes.ts';
 import CopyMapDialog from '../../features/maps/CopyMapDialog.tsx';
 import { isSyncedMap, syncSourceLabel } from '../../features/maps/syncedMap.ts';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function MapRow({
   map,
@@ -59,18 +55,18 @@ export default function MapRow({
                 <Chip
                   size="small"
                   variant="outlined"
-                  icon={<SyncIcon />}
+                  icon={<SymbolIcon name="sync" />}
                   label={t('mapRow.syncedFrom', { source: syncSourceLabel(map) })}
                 />
               )}
               {map.visibleToAll && (
                 <Tooltip title={t('mapRow.visibleToAll')}>
-                  <VisibilityIcon fontSize="small" />
+                  <SymbolIcon name="visibility" fontSize="small" />
                 </Tooltip>
               )}
               {map.anonymousAllowed && (
                 <Tooltip title={t('mapRow.anonymousAccessAllowed')}>
-                  <VpnKeyOffIcon fontSize="small" />
+                  <SymbolIcon name="vpn_key_off" fontSize="small" />
                 </Tooltip>
               )}
             </Stack>
@@ -114,7 +110,7 @@ export default function MapRow({
                 component={Link}
                 to={ROUTES.map(map.uuid)}
               >
-                <VisibilityIcon fontSize="inherit" />
+                <SymbolIcon name="visibility" fontSize="inherit" />
               </IconButton>
             </Tooltip>
             <Tooltip title={t('mapRow.copy')}>
@@ -123,7 +119,7 @@ export default function MapRow({
                 aria-label={t('mapRow.copyAria', { name: map.name })}
                 onClick={() => setCopyOpen(true)}
               >
-                <ContentCopyIcon fontSize="inherit" />
+                <SymbolIcon name="content_copy" fontSize="inherit" />
               </IconButton>
             </Tooltip>
             <Tooltip
@@ -136,7 +132,7 @@ export default function MapRow({
                   disabled={isSyncedMap(map)}
                   onClick={deleteMap}
                 >
-                  <DeleteIcon fontSize="inherit" />
+                  <SymbolIcon name="delete" fontSize="inherit" />
                 </IconButton>
               </span>
             </Tooltip>

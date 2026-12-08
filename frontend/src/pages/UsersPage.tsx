@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { Box, Button, TextField } from '@mui/material';
-import DeleteIcon from '@mui/icons-material/Delete';
 import { useTranslation } from 'react-i18next';
 import type { AccountPermissions, User } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
@@ -18,6 +17,7 @@ import UserDialog from './users-page/UserDialog';
 import UsersListCard from './users-page/UsersListCard';
 import { filterUsers, sortUsers, type UserSortKey } from './users-page/userSort';
 import './users-page/UsersToolbar.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function UsersPage() {
   const { t } = useTranslation();
@@ -143,7 +143,7 @@ export default function UsersPage() {
             <Button
               variant="outlined"
               color="error"
-              startIcon={<DeleteIcon />}
+              startIcon={<SymbolIcon name="delete" />}
               onClick={() => void onBulkDelete()}
             >
               {t('users.deleteSelected', { count: selected.size })}

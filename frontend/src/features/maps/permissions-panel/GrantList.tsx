@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { Button, Typography } from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
 import { useTranslation } from 'react-i18next';
 import ErrorBanner from '../../../components/ErrorBanner';
 import { useConfirm } from '../../../hooks/useConfirm';
@@ -8,6 +7,7 @@ import GrantDialog, { type GrantSubject } from './GrantDialog';
 import GrantRow from './GrantRow';
 import type { GrantFormState } from './grantForm';
 import './GrantList.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 /** A map's grants of one kind (to users, or to groups): the existing ones as a
  * list, and one dialog for adding a grant and for changing one. */
@@ -68,7 +68,7 @@ export default function GrantList({
         <Button
           size="small"
           variant="contained"
-          startIcon={<AddIcon />}
+          startIcon={<SymbolIcon name="add" />}
           disabled={unGranted.length === 0}
           onClick={() => setDialog({ open: true, subjectId: null })}
         >

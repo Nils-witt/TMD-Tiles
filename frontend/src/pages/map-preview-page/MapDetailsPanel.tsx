@@ -26,7 +26,7 @@ import { isSyncedMap } from '../../features/maps/syncedMap.ts';
 
 import './MapDetailsPanel.scss';
 import VersionsModalContent from '../../features/maps/versions-modal/VersionsModalContent.tsx';
-import LayersIcon from '@mui/icons-material/Layers';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function MapDetailsPanel() {
   const { t } = useTranslation();
@@ -206,7 +206,7 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
       </Stack>
       <Tooltip title={t('mapDetails.manageVersions')}>
         <Button aria-label={t('mapDetails.manageVersions')} onClick={() => setVersionsOpen(true)}>
-          <LayersIcon /> {t('mapDetails.manageVersions')}
+          <SymbolIcon name="layers" /> {t('mapDetails.manageVersions')}
         </Button>
       </Tooltip>
       {versionsOpen && (

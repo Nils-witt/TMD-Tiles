@@ -46,8 +46,8 @@ export default defineConfig({
       output: {
         // Stable, named vendor chunks: they change only when the dependency
         // does, so a redeploy of the app code leaves them cached in browsers.
-        // Deliberately not matching @mui/icons-material or maplibre-gl, which
-        // only lazy routes use and would otherwise be pulled into first load.
+        // Deliberately not matching maplibre-gl, which only lazy routes use
+        // and would otherwise be pulled into first load.
         codeSplitting: {
           groups: [
             {

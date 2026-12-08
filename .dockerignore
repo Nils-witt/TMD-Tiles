@@ -21,3 +21,4 @@ API.http
 http-client.env.json
 http-client.private.env.json
 frontend/dist
+frontend/src/styles/generated

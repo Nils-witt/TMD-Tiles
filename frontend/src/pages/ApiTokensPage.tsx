@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Box, Button, Typography } from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
 import { useTranslation } from 'react-i18next';
 import type { ApiToken, ApiTokenInput } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
@@ -11,6 +10,7 @@ import { useApi } from '../hooks/useApi';
 import { useApiTokens } from '../hooks/useApiTokens';
 import { useConfirm } from '../hooks/useConfirm';
 import './users-page/UsersToolbar.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 /** The signed-in user's own API tokens: long-lived bearer tokens for scripts
  * and map clients that act as the user on the REST API. Open to every user. */
@@ -56,7 +56,11 @@ export default function ApiTokensPage() {
             {t('apiTokens.intro')}
           </Typography>
         </Box>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setDialogOpen(true)}>
+        <Button
+          variant="contained"
+          startIcon={<SymbolIcon name="add" />}
+          onClick={() => setDialogOpen(true)}
+        >
           {t('apiTokens.newToken')}
         </Button>
       </div>

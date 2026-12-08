@@ -1,7 +1,5 @@
 import { useMemo, useState } from 'react';
 import { Box, Button, TextField } from '@mui/material';
-import DeleteIcon from '@mui/icons-material/Delete';
-import GroupAddIcon from '@mui/icons-material/GroupAdd';
 import { useTranslation } from 'react-i18next';
 import type { Group } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
@@ -13,6 +11,7 @@ import GroupDialog, { type GroupFormValues } from './groups-page/GroupDialog';
 import GroupsListCard from './groups-page/GroupsListCard';
 import { filterGroups, sortGroups, type GroupSortKey } from './groups-page/groupSort';
 import './users-page/UsersToolbar.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function GroupsPage() {
   const { t } = useTranslation();
@@ -130,13 +129,17 @@ export default function GroupsPage() {
             <Button
               variant="outlined"
               color="error"
-              startIcon={<DeleteIcon />}
+              startIcon={<SymbolIcon name="delete" />}
               onClick={() => void onBulkDelete()}
             >
               {t('groups.deleteSelected', { count: selected.size })}
             </Button>
           )}
-          <Button variant="contained" startIcon={<GroupAddIcon />} onClick={() => openDialog(null)}>
+          <Button
+            variant="contained"
+            startIcon={<SymbolIcon name="group_add" />}
+            onClick={() => openDialog(null)}
+          >
             {t('groups.newGroup')}
           </Button>
         </Box>

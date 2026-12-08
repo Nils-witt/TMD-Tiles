@@ -159,7 +159,7 @@ export default function GeoObjectsSidebar() {
       const step = anchorIndex <= clickedIndex ? 1 : -1;
       const rangeIds: string[] = [];
       for (let i = anchorIndex; i !== clickedIndex + step; i += step) {
-        rangeIds.push(sortedGeoObjects[i].uuid);
+        rangeIds.push(sortedGeoObjects[i]!.uuid);
       }
 
       if (e.ctrlKey || e.metaKey) {
@@ -172,7 +172,7 @@ export default function GeoObjectsSidebar() {
       }
       // Pin the anchor to whatever was actually used; a no-op once it's
       // already pinned there.
-      setAnchorId(sortedGeoObjects[anchorIndex].uuid);
+      setAnchorId(sortedGeoObjects[anchorIndex]!.uuid);
     } else if (e.ctrlKey || e.metaKey) {
       toggleSelectedGeoObject(o.uuid);
       setAnchorId(o.uuid);
@@ -212,7 +212,7 @@ export default function GeoObjectsSidebar() {
           : t('geoObjectsSidebar.deleteManyTitle'),
       message:
         objects.length === 1
-          ? t('geoObjectsSidebar.deleteOneMessage', { name: objects[0].name })
+          ? t('geoObjectsSidebar.deleteOneMessage', { name: objects[0]!.name })
           : t('geoObjectsSidebar.deleteManyMessage', { count: objects.length }),
       confirmLabel: t('common.delete'),
       destructive: true,

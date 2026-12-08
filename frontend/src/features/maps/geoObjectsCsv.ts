@@ -92,7 +92,7 @@ function detectDelimiter(text: string): string {
       return 0;
     }
   });
-  return candidates[widths.indexOf(Math.max(...widths))];
+  return candidates[widths.indexOf(Math.max(...widths))]!;
 }
 
 /** A coordinate cell: undefined when empty or not a number. Accepts `52,5` as well as `52.5`. */

@@ -154,7 +154,7 @@ export default function LayersSidebar() {
                     <LayerColorInput
                       className="layers-sidebar__color"
                       label={t('layersSidebar.colorOf', { name: l.name })}
-                      color={layerColors[l.name]}
+                      color={layerColors[l.name]!}
                       disabled={readOnly}
                       onSave={(color) => onColor(l.name, color)}
                     />

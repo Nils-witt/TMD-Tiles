@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Button, Stack, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import type { MapSummary } from '../../api/types';
@@ -26,18 +26,21 @@ export default function LocationPickerModal({
   onPick: (latitude: number, longitude: number) => void;
 }) {
   const { t } = useTranslation();
-  const [position, setPosition] = useState<{ lat: number; lng: number } | null>(null);
+  const initialPosition = () =>
+    map && initialLatitude != null && initialLongitude != null
+      ? { lat: initialLatitude, lng: initialLongitude }
+      : null;
+  const [position, setPosition] = useState<{ lat: number; lng: number } | null>(initialPosition);
 
-  // Only re-sync when the modal opens, not on every keystroke in the form.
-  useEffect(() => {
-    if (!map) return;
-    setPosition(
-      initialLatitude != null && initialLongitude != null
-        ? { lat: initialLatitude, lng: initialLongitude }
-        : null,
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map]);
+  // Starts over from the form's coordinates whenever the modal opens (the
+  // parent passes `map` only while it's open), not on every keystroke in the
+  // form. Adjusted during render rather than in an effect, so the modal never
+  // shows the previous pick for a frame.
+  const [openedFor, setOpenedFor] = useState(map);
+  if (map !== openedFor) {
+    setOpenedFor(map);
+    if (map) setPosition(initialPosition());
+  }
 
   const handleConfirm = () => {
     if (position) onPick(position.lat, position.lng);

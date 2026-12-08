@@ -105,7 +105,7 @@ export default function GeoObjectGroupsDialog({
                 <LayerColorInput
                   className="geo-object-groups-dialog__color"
                   label={t('geoObjectGroupsDialog.colorAria', { name: g.name })}
-                  color={geoObjectGroupColors[g.name]}
+                  color={geoObjectGroupColors[g.name]!}
                   disabled={readOnly}
                   onSave={(color) => onColor(g.name, color)}
                 />

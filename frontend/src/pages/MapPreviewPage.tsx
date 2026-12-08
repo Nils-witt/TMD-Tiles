@@ -79,8 +79,8 @@ export default function MapPreviewPage() {
         ? draftHandles(draft).map(({ id, kind, position }): MapHandle => ({
             id,
             kind,
-            longitude: position[0],
-            latitude: position[1],
+            longitude: position[0]!,
+            latitude: position[1]!,
           }))
         : NO_HANDLES,
     [draft],

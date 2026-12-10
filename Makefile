@@ -43,7 +43,7 @@ run: frontend/dist ## Run the server, configured by the environment and .env
 ui: frontend/node_modules ## Build the embedded UI into frontend/dist
 	npm --prefix frontend run build
 
-test: frontend/dist frontend/node_modules ## Run the Go and UI tests (store DB tests skip without TEST_DATABASE_URL)
+test: frontend/dist frontend/node_modules ## Run the Go and UI tests (the DB tests skip without TEST_DATABASE_URL)
 	go test -race -shuffle=on ./...
 	npm --prefix frontend test
 

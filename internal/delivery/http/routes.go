@@ -22,18 +22,28 @@ func (r *routes) register() {
 	r.registerAdminRoutes()
 }
 
+// mcpTokenScopes is nil when the server has no MCP token service: a nil
+// *mcptoken.Service in the interface would not be.
+func (r *routes) mcpTokenScopes() handler.MCPTokenScopes {
+	if r.Tokens.MCP == nil {
+		return nil
+	}
+
+	return r.Tokens.MCP
+}
+
 func (r *routes) registerMapRoutes() {
 	st := r.Store
 
 	r.authed.get("/maps", handler.MapsListHandler(st))
-	r.authed.post("/maps", handler.MapCreateHandler(st))
+	r.authed.post("/maps", handler.MapCreateHandler(st, r.mcpTokenScopes()))
 
 	r.authed.get("/maps/:id", handler.GetMapHandler(st))
 	r.authed.put("/maps/:id", handler.UpdateMapHandler(st, r.AddressServer != nil))
 	r.authed.delete("/maps/:id", handler.DeleteMapHandler(st, r.DataRoot))
 
 	r.authed.post("/maps/:id/upload", handler.UploadMapVersionHandler(st, r.DataRoot, r.ArchivePerms))
-	r.authed.post("/maps/:id/copy", handler.MapCopyHandler(st, r.DataRoot, r.ArchivePerms))
+	r.authed.post("/maps/:id/copy", handler.MapCopyHandler(st, r.DataRoot, r.ArchivePerms, r.mcpTokenScopes()))
 	r.authed.get("/maps/:id/versions", handler.MapVersionsHandler(st))
 
 	r.authed.get("/maps/:id/permissions", handler.MapPermissionsListHandler(st))
@@ -166,11 +176,11 @@ func (r *routes) mcpHandlers() mcpserver.Handlers {
 
 	return mcpserver.Handlers{
 		ListMaps:    handler.MapsListHandler(st),
-		CreateMap:   handler.MapCreateHandler(st),
+		CreateMap:   handler.MapCreateHandler(st, r.mcpTokenScopes()),
 		GetMap:      handler.GetMapHandler(st),
 		UpdateMap:   handler.UpdateMapHandler(st, r.AddressServer != nil),
 		DeleteMap:   handler.DeleteMapHandler(st, dataRoot),
-		CopyMap:     handler.MapCopyHandler(st, dataRoot, r.ArchivePerms),
+		CopyMap:     handler.MapCopyHandler(st, dataRoot, r.ArchivePerms, r.mcpTokenScopes()),
 		GetMapOwner: handler.MapOwnerGetHandler(st),
 		SetMapOwner: handler.MapOwnerSetHandler(st),
 

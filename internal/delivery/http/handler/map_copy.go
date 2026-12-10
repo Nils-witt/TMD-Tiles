@@ -110,7 +110,7 @@ func planMapCopy(w http.ResponseWriter, r *http.Request, st *postgres.Store, src
 // may administer the original, rather than being revealed. A synced map's copy
 // is a local, editable map. A copy made through an MCP token joins the token's
 // map list.
-func MapCopyHandler(st *postgres.Store, dataRoot string, perms tilearchive.ArchivePerms) http.HandlerFunc {
+func MapCopyHandler(st *postgres.Store, dataRoot string, perms tilearchive.ArchivePerms, scopes MCPTokenScopes) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
 		if !ok {
@@ -168,7 +168,7 @@ func MapCopyHandler(st *postgres.Store, dataRoot string, perms tilearchive.Archi
 		}
 
 		auditlog.Record(r, st, auditlog.Map("copy", m.UUID, fmt.Sprintf("source=%s name=%q versions=%d permissions=%v", id, m.Name, len(plan.versions), plan.permissions)))
-		addCreatedMapToMCPToken(r, st, m.UUID)
+		addCreatedMapToMCPToken(r, st, scopes, m.UUID)
 
 		httputil.WriteJSON(w, http.StatusCreated, m)
 	}

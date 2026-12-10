@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,6 +15,7 @@ import (
 	"nilswitt.dev/tmd-kit/tokens/apitoken"
 	"nilswitt.dev/tmd-kit/tokens/mcptoken"
 
+	"nilswitt.dev/tmd-tiles/internal/delivery/http/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler"
 	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/kittokens"
@@ -423,6 +425,86 @@ func TestMCPTokenLifecycle(t *testing.T) {
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"map:{id}"`) {
 		t.Errorf("GET %s/scopes = %d %s, want the scopes", mcpTokensPath, w.Code, w.Body.String())
 	}
+}
+
+// TestMCPTokenReachesCreatedMap checks that a map created through an MCP token
+// limited to a list of maps joins that list, and that a token reaching every
+// map, or one revoked meanwhile, is left as it is.
+func TestMCPTokenReachesCreatedMap(t *testing.T) {
+	t.Parallel()
+
+	env := newTokenEnv(t)
+	create := handler.MapCreateHandler(env.st, env.services.MCP)
+
+	issue := func(scopes ...string) mcptoken.Token {
+		t.Helper()
+
+		tok, _, err := env.services.MCP.Issue(t.Context(), mcptoken.Spec{
+			Owner: env.admin.subject, Name: "agent", CreatedBy: env.admin.subject, Scopes: scopes,
+		})
+		if err != nil {
+			t.Fatalf("issue mcp token: %v", err)
+		}
+
+		return tok
+	}
+
+	createVia := func(tok mcptoken.Token) domain.MapRecord {
+		t.Helper()
+
+		body := `{"name":"mcp-made-` + uuid.NewString()[:8] + `"}`
+		r := httptest.NewRequestWithContext(auth.ContextWithMCPToken(t.Context(), env.admin.username, tok),
+			http.MethodPost, mapsPath, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+
+		w := httptest.NewRecorder()
+		create(w, r)
+
+		var m domain.MapRecord
+		if w.Code != http.StatusCreated || json.Unmarshal(w.Body.Bytes(), &m) != nil {
+			t.Fatalf("create map = %d %s, want 201", w.Code, w.Body.String())
+		}
+
+		return m
+	}
+
+	scopesOf := func(id string) []string {
+		t.Helper()
+
+		list, err := env.services.MCP.List(t.Context(), env.admin.subject)
+		if err != nil {
+			t.Fatalf("List: %v", err)
+		}
+
+		for _, tok := range list {
+			if tok.ID == id {
+				return tok.Scopes
+			}
+		}
+
+		return nil
+	}
+
+	listed := issue(domain.ScopeMapsRead, domain.ScopeCreateMaps)
+	m := createVia(listed)
+
+	if got := scopesOf(listed.ID); !slices.Contains(got, domain.MapScope(m.UUID)) {
+		t.Errorf("listed token's scopes = %v, want the created map's", got)
+	}
+
+	all := issue(domain.ScopeMapsRead, domain.ScopeCreateMaps, domain.ScopeAllMaps)
+	createVia(all)
+
+	if got := scopesOf(all.ID); len(got) != 3 {
+		t.Errorf("maps:* token's scopes = %v, want them unchanged", got)
+	}
+
+	revoked := issue(domain.ScopeMapsRead, domain.ScopeCreateMaps)
+	if err := env.services.MCP.Revoke(t.Context(), env.admin.subject, revoked.ID); err != nil {
+		t.Fatalf("Revoke: %v", err)
+	}
+
+	createVia(revoked)
 }
 
 // TestDeletedUserTokensStayRevoked checks that deleting an account revokes

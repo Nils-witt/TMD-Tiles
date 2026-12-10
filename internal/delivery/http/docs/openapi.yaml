@@ -60,6 +60,37 @@ security:
   - apiToken: []
 
 paths:
+  /version:
+    get:
+      tags: [health]
+      summary: Build metadata and this instance's identity
+      security: []
+      description: >-
+        Unauthenticated, since the web UI fetches it before signing in. Only
+        GET is allowed; any other method answers 405.
+      responses:
+        "200":
+          description: Build and instance information
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VersionInfo"
+        "405":
+          description: Method other than GET
+
+  /openapi.yaml:
+    get:
+      tags: [health]
+      summary: This OpenAPI spec
+      security: []
+      responses:
+        "200":
+          description: The spec
+          content:
+            application/yaml:
+              schema:
+                type: string
+
   /health:
     get:
       tags: [health]
@@ -1405,6 +1436,28 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /permissions:
+    get:
+      tags: [users]
+      summary: Every per-user map grant, across all maps
+      description: >-
+        Requires the acting user's `is_admin` permission. Lists each grant
+        made with `PUT /maps/{id}/permissions/{username}` together with its
+        map, oldest grant first. Group grants are not included.
+      responses:
+        "200":
+          description: The grants
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MapPermissionEntry"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /permissions/me:
     get:
       tags: [users]
@@ -1616,6 +1669,98 @@ paths:
             text/plain:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
+
+  /users/{username}/api-keys/{id}/scopes:
+    parameters:
+      - $ref: "#/components/parameters/Username"
+      - $ref: "#/components/parameters/APIKeyId"
+    get:
+      tags: [api-keys]
+      summary: The maps an API key is limited to
+      description: >-
+        Requires the acting user's `is_admin` permission. A key with no
+        scopes acts with its owner's full map access; once scoped, it reaches
+        only the maps (and versions) listed here.
+      responses:
+        "200":
+          description: The key's scopes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/APIKeyScope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: API key not found
+    delete:
+      tags: [api-keys]
+      summary: Remove every scope of an API key
+      description: Requires the acting user's `is_admin` permission.
+      responses:
+        "204":
+          description: Scopes removed
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: API key not found
+
+  /users/{username}/api-keys/{id}/scopes/{mapId}:
+    parameters:
+      - $ref: "#/components/parameters/Username"
+      - $ref: "#/components/parameters/APIKeyId"
+      - name: mapId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      tags: [api-keys]
+      summary: Limit an API key to a map
+      description: >-
+        Requires the acting user's `is_admin` permission. Adds the map to
+        the key's scopes, or replaces its versions, and marks the key as
+        scoped: from then on it reaches only its scoped maps.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/APIKeyScopeRequest"
+      responses:
+        "200":
+          description: The scope as stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/APIKeyScope"
+        "400":
+          description: Invalid body, or the map does not exist
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: API key not found
+    delete:
+      tags: [api-keys]
+      summary: Remove one map from an API key's scopes
+      description: Requires the acting user's `is_admin` permission.
+      responses:
+        "204":
+          description: Scope removed
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: API key not found
 
   /groups:
     get:
@@ -1972,6 +2117,98 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
 
+  /sync/remotes/{id}/logs:
+    parameters:
+      - $ref: "#/components/parameters/SyncRemoteId"
+    get:
+      tags: [sync]
+      summary: The remote's recent sync log
+      description: >-
+        Requires the acting user's `is_admin` permission. The last 200
+        entries of the remote's worker, oldest first. They are kept in memory
+        only, so a restart clears them; an unknown id has no entries and
+        answers an empty list rather than 404.
+      responses:
+        "200":
+          description: Log entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SyncLogEntry"
+        "400":
+          description: The id is not a UUID
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /sync/remotes/{id}/remote-maps:
+    parameters:
+      - $ref: "#/components/parameters/SyncRemoteId"
+    get:
+      tags: [sync]
+      summary: The maps the remote offers
+      description: >-
+        Requires the acting user's `is_admin` permission. Asks the remote,
+        authenticating as this server, for the maps it may sync; the web UI
+        shows them to pick a selection from (`selectedMapUuids`).
+      responses:
+        "200":
+          description: The remote's maps
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Map"
+        "400":
+          description: The id is not a UUID
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Sync remote not found
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "502":
+          description: The remote could not be reached or refused the request
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+  /sync/remotes/{id}/selected-maps:
+    parameters:
+      - $ref: "#/components/parameters/SyncRemoteId"
+    get:
+      tags: [sync]
+      summary: The maps selected for syncing
+      description: >-
+        Requires the acting user's `is_admin` permission. The selection set
+        with `selectedMapUuids`, which the remote syncs when `syncAllMaps` is
+        false.
+      responses:
+        "200":
+          description: Selected map UUIDs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+                  format: uuid
+        "400":
+          description: The id is not a UUID
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /keys/generate:
     post:
       tags: [api-keys]
@@ -2197,6 +2434,38 @@ paths:
         it as a sync source (see `POST /sync/remotes`). Requires view access
         to this map (see `GET /maps`); unlike the raw tile-file route, this
         is never reachable anonymously even if `anonymousAllowed` is set.
+      responses:
+        "200":
+          description: Zip archive of the version's contents
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Map or version not found
+
+  /maps/{id}/version/{version}/download:
+    parameters:
+      - $ref: "#/components/parameters/MapId"
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: string
+        description: >-
+          A real (numeric) version identifier, the literal keyword
+          "current", or an alias.
+    get:
+      tags: [files]
+      summary: Download a map version as a zip, from the admin UI
+      description: >-
+        Requires the acting user's `is_admin` permission. Serves the same zip
+        as `GET /maps/{id}/version/{version}/archive`, as an attachment.
       responses:
         "200":
           description: Zip archive of the version's contents
@@ -3003,6 +3272,26 @@ components:
       schema:
         type: string
         format: uuid
+    SyncRemoteId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    Username:
+      name: username
+      in: path
+      required: true
+      schema:
+        type: string
+    APIKeyId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
 
   responses:
     KitProblem:
@@ -3621,11 +3910,23 @@ components:
           type: boolean
         canDelete:
           type: boolean
+        canEditGeoObjects:
+          type: boolean
+        canDeleteGeoObjects:
+          type: boolean
         grantedAt:
           type: string
           format: date-time
         grantedBy:
           type: string
+
+    MapPermissionEntry:
+      type: object
+      properties:
+        map:
+          $ref: "#/components/schemas/Map"
+        permission:
+          $ref: "#/components/schemas/MapPermission"
 
     GroupRequest:
       type: object
@@ -3929,7 +4230,7 @@ components:
 
     SyncRemoteRequest:
       type: object
-      required: [name, baseUrl, remoteApiKeyId, pollIntervalSec]
+      required: [name, baseUrl, pollIntervalSec]
       properties:
         name:
           type: string
@@ -3941,20 +4242,33 @@ components:
             without credentials, query or fragment; plain http:// is
             accepted only if the server runs with SYNC_ALLOW_HTTP. Creating
             or updating a remote with any other URL answers 400.
-        remoteApiKeyId:
-          type: string
-          format: uuid
-          description: >-
-            The `id` returned by `POST /users/{username}/api-keys` on the
-            remote instance, when this server's own persistent public key
-            (see `GET /server/public-key`) was registered there. Always
-            required (not secret — echoed back by `GET`).
         pollIntervalSec:
           type: integer
           description: How often to sync, in seconds. Must be positive.
         enabled:
           type: boolean
           description: Whether this remote's background sync worker should run. Defaults to false if omitted.
+        syncAllMaps:
+          type: boolean
+          description: >-
+            Mirror every map the remote offers. When false, only the
+            selection (`selectedMapUuids`) is mirrored, plus maps first seen
+            if `syncNewMaps` is set.
+        syncNewMaps:
+          type: boolean
+          description: With `syncAllMaps` false, also mirror maps the remote adds later.
+        syncGeoObjects:
+          type: boolean
+          description: Also mirror the synced maps' geo objects.
+        selectedMapUuids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: >-
+            The remote's maps to mirror when `syncAllMaps` is false (see `GET
+            /sync/remotes/{id}/remote-maps`). Omitted, an update leaves the
+            selection as it is; an empty list clears it.
 
     SyncRemote:
       type: object
@@ -3966,12 +4280,15 @@ components:
           type: string
         baseUrl:
           type: string
-        remoteApiKeyId:
-          type: string
-          format: uuid
         pollIntervalSec:
           type: integer
         enabled:
+          type: boolean
+        syncAllMaps:
+          type: boolean
+        syncNewMaps:
+          type: boolean
+        syncGeoObjects:
           type: boolean
         lastSyncAt:
           type: string
@@ -3992,6 +4309,66 @@ components:
           type: string
         updatedBy:
           type: string
+
+    SyncLogEntry:
+      type: object
+      properties:
+        time:
+          type: string
+          format: date-time
+        level:
+          type: string
+          example: info
+        message:
+          type: string
+
+    VersionInfo:
+      type: object
+      properties:
+        version:
+          type: string
+          description: The release tag, or "dev" for an untagged build.
+        commit:
+          type: string
+        instanceName:
+          type: string
+          description: The operator's `INSTANCE_NAME`; omitted when unset.
+        serverUuid:
+          type: string
+          format: uuid
+          description: >-
+            This instance's identity, stable across restarts. Other instances
+            register its key under this id and use it as the audience of the
+            tokens they make for it.
+        addressServerAvailable:
+          type: boolean
+          description: >-
+            Whether service discovery has found the address server, which
+            enables address autocompletion and the per-map address sync.
+
+    APIKeyScopeRequest:
+      type: object
+      properties:
+        versions:
+          type: array
+          items:
+            type: string
+          description: The versions the key may reach; empty or omitted means every version.
+
+    APIKeyScope:
+      type: object
+      properties:
+        mapUuid:
+          type: string
+          format: uuid
+        versions:
+          type: array
+          items:
+            type: string
+          description: Omitted when the key reaches every version.
+        grantedAt:
+          type: string
+          format: date-time
 
     AuditLogEntry:
       type: object

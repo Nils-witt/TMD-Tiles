@@ -79,6 +79,15 @@ type Deps struct {
 // panics if a route conflicts with another; TestNew catches that before it
 // ships.
 func New(d Deps) http.Handler {
+	engine := newRouteTable(d)
+	cors := httputil.CORS(d.CORSAllowedOrigins, corsExcludedPaths, engine)
+
+	return requestlog.Middleware(slog.Default(), d.TrustedProxies, httputil.SecurityHeaders(cors))
+}
+
+// newRouteTable registers every route on a new engine. TestOpenAPICoversRoutes
+// compares its routes with the OpenAPI spec.
+func newRouteTable(d Deps) *gin.Engine {
 	engine := newEngine()
 	r := &routes{Deps: d, engine: engine, public: routeGroup{engine}}
 	r.authed = routeGroup{engine.Group("", r.guardAuth())}
@@ -87,9 +96,7 @@ func New(d Deps) http.Handler {
 	health.Register(engine, d.Ready, d.Status)
 	r.register()
 
-	cors := httputil.CORS(d.CORSAllowedOrigins, corsExcludedPaths, engine)
-
-	return requestlog.Middleware(slog.Default(), d.TrustedProxies, httputil.SecurityHeaders(cors))
+	return engine
 }
 
 // routes is split across register* methods only to keep each within funlen.

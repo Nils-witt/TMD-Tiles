@@ -245,7 +245,8 @@ proxies the API; see [`frontend/README.md`](frontend/README.md). [`API.http`](AP
 
 The PostgreSQL tests in `internal/infrastructure/postgres` and the router's in `internal/delivery/http` are skipped
 unless `TEST_DATABASE_URL` points at a throwaway PostgreSQL. They write data and never clean up, and the migration
-tests create and drop databases of their own, so its user needs `CREATEDB`. `TEST_ADDRESS_URL` with
+tests create and drop databases of their own, so its user needs `CREATEDB`. CI runs them against a PostgreSQL 17
+service. `TEST_ADDRESS_URL` with
 `TEST_ADDRESS_TOKEN` (a throwaway address-serv instance) turns on `addresssync`'s integration test.
 
 The code follows the clean-architecture layout of every TMD service (`internal/domain`, `internal/usecase`,

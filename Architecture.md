@@ -259,7 +259,7 @@ their group is the target of a permission change. The connection is send-only. I
 ## Address server
 
 [`internal/infrastructure/addresssync`](internal/infrastructure/addresssync) connects to one address-serv instance,
-configured with `ADDRESS_URL` and an `asv_` API token (`ADDRESS_TOKEN`), or found by service discovery. Without it,
+configured with `ADDRESS_URL` and a static API token (`ADDRESS_TOKEN`, `tmd_address_api_…`), or found by service discovery. Without it,
 `/address-search` and `/address-reverse` answer 503 and `/version` reports `addressServerAvailable: false`, which hides
 the related UI.
 

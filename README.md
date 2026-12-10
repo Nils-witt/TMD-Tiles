@@ -210,7 +210,7 @@ and the server refuses to start when a value is missing or invalid, naming the v
 | `SERVICE_URL` | – | Base URL the other services reach this server at, e.g. `http://tiles:8080`; announced, required with `SERVICE_DISCOVERY_SECRET` |
 | `SERVICE_ANNOUNCE_INTERVAL` | `1m` | How often this server announces itself |
 | `ADDRESS_URL` | – | Base URL of a [TMD-Address](https://github.com/Nils-witt/TMD-Address) instance. Enables address autocompletion in the geo object forms and the per-map address sync switch; empty disables both, unless service discovery finds the address server |
-| `ADDRESS_TOKEN` | – | API token (`asv_…`) used on the address server; required with `ADDRESS_URL` |
+| `ADDRESS_TOKEN` | – | Static API token (`tmd_address_api_…`) used on the address server; required with `ADDRESS_URL` |
 | `ADDRESS_ALLOW_HTTP` | off | Allow a plain `http://` address server URL, configured or found by service discovery (by default only `https://`) |
 | `ADDRESS_SYNC_INTERVAL` | `15m` | How often every map with address sync on is pushed in full (at least `1m`); changes are also pushed as they happen |
 

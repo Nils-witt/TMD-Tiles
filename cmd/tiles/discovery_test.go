@@ -123,22 +123,22 @@ func TestAddressWatcherDue(t *testing.T) {
 	}
 
 	// Found, with a token: nothing to do.
-	w.token = "asv_a"
+	w.token = "token-a"
 
-	client.SetEndpoint("http://address:8080", "asv_a")
+	client.SetEndpoint("http://address:8080", "token-a")
 
 	if _, due := w.due(); due {
 		t.Error("due with a current token")
 	}
 
 	// A 401 for a token already replaced changes nothing.
-	w.rejected("asv_old")
+	w.rejected("token-old")
 
 	if _, due := w.due(); due {
 		t.Error("due after a 401 for a replaced token")
 	}
 
-	w.rejected("asv_a")
+	w.rejected("token-a")
 
 	if _, due := w.due(); !due {
 		t.Error("not due after a 401 for the current token")
@@ -155,7 +155,7 @@ func TestAddressWatcherDue(t *testing.T) {
 func TestAddressWatcherRun(t *testing.T) {
 	t.Parallel()
 
-	tokens := &fakeTokens{tokens: []string{"asv_1", "asv_2"}, ttl: time.Hour}
+	tokens := &fakeTokens{tokens: []string{"token-1", "token-2"}, ttl: time.Hour}
 	client := &fakeEndpoint{}
 	w := newAddressWatcher(tokens, client, true)
 
@@ -165,7 +165,7 @@ func TestAddressWatcherRun(t *testing.T) {
 	go w.run(ctx)
 
 	w.observe(addressAnnouncement("http://address:8080"))
-	waitFor(t, func() bool { _, token := client.get(); return token == "asv_1" })
+	waitFor(t, func() bool { _, token := client.get(); return token == "token-1" })
 
 	// Further announcements of the same server don't fetch a new token.
 	w.observe(addressAnnouncement("http://address:8080"))
@@ -176,8 +176,8 @@ func TestAddressWatcherRun(t *testing.T) {
 	}
 
 	// A 401 renews it (after minTokenRequestGap).
-	w.rejected("asv_1")
-	waitFor(t, func() bool { _, token := client.get(); return token == "asv_2" })
+	w.rejected("token-1")
+	waitFor(t, func() bool { _, token := client.get(); return token == "token-2" })
 
 	if url, _ := client.get(); url != "http://address:8080" {
 		t.Errorf("url = %q", url)

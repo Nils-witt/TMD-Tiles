@@ -21,3 +21,6 @@ func OpenAPIHandler() http.HandlerFunc {
 		_, _ = w.Write(openapiSpec)
 	}
 }
+
+// Spec returns the OpenAPI spec as served.
+func Spec() []byte { return openapiSpec }

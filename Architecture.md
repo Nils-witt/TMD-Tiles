@@ -289,8 +289,8 @@ scopes before a tool runs (`domain.MCPGrantsOf`): read, write or delete access p
 of these unless its owner granted them, and `kittokens.Authorizer` drops `maps:create` while its owner may not create
 maps; the REST handlers check everything else against the owner's current rights. Which maps a token reaches comes
 from its `map:<uuid>` scopes or `maps:*` (`access.Principal.MCPGrants`). A map a token limited to a list creates or
-copies is added to its scopes, written straight into tmd-kit's `mcp_token_scopes` (`postgres.Store.AddMCPTokenScope`), as
-tmd-kit has no call for it.
+copies is added to its scopes by tmd-kit's `mcptoken.Service.AddScope`, which holds it to the owner's rights and to
+`kittokens.MaxMapScopes`: a token at that cap creates the map but can't reach it (logged as a warning).
 
 ## Frontend
 

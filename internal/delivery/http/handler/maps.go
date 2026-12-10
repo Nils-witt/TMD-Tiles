@@ -429,8 +429,8 @@ func MapsListHandler(st *postgres.Store) http.HandlerFunc {
 }
 
 // MapCreateHandler serves POST /maps. A map created through an MCP token joins
-// the token's map list.
-func MapCreateHandler(st *postgres.Store) http.HandlerFunc {
+// the token's map list, through scopes (nil without MCP tokens).
+func MapCreateHandler(st *postgres.Store, scopes MCPTokenScopes) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !RequirePermission(w, r, st, func(p domain.Permissions) bool { return p.CanCreate }) {
 			return
@@ -465,7 +465,7 @@ func MapCreateHandler(st *postgres.Store) http.HandlerFunc {
 		}
 
 		auditlog.Record(r, st, auditlog.Map("create", m.UUID, fmt.Sprintf("name=%q visibleToAll=%v anonymousAllowed=%v", m.Name, m.VisibleToAll, m.AnonymousAllowed)))
-		addCreatedMapToMCPToken(r, st, m.UUID)
+		addCreatedMapToMCPToken(r, st, scopes, m.UUID)
 
 		httputil.WriteJSON(w, http.StatusCreated, m)
 	}

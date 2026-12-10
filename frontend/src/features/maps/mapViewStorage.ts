@@ -1,5 +1,6 @@
 import type { MapView } from './MapCanvas';
 
+// The old product name stays in the key, so saved views survive the rename.
 const keyFor = (mapUuid: string) => `tileserve:map-view:${mapUuid}`;
 
 /** Last saved viewpoint of a map, or undefined if none (or it is unreadable). */

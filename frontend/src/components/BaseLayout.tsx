@@ -14,6 +14,7 @@ import {
 import Footer from './Footer.tsx';
 import { useAuth } from '../hooks/useAuth.ts';
 import { useInstanceName } from '../hooks/useInstanceName.ts';
+import { APP_NAME } from '../lib/appName.ts';
 import { useCurrentPermissions } from '../hooks/useCurrentPermissions.ts';
 import './BaseLayout.scss';
 import { useState, type MouseEvent } from 'react';
@@ -110,7 +111,7 @@ export default function BaseLayout() {
               to={ROUTES.root}
               className="base-layout__brand"
             >
-              {instanceName || 'TileServe'}
+              {instanceName || APP_NAME}
             </Typography>
 
             <Box className="base-layout__nav">

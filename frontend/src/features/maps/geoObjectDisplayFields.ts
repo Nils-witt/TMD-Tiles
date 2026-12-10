@@ -57,6 +57,7 @@ export function geoObjectDisplayLines(o: GeoObject, fields: GeoObjectDisplayFiel
   return fields.map((f) => fieldValue(o, f)).filter((v) => v !== '');
 }
 
+// The old product name stays in the key, so the saved choice survives the rename.
 const STORAGE_KEY = 'tileserve:geo-objects-display-fields';
 
 /** The user's chosen display fields, or the default when nothing was saved yet

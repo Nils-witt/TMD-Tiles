@@ -3,6 +3,7 @@ import { Navigate, useLocation } from 'react-router';
 import { Alert, Box, Button, Container, Paper, Typography } from '@mui/material';
 import { useAuth } from '../hooks/useAuth';
 import { useInstanceName } from '../hooks/useInstanceName';
+import { APP_NAME } from '../lib/appName';
 import Footer from '../components/Footer';
 import { errorMessage } from '../lib/errors';
 import { ROUTES } from '../routes';
@@ -42,7 +43,7 @@ export default function LoginPage() {
       <Container maxWidth="xs" disableGutters>
         <Paper elevation={3}>
           <Typography variant="h5" component="h1" gutterBottom sx={{ textAlign: 'center' }}>
-            {instanceName || 'TileServe'}
+            {instanceName || APP_NAME}
           </Typography>
           <Button
             type="button"

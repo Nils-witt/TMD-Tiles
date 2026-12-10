@@ -41,8 +41,10 @@ required variable is missing or a value is invalid.
 | `JWT_SECRET`, `SESSION_MAX_LIFETIME`, `SESSION_IDLE_TIMEOUT` | removed |
 
 New are `OIDC_SCOPES`, `OIDC_GROUPS_CLAIM` and `OIDC_DISCOVERY_TIMEOUT`. `LOG_FORMAT` now defaults to `json`. The
-meaning of the `ADDRESS_*` variables is unchanged; `ADDRESS_TOKEN` is still address-serv's `asv_` token. Every
-variable is listed in the README's [Configuration](../README.md#configuration).
+meaning of the `ADDRESS_*` variables is unchanged, but address-serv's tokens changed with its own unification: since
+its tmd-kit token release, `ADDRESS_TOKEN` is a `tmd_address_api_…` token, and its old `asv_` tokens get 401. Issue
+the new token on the address server, for a service account, after upgrading it. With service discovery the tile server
+fetches one by itself. Every variable is listed in the README's [Configuration](../README.md#configuration).
 
 In the TMD stack, Universam's SPA only reads from the tile server, so its issuer moves to `OIDC_READONLY_ISSUERS`, and
 the tile server no longer needs the SPA's audience (`TILES_ACCESS_TOKEN_AUDIENCE` goes from the root deployment).

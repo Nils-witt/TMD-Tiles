@@ -166,8 +166,8 @@ type Client struct {
 }
 
 // NewClient returns a Client for the address server at baseURL that sends
-// token (an "asv_" API token) as its bearer token. With an empty baseURL it
-// answers ErrNotConfigured until SetEndpoint is called.
+// token (a static "tmd_address_api_" token) as its bearer token. With an
+// empty baseURL it answers ErrNotConfigured until SetEndpoint is called.
 func NewClient(baseURL, token string) *Client {
 	return &Client{
 		baseURL: strings.TrimSuffix(baseURL, "/"),

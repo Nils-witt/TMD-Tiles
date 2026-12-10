@@ -86,7 +86,7 @@ func TestClientRequests(t *testing.T) {
 			t.Parallel()
 
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Header.Get("Authorization") != "Bearer asv_test" {
+				if r.Header.Get("Authorization") != "Bearer token-test" {
 					t.Errorf("Authorization = %q", r.Header.Get("Authorization"))
 				}
 
@@ -106,7 +106,7 @@ func TestClientRequests(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 
-			err := tt.call(NewClient(srv.URL+"/", "asv_test"))
+			err := tt.call(NewClient(srv.URL+"/", "token-test"))
 			if (err != nil) != tt.wantErr {
 				t.Errorf("err = %v, wantErr %v", err, tt.wantErr)
 			}
@@ -129,7 +129,7 @@ func TestReverseGeocodeMapsHouseNumbers(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	got, err := NewClient(srv.URL, "asv_test").ReverseGeocode(t.Context(), 50.7, 7.1, 1)
+	got, err := NewClient(srv.URL, "token-test").ReverseGeocode(t.Context(), 50.7, 7.1, 1)
 	if err != nil {
 		t.Fatalf("ReverseGeocode: %v", err)
 	}
@@ -176,7 +176,7 @@ func TestClientSetEndpoint(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAuth.Store(r.Header.Get("Authorization"))
 
-		if r.Header.Get("Authorization") != "Bearer asv_new" {
+		if r.Header.Get("Authorization") != "Bearer token-new" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
@@ -190,12 +190,12 @@ func TestClientSetEndpoint(t *testing.T) {
 	var unauthorized atomic.Int32
 
 	c.OnUnauthorized(func(token string) {
-		if token == "asv_old" {
+		if token == "token-old" {
 			unauthorized.Add(1)
 		}
 	})
 
-	c.SetEndpoint(srv.URL+"/", "asv_old")
+	c.SetEndpoint(srv.URL+"/", "token-old")
 
 	if _, err := c.SearchAddresses(t.Context(), "Haupt", 5); !IsStatus(err, http.StatusUnauthorized) {
 		t.Fatalf("err = %v, want 401", err)
@@ -205,7 +205,7 @@ func TestClientSetEndpoint(t *testing.T) {
 		t.Errorf("OnUnauthorized called %d times, want 1", unauthorized.Load())
 	}
 
-	c.SetEndpoint(srv.URL, "asv_new")
+	c.SetEndpoint(srv.URL, "token-new")
 
 	if !c.Configured() || c.Endpoint() != srv.URL {
 		t.Fatalf("Endpoint = %q, Configured = %v", c.Endpoint(), c.Configured())
@@ -215,7 +215,7 @@ func TestClientSetEndpoint(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 
-	if got := gotAuth.Load(); got != "Bearer asv_new" {
+	if got := gotAuth.Load(); got != "Bearer token-new" {
 		t.Errorf("Authorization = %v", got)
 	}
 }

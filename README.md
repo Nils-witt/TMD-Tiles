@@ -10,6 +10,8 @@ and a running server serves it at `/openapi.yaml`. How the server is put togethe
 [`docs/REVERSE-PROXY.md`](docs/REVERSE-PROXY.md), and what an upgrade from tileserve-go needs in
 [`docs/UPGRADING.md`](docs/UPGRADING.md).
 
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
 ## Features
 
 - **Versioned maps.** Every upload becomes a new numbered version with its own history. You can address a version

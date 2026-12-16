@@ -7,6 +7,7 @@ import ProtectedRoute from './auth/ProtectedRoute';
 import IndexRedirect from './auth/IndexRedirect';
 import AdminOnlyRoute from './auth/AdminOnlyRoute';
 import RouteFallback from './components/RouteFallback';
+import DocumentTitle from './components/DocumentTitle';
 import LoginPage from './pages/LoginPage';
 import CallbackPage from './pages/CallbackPage';
 import NotFoundPage from './pages/NotFoundPage';
@@ -59,6 +60,7 @@ export default function App() {
             <AuthProvider>
               <ApiProvider>
                 <RealtimeProvider>
+                  <DocumentTitle />
                   <Suspense fallback={<RouteFallback />}>
                     <Routes>
                       <Route index element={<IndexRedirect />} />

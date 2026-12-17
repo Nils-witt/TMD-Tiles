@@ -17,7 +17,7 @@ import { layerNameFromFile } from '../../features/maps/layerName.ts';
 import { useConfirm } from '../../hooks/useConfirm.ts';
 import { useMap } from '../../hooks/useMap.ts';
 import SyncedMapNotice from '../../features/maps/SyncedMapNotice.tsx';
-import { isSyncedMap } from '../../features/maps/syncedMap.ts';
+import { mapAccess } from '../../features/maps/mapAccess.ts';
 import './LayersSidebar.scss';
 import SymbolIcon from '@/components/symbols/SymbolIcon';
 
@@ -38,8 +38,8 @@ export default function LayersSidebar() {
     layerDraft,
   } = useMap();
   const drafting = layerDraft.draft != null;
-  // A synced map's layers come from its remote, so they can't be changed here.
-  const readOnly = isSyncedMap(map);
+  // Layers change with the upload right; a synced map's come from its remote.
+  const readOnly = !mapAccess(map).canUploadVersion;
   const confirm = useConfirm();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [error, setError] = useState<string | null>(null);

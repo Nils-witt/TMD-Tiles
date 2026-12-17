@@ -164,6 +164,54 @@ func (pol Policy) CanActOnMap(ctx context.Context, p Principal, mapID uuid.UUID,
 	return pol.ScopeAllowsMap(ctx, p, mapID)
 }
 
+// MapAccess reports everything p may do with m, by the same rules as
+// CanActOnMap and CanAdminMap, so a client can offer only what they allow.
+// It looks up p's per-map grant only when the global permissions leave an
+// action open, which keeps it cheap for a list of maps.
+func (pol Policy) MapAccess(ctx context.Context, p Principal, m domain.MapRecord) (domain.MapAccess, error) {
+	reachable, err := pol.ScopeAllowsMap(ctx, p, m.UUID)
+	if err != nil || !reachable {
+		return domain.MapAccess{}, err
+	}
+
+	perms, err := pol.st.GetPermissions(ctx, p.Username)
+	if err != nil {
+		return domain.MapAccess{}, err
+	}
+
+	if perms.IsAdmin || m.Owner == p.Username {
+		return domain.FullMapAccess(), nil
+	}
+
+	acts := []Action{ActionEditMap, ActionDeleteMap, ActionUploadVersion, ActionEditGeoObjects, ActionDeleteGeoObjects}
+	allowed := make(map[Action]bool, len(acts))
+	needGrant := false
+
+	for _, act := range acts {
+		allowed[act] = act.allowedBy(perms)
+		needGrant = needGrant || !allowed[act]
+	}
+
+	if needGrant {
+		mp, err := pol.st.GetMapPermission(ctx, m.UUID, p.Username)
+		if err != nil {
+			return domain.MapAccess{}, err
+		}
+
+		for _, act := range acts {
+			allowed[act] = allowed[act] || act.allowedOn(mp)
+		}
+	}
+
+	return domain.MapAccess{
+		CanEdit:             allowed[ActionEditMap],
+		CanDelete:           allowed[ActionDeleteMap],
+		CanUploadVersion:    allowed[ActionUploadVersion],
+		CanEditGeoObjects:   allowed[ActionEditGeoObjects],
+		CanDeleteGeoObjects: allowed[ActionDeleteGeoObjects],
+	}, nil
+}
+
 func (pol Policy) ownerOrGranted(ctx context.Context, mapID uuid.UUID, username string, act Action) (bool, error) {
 	owner, err := pol.isMapOwner(ctx, mapID, username)
 	if err != nil || owner {

@@ -146,7 +146,7 @@ the next sign-in would otherwise bring them back.
 see, change or administer this map or version" as `(bool, error)` and knows nothing about HTTP. The effective
 permissions combine:
 
-- the user's global flags and the flags of their groups
+- the user's global flags and the flags of their groups (an admin holds every flag, see `domain.Permissions.Effective`)
 - map ownership
 - per-user and per-group map grants
 - version visibility (older versions can be hidden from viewers)
@@ -311,7 +311,9 @@ authorization code flow with PKCE, as the public client `OIDC_CLIENT_ID`, with t
 tokens live in `sessionStorage`, so a session ends with the tab. The access token is renewed with the refresh token
 (`offline_access`) shortly before it expires and after a 401, never in a hidden iframe. `ApiClient` sends it in the
 `Authorization` header, MapLibre's tile requests too, and `RealtimeConnection` as `?token=`, reconnecting whenever it
-changes. Which account the server resolved the token to comes from `GET /permissions/me`. The page and folder conventions are in
+changes. Which account the server resolved the token to comes from `GET /permissions/me`, and what it may do with each map
+from the `access` the map routes send (`access.Policy.MapAccess`): the UI disables every action that would be refused,
+on top of what a synced map refuses anyway (`features/maps/mapAccess.ts`). The page and folder conventions are in
 [`frontend/README.md`](frontend/README.md).
 
 ## Package map

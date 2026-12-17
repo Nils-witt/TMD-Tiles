@@ -75,7 +75,7 @@ func (s *Store) GetPermissions(_ context.Context, username string) (domain.Permi
 		return domain.Permissions{}, fmt.Errorf("get permissions for %q: no such user", username)
 	}
 
-	return p, nil
+	return p.Effective(), nil
 }
 
 // GetMapPermission returns username's grant on mapID, or the zero value.

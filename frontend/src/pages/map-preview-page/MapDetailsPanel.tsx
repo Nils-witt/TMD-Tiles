@@ -21,7 +21,7 @@ import { useCurrentPermissions } from '../../hooks/useCurrentPermissions.ts';
 import { useMap } from '../../hooks/useMap.ts';
 import { useMaps } from '../../hooks/useMaps.ts';
 import SyncedMapNotice from '../../features/maps/SyncedMapNotice.tsx';
-import { isSyncedMap } from '../../features/maps/syncedMap.ts';
+import { mapAccess } from '../../features/maps/mapAccess.ts';
 
 import './MapDetailsPanel.scss';
 import VersionsModalContent from '../../features/maps/versions-modal/VersionsModalContent.tsx';
@@ -29,12 +29,11 @@ import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function MapDetailsPanel() {
   const { map } = useMap();
-  const { username, isAdmin } = useCurrentPermissions();
   const { reloadMaps } = useMaps();
   if (!map) return null;
   // The server lets only admins and the map's owner manage its permissions
   // and transfer it to another owner.
-  const canManagePermissions = isAdmin || map.owner === username;
+  const canManagePermissions = mapAccess(map).canManage;
   // Keyed so that switching to another map starts from a fresh form.
   return (
     <Box className="map-details-panel">
@@ -84,8 +83,9 @@ function MapDetailsForm({ map }: { map: MapSummary }) {
 
   const { isAdmin } = useCurrentPermissions();
 
-  // A synced map is overwritten by its next sync, so its details are read-only.
-  const readOnly = isSyncedMap(map);
+  // Read-only without the edit right, and for a synced map, which its next
+  // sync would overwrite.
+  const readOnly = !mapAccess(map).canEdit;
 
   const dirty =
     name !== map.name ||

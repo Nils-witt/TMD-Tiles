@@ -52,3 +52,27 @@ type MapPermissionEntry struct {
 	Map        MapRecord           `json:"map"`
 	Permission MapPermissionRecord `json:"permission"`
 }
+
+// MapAccess is what one caller may do with one map, so that a client can
+// offer only the actions the server would allow. It mirrors the checks of the
+// write routes; the server still enforces them on every request.
+type MapAccess struct {
+	// CanEdit covers the map's settings and its version aliases.
+	CanEdit   bool `json:"canEdit"`
+	CanDelete bool `json:"canDelete"`
+	// CanUploadVersion covers uploading versions and changing their GeoJSON
+	// layers.
+	CanUploadVersion    bool `json:"canUploadVersion"`
+	CanEditGeoObjects   bool `json:"canEditGeoObjects"`
+	CanDeleteGeoObjects bool `json:"canDeleteGeoObjects"`
+	// CanManage covers the map's grants and transferring its ownership.
+	CanManage bool `json:"canManage"`
+}
+
+// FullMapAccess is the access of an admin or the map's owner.
+func FullMapAccess() MapAccess {
+	return MapAccess{
+		CanEdit: true, CanDelete: true, CanUploadVersion: true,
+		CanEditGeoObjects: true, CanDeleteGeoObjects: true, CanManage: true,
+	}
+}

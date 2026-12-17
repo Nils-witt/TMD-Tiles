@@ -10,6 +10,7 @@ import VersionsTable from './VersionsTable';
 import { useMap } from '../../../hooks/useMap.ts';
 import SyncedMapNotice from '../SyncedMapNotice';
 import { isSyncedMap } from '../syncedMap';
+import { mapAccess } from '../mapAccess';
 
 export default function VersionsModalContent({
   map,
@@ -95,7 +96,11 @@ export default function VersionsModalContent({
       title={map ? `Versions — ${map.name}` : 'Versions'}
       onClose={onClose}
       headerExtra={
-        <UploadVersionButton uploading={uploading} disabled={synced} onFile={handleUpload} />
+        <UploadVersionButton
+          uploading={uploading}
+          disabled={!mapAccess(map).canUploadVersion}
+          onFile={handleUpload}
+        />
       }
     >
       {map && <SyncedMapNotice map={map} />}

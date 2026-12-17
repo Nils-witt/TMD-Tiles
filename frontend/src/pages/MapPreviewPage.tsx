@@ -12,6 +12,7 @@ import { useMap } from '../hooks/useMap.ts';
 import MapDetailsSideBar from './map-preview-page/MapDetailsSideBar.tsx';
 import VersionsModalContent from '../features/maps/versions-modal/VersionsModalContent.tsx';
 import { useCurrentPermissions } from '../hooks/useCurrentPermissions.ts';
+import { mapAccess } from '../features/maps/mapAccess.ts';
 
 const NO_HANDLES: MapHandle[] = [];
 
@@ -103,7 +104,9 @@ export default function MapPreviewPage() {
     return (
       <>
         <PageNotice message="This map has no uploaded version yet." />
-        {isAdmin && (
+        {/* Without a version the map's other tabs don't show, so this is the
+            only place to upload the first one. */}
+        {(isAdmin || mapAccess(map).canUploadVersion) && (
           <VersionsModalContent
             map={map}
             isAdmin={isAdmin}

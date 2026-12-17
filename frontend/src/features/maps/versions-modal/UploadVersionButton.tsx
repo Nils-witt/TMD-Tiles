@@ -8,7 +8,7 @@ export default function UploadVersionButton({
   onFile,
 }: {
   uploading: boolean;
-  /** Set for a map whose versions can't be uploaded (a synced map). */
+  /** Set when the caller may not upload versions of the map, or it is synced. */
   disabled?: boolean;
   onFile: (file: File | undefined) => void;
 }) {

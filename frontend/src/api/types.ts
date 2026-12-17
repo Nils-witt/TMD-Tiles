@@ -21,6 +21,22 @@ export interface MapSummary {
   createdBy: string;
   updatedAt: string;
   updatedBy: string;
+  /** What the caller may do with this map. Only GET /maps and GET /maps/{id}
+   * send it. */
+  access?: MapAccess;
+}
+
+/** The caller's effective rights on one map (admins and the owner hold all). */
+export interface MapAccess {
+  /** Change the map's details and its version aliases. */
+  canEdit: boolean;
+  canDelete: boolean;
+  /** Upload versions and change their GeoJSON layers. */
+  canUploadVersion: boolean;
+  canEditGeoObjects: boolean;
+  canDeleteGeoObjects: boolean;
+  /** Manage the map's grants and transfer its ownership. */
+  canManage: boolean;
 }
 
 /** A version's stored tile extent (see `MapBounds` for the center). */
@@ -292,6 +308,7 @@ export interface CurrentPermissions {
   /** The account the server resolved the caller to, as map owners and user
    * rows name it. It can differ from the provider's preferred_username. */
   username: string;
+  canCreate: boolean;
   isAdmin: boolean;
 }
 

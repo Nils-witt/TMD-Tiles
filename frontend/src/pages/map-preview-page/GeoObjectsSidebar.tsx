@@ -43,7 +43,7 @@ import ErrorBanner from '../../components/ErrorBanner.tsx';
 import { useConfirm } from '../../hooks/useConfirm.ts';
 import { useAddressServerAvailable } from '../../hooks/useAddressServer.ts';
 import SyncedMapNotice from '../../features/maps/SyncedMapNotice.tsx';
-import { isSyncedMap } from '../../features/maps/syncedMap.ts';
+import { mapAccess } from '../../features/maps/mapAccess.ts';
 import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function GeoObjectsSidebar() {
@@ -71,8 +71,8 @@ export default function GeoObjectsSidebar() {
   } = useMap();
   const confirm = useConfirm();
   const addressServerAvailable = useAddressServerAvailable();
-  // A synced map's geo objects come from its remote, so they can't be changed here.
-  const readOnly = isSyncedMap(map);
+  // Off without the rights, and for a synced map, whose geo objects come from its remote.
+  const { canEditGeoObjects, canDeleteGeoObjects } = mapAccess(map);
 
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
@@ -288,15 +288,17 @@ export default function GeoObjectsSidebar() {
           />
           <div className="geo-objects-sidebar__header-actions">
             <Tooltip title="Create new geo object">
-              <IconButton
-                size="small"
-                aria-label="Create new geo object"
-                disabled={readOnly}
-                onClick={onCreateObject}
-                color={'primary'}
-              >
-                <SymbolIcon name="add_location_alt" />
-              </IconButton>
+              <span>
+                <IconButton
+                  size="small"
+                  aria-label="Create new geo object"
+                  disabled={!canEditGeoObjects}
+                  onClick={onCreateObject}
+                  color={'primary'}
+                >
+                  <SymbolIcon name="add_location_alt" />
+                </IconButton>
+              </span>
             </Tooltip>
             <Tooltip title="Sort">
               <IconButton
@@ -445,7 +447,7 @@ export default function GeoObjectsSidebar() {
           </Menu>
           <Menu anchorEl={menuAnchor} open={menuAnchor != null} onClose={() => setMenuAnchor(null)}>
             <MenuItem
-              disabled={readOnly}
+              disabled={!canEditGeoObjects}
               onClick={() => {
                 setMenuAnchor(null);
                 setImportDialogOpen(true);
@@ -488,22 +490,24 @@ export default function GeoObjectsSidebar() {
           {checkedObjects.length > 0 && (
             <>
               <Tooltip title="Edit selected objects' address">
-                <IconButton
-                  size={'small'}
-                  disabled={readOnly}
-                  aria-haspopup="menu"
-                  color="warning"
-                  onClick={() => setAddressDialogOpen(true)}
-                >
-                  <SymbolIcon name="edit_road" />
-                </IconButton>
+                <span>
+                  <IconButton
+                    size={'small'}
+                    disabled={!canEditGeoObjects}
+                    aria-haspopup="menu"
+                    color="warning"
+                    onClick={() => setAddressDialogOpen(true)}
+                  >
+                    <SymbolIcon name="edit_road" />
+                  </IconButton>
+                </span>
               </Tooltip>
               {addressServerAvailable && (
                 <Tooltip title="Look up nearest address for selected objects">
                   <span>
                     <IconButton
                       size={'small'}
-                      disabled={readOnly || lookingUpAddresses}
+                      disabled={!canEditGeoObjects || lookingUpAddresses}
                       color="warning"
                       aria-label="Look up nearest address for selected objects"
                       onClick={() => void onLookUpAddresses(checkedObjects)}
@@ -514,15 +518,17 @@ export default function GeoObjectsSidebar() {
                 </Tooltip>
               )}
               <Tooltip title="Add to group">
-                <IconButton
-                  size={'small'}
-                  disabled={readOnly || geoObjectGroups.length === 0}
-                  aria-haspopup="menu"
-                  color={'primary'}
-                  onClick={(e) => setAddToGroupAnchor(e.currentTarget)}
-                >
-                  <SymbolIcon name="workspaces" />
-                </IconButton>
+                <span>
+                  <IconButton
+                    size={'small'}
+                    disabled={!canEditGeoObjects || geoObjectGroups.length === 0}
+                    aria-haspopup="menu"
+                    color={'primary'}
+                    onClick={(e) => setAddToGroupAnchor(e.currentTarget)}
+                  >
+                    <SymbolIcon name="workspaces" />
+                  </IconButton>
+                </span>
               </Tooltip>
               <Menu
                 anchorEl={addToGroupAnchor}
@@ -536,15 +542,17 @@ export default function GeoObjectsSidebar() {
                 ))}
               </Menu>
               <Tooltip title="Delete selected objects">
-                <IconButton
-                  size={'small'}
-                  disabled={readOnly}
-                  aria-haspopup="menu"
-                  color="error"
-                  onClick={() => void onDeleteObjects(checkedObjects)}
-                >
-                  <SymbolIcon name="delete" />
-                </IconButton>
+                <span>
+                  <IconButton
+                    size={'small'}
+                    disabled={!canDeleteGeoObjects}
+                    aria-label="Delete selected objects"
+                    color="error"
+                    onClick={() => void onDeleteObjects(checkedObjects)}
+                  >
+                    <SymbolIcon name="delete" />
+                  </IconButton>
+                </span>
               </Tooltip>
             </>
           )}
@@ -570,7 +578,7 @@ export default function GeoObjectsSidebar() {
                       onClick={() => setEditingObject(o)}
                       aria-label="Edit"
                       color={'warning'}
-                      disabled={readOnly}
+                      disabled={!canEditGeoObjects}
                     >
                       <SymbolIcon name="edit" />
                     </IconButton>
@@ -578,7 +586,7 @@ export default function GeoObjectsSidebar() {
                       onClick={() => void onDeleteObjects([o])}
                       aria-label="Delete"
                       color={'error'}
-                      disabled={readOnly}
+                      disabled={!canDeleteGeoObjects}
                     >
                       <SymbolIcon name="delete" />
                     </IconButton>

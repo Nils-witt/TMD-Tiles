@@ -424,7 +424,13 @@ func MapsListHandler(st *postgres.Store) http.HandlerFunc {
 			return
 		}
 
-		httputil.WriteJSON(w, http.StatusOK, maps)
+		resp, err := withMapAccess(r, st, maps)
+		if err != nil {
+			http.Error(w, "failed to list maps", http.StatusInternalServerError)
+			return
+		}
+
+		httputil.WriteJSON(w, http.StatusOK, resp)
 	}
 }
 
@@ -484,7 +490,13 @@ func GetMapHandler(st *postgres.Store) http.HandlerFunc {
 			return
 		}
 
-		resp := mapDetailResponse{MapRecord: m}
+		mapAccess, err := access.New(st).MapAccess(r.Context(), auth.PrincipalFromContext(r.Context()), m)
+		if err != nil {
+			http.Error(w, "failed to check permissions", http.StatusInternalServerError)
+			return
+		}
+
+		resp := mapDetailResponse{MapRecord: m, Access: mapAccess}
 
 		state, err := st.GetAddressSyncState(r.Context(), id)
 
@@ -500,10 +512,36 @@ func GetMapHandler(st *postgres.Store) http.HandlerFunc {
 	}
 }
 
-// mapDetailResponse is a map plus the outcome of its last address sync, if
-// any.
-type mapDetailResponse struct {
+// mapResponse is a map plus what the caller may do with it, which the web UI
+// reads to disable the actions the server would refuse.
+type mapResponse struct {
 	domain.MapRecord
+
+	Access domain.MapAccess `json:"access"`
+}
+
+// withMapAccess pairs each map with the caller's access to it.
+func withMapAccess(r *http.Request, st access.Store, maps []domain.MapRecord) ([]mapResponse, error) {
+	pol := access.New(st)
+	p := auth.PrincipalFromContext(r.Context())
+	resp := make([]mapResponse, 0, len(maps))
+
+	for _, m := range maps {
+		mapAccess, err := pol.MapAccess(r.Context(), p, m)
+		if err != nil {
+			return nil, err
+		}
+
+		resp = append(resp, mapResponse{MapRecord: m, Access: mapAccess})
+	}
+
+	return resp, nil
+}
+
+// mapDetailResponse is a map, the caller's access to it, and the outcome of
+// its last address sync, if any.
+type mapDetailResponse struct {
+	mapResponse
 
 	AddressSync *domain.AddressSyncState `json:"addressSync,omitempty"`
 }

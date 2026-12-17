@@ -154,7 +154,7 @@ func UserUpdateHandler(st *postgres.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.Record(r, st, auditlog.Admin(domain.EntityUser, "update", u.Username, fmt.Sprintf("isAdmin=%v", u.IsAdmin)))
+		auditlog.Record(r, st, auditlog.User("update", u.Username, fmt.Sprintf("isAdmin=%v", u.IsAdmin)))
 
 		httputil.WriteJSON(w, http.StatusOK, u)
 	}
@@ -182,7 +182,7 @@ func UserDeleteHandler(st *postgres.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.Record(r, st, auditlog.Admin(domain.EntityUser, "delete", username, ""))
+		auditlog.Record(r, st, auditlog.User(domain.ActionDelete, username, ""))
 
 		w.WriteHeader(http.StatusNoContent)
 	}

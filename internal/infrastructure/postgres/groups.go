@@ -126,19 +126,33 @@ func (s *Store) UpdateGroup(ctx context.Context, id uuid.UUID, name string, perm
 	return g, nil
 }
 
-// DeleteGroup returns ErrGroupNotFound if id doesn't exist.
-func (s *Store) DeleteGroup(ctx context.Context, id uuid.UUID) error {
-	tag, err := s.db.Exec(ctx, `DELETE FROM groups WHERE id = $1`, id)
-	if err != nil {
-		return fmt.Errorf("delete group: %w", err)
-	}
+// DeleteGroup returns the usernames of the group's former members, whose
+// permissions the deletion changes, or ErrGroupNotFound if id doesn't exist.
+// The members are read in the same transaction, since the cascade removes them.
+func (s *Store) DeleteGroup(ctx context.Context, id uuid.UUID) (members []string, err error) {
+	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		members, err = queryColumn[string](ctx, tx, `SELECT username FROM group_members WHERE group_id = $1 ORDER BY username`, id)
+		if err != nil {
+			return fmt.Errorf("delete group: load members: %w", err)
+		}
 
-	if tag.RowsAffected() == 0 {
-		return domain.ErrGroupNotFound
+		tag, err := tx.Exec(ctx, `DELETE FROM groups WHERE id = $1`, id)
+		if err != nil {
+			return fmt.Errorf("delete group: %w", err)
+		}
+
+		if tag.RowsAffected() == 0 {
+			return domain.ErrGroupNotFound
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	s.permsCache.clear()
 	s.mapPermCache.clear()
 
-	return nil
+	return members, nil
 }

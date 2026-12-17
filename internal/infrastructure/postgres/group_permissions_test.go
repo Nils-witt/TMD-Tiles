@@ -234,7 +234,7 @@ func TestGetPermissionsReflectsGroupChanges(t *testing.T) {
 		t.Fatalf("after granting group admin: got %+v, want IsAdmin", got)
 	}
 
-	if err := s.DeleteGroup(ctx, groupID); err != nil {
+	if _, err := s.DeleteGroup(ctx, groupID); err != nil {
 		t.Fatalf("DeleteGroup: %v", err)
 	}
 

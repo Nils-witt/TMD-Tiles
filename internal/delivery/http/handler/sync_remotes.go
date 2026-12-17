@@ -215,8 +215,6 @@ func SyncRemoteUpdateHandler(st *postgres.Store, allowHTTP bool) http.HandlerFun
 }
 
 // SyncRemoteDeleteHandler serves DELETE /sync/remotes/{id} (admin-only).
-//
-//nolint:dupl // structurally the same simple "delete by id" handler as GroupDeleteHandler; each entity's own delete endpoint follows this same idiom throughout the package, and a shared generic helper isn't worth the indirection for a handful of lines
 func SyncRemoteDeleteHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "sync remote id")

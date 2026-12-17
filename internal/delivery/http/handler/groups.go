@@ -112,7 +112,7 @@ func GroupCreateHandler(st *postgres.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.Record(r, st, auditlog.Admin(domain.EntityGroup, "create", g.ID.String(), fmt.Sprintf("name=%s isAdmin=%v", g.Name, g.IsAdmin)))
+		auditlog.Record(r, st, auditlog.Group(domain.ActionCreate, g.ID, nil, fmt.Sprintf("name=%s isAdmin=%v", g.Name, g.IsAdmin)))
 
 		httputil.WriteJSON(w, http.StatusCreated, g)
 	}
@@ -148,15 +148,13 @@ func GroupUpdateHandler(st *postgres.Store) http.HandlerFunc {
 			return
 		}
 
-		auditlog.Record(r, st, auditlog.Admin(domain.EntityGroup, "update", g.ID.String(), fmt.Sprintf("name=%s isAdmin=%v", g.Name, g.IsAdmin)))
+		auditlog.Record(r, st, auditlog.Group("update", g.ID, nil, fmt.Sprintf("name=%s isAdmin=%v", g.Name, g.IsAdmin)))
 
 		httputil.WriteJSON(w, http.StatusOK, g)
 	}
 }
 
 // GroupDeleteHandler serves DELETE /groups/{id} (admin-only).
-//
-//nolint:dupl // structurally the same simple "delete by id" handler as SyncRemoteDeleteHandler; each entity's own delete endpoint follows this same idiom throughout the package, and a shared generic helper isn't worth the indirection for a handful of lines
 func GroupDeleteHandler(st *postgres.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "group id")
@@ -164,12 +162,13 @@ func GroupDeleteHandler(st *postgres.Store) http.HandlerFunc {
 			return
 		}
 
-		if err := st.DeleteGroup(r.Context(), id); err != nil {
+		members, err := st.DeleteGroup(r.Context(), id)
+		if err != nil {
 			writeStoreError(w, err, domain.ErrGroupNotFound, http.StatusNotFound, "group not found", "failed to delete group")
 			return
 		}
 
-		auditlog.Record(r, st, auditlog.Admin(domain.EntityGroup, "delete", id.String(), ""))
+		auditlog.Record(r, st, auditlog.Group(domain.ActionDelete, id, members, ""))
 
 		w.WriteHeader(http.StatusNoContent)
 	}

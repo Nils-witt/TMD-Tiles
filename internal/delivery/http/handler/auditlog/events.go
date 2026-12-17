@@ -16,6 +16,8 @@ type Change struct {
 
 	// id is the entity's own id, without its parents'.
 	id, mapID, version, username, groupID string
+
+	members []string
 }
 
 func (c Change) event() domain.Event {
@@ -28,6 +30,7 @@ func (c Change) event() domain.Event {
 		Version:  c.version,
 		Username: c.username,
 		GroupID:  c.groupID,
+		Members:  c.members,
 	}
 }
 
@@ -110,6 +113,21 @@ func GroupMapPermission(action string, mapID, groupID uuid.UUID, detail string) 
 	}
 }
 
+// User is a change to the account username. Its event reaches username, whose
+// own permissions it may change, besides admins.
+func User(action, username, detail string) Change {
+	return Change{entity: domain.EntityUser, action: action, entityID: username, detail: detail, id: username, username: username}
+}
+
+// Group is a change to group groupID. Its event reaches the group's members
+// besides admins. A deleted group has none left, so its deletion names its
+// former members.
+func Group(action string, groupID uuid.UUID, formerMembers []string, detail string) Change {
+	id := groupID.String()
+
+	return Change{entity: domain.EntityGroup, action: action, entityID: id, detail: detail, id: id, groupID: id, members: formerMembers}
+}
+
 // GeoObject is a change to geo object objectID of version of map mapID.
 func GeoObject(action string, mapID uuid.UUID, version string, objectID uuid.UUID, detail string) Change {
 	m, id := mapID.String(), objectID.String()
@@ -138,8 +156,8 @@ func APIToken(action, tokenID, owner, detail string) Change {
 	}
 }
 
-// Admin is a change only admins hear of: a user, group, API key, API key scope
-// or sync remote.
+// Admin is a change only admins hear of: an API key, API key scope or sync
+// remote.
 func Admin(entity, action, id, detail string) Change {
 	return Change{entity: entity, action: action, entityID: id, detail: detail, id: id}
 }

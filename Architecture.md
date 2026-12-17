@@ -232,7 +232,10 @@ never blocks. A subscriber that falls behind gets a `resync` message instead.
 
 `GET /ws` ([`ws.go`](internal/delivery/http/handler/ws.go)) authenticates once, when the connection is upgraded. It filters
 each event per subscriber with `mayReceive`, which checks admin status, map visibility and whether the user or
-their group is the target of a permission change. The connection is send-only. In the frontend,
+their group is the target of a permission change. That last check also lets a user hear of changes to their own
+account and to the groups they belong to (`auditlog.User`, `auditlog.Group`), so their UI picks up new global
+permissions at once; a deleted group's event carries its former members, since membership is gone by then. API key,
+API key scope, sync remote and audit log events reach admins only. The connection is send-only. In the frontend,
 `RealtimeConnection.ts` and `realtimeInvalidation.ts` turn these events into TanStack Query invalidations.
 
 ## Sync between instances

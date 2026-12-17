@@ -22,6 +22,9 @@ const (
 	wsTestAdmin  = "admin"
 	wsTestAlice  = "alice"
 	wsTestBob    = "bob"
+	wsTestCarol  = "carol"
+	wsTestDave   = "dave"
+	wsTestErin   = "erin"
 	wsTestUpdate = "update"
 )
 
@@ -53,7 +56,7 @@ func TestMayReceive(t *testing.T) {
 	access := fakeAccess{
 		admins:  map[string]bool{wsTestAdmin: true},
 		viewers: map[string]bool{"alice|" + mapA: true},
-		members: map[string]bool{"carol|" + group: true},
+		members: map[string]bool{wsTestCarol + "|" + group: true},
 	}
 
 	change := func(entity, action string) domain.Event {
@@ -77,7 +80,7 @@ func TestMayReceive(t *testing.T) {
 			true,
 		},
 		{
-			"other users don't hear someone else's grant", "dave",
+			"other users don't hear someone else's grant", wsTestDave,
 			domain.Event{Type: domain.TypeChange, Entity: domain.EntityMapPermission, Action: "grant", MapID: mapA, Username: wsTestBob},
 			false,
 		},
@@ -87,17 +90,34 @@ func TestMayReceive(t *testing.T) {
 			true,
 		},
 		{
-			"group member hears the group's revocation", "carol",
+			"group member hears the group's revocation", wsTestCarol,
 			domain.Event{Type: domain.TypeChange, Entity: domain.EntityGroupMapPermission, Action: "revoke", MapID: mapA, GroupID: group},
 			true,
 		},
 		{
-			"non-member does not", "dave",
+			"non-member does not", wsTestDave,
 			domain.Event{Type: domain.TypeChange, Entity: domain.EntityGroupMapPermission, Action: "revoke", MapID: mapA, GroupID: group},
 			false,
 		},
 		{"admin gets user changes", wsTestAdmin, domain.Event{Type: domain.TypeChange, Entity: domain.EntityUser, Action: "create"}, true},
 		{"non-admin doesn't get user changes", wsTestAlice, domain.Event{Type: domain.TypeChange, Entity: domain.EntityUser, Action: "create"}, false},
+		{"user hears a change to their own account", wsTestBob, domain.Event{Type: domain.TypeChange, Entity: domain.EntityUser, Action: wsTestUpdate, Username: wsTestBob}, true},
+		{"admin hears a change to someone's account", wsTestAdmin, domain.Event{Type: domain.TypeChange, Entity: domain.EntityUser, Action: wsTestUpdate, Username: wsTestBob}, true},
+		{"others don't hear a change to someone's account", wsTestAlice, domain.Event{Type: domain.TypeChange, Entity: domain.EntityUser, Action: wsTestUpdate, Username: wsTestBob}, false},
+		{"member hears a change to their group", wsTestCarol, domain.Event{Type: domain.TypeChange, Entity: domain.EntityGroup, Action: wsTestUpdate, GroupID: group}, true},
+		{"admin hears a change to any group", wsTestAdmin, domain.Event{Type: domain.TypeChange, Entity: domain.EntityGroup, Action: wsTestUpdate, GroupID: group}, true},
+		{"non-member doesn't hear a change to a group", wsTestDave, domain.Event{Type: domain.TypeChange, Entity: domain.EntityGroup, Action: wsTestUpdate, GroupID: group}, false},
+		{
+			"former member hears the group's deletion", wsTestErin,
+			domain.Event{Type: domain.TypeChange, Entity: domain.EntityGroup, Action: domain.ActionDelete, GroupID: group, Members: []string{wsTestErin}},
+			true,
+		},
+		{
+			"outsider doesn't hear the group's deletion", wsTestDave,
+			domain.Event{Type: domain.TypeChange, Entity: domain.EntityGroup, Action: domain.ActionDelete, GroupID: group, Members: []string{wsTestErin}},
+			false,
+		},
+		{"non-admin doesn't get api key changes", wsTestAlice, domain.Event{Type: domain.TypeChange, Entity: domain.EntityAPIKey, Action: wsTestUpdate, Username: wsTestAlice}, false},
 		{"non-admin doesn't get audit changes", wsTestAlice, domain.Event{Type: domain.TypeChange, Entity: domain.EntityAuditLog, Action: "create"}, false},
 		{"non-admin doesn't get sync remote changes", wsTestAlice, domain.Event{Type: domain.TypeChange, Entity: domain.EntitySyncRemote, Action: wsTestUpdate}, false},
 		{"unattributable map event is admin only (admin)", wsTestAdmin, domain.Event{Type: domain.TypeChange, Entity: domain.EntityGeoObject}, true},

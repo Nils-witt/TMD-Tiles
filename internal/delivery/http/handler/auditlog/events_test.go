@@ -1,6 +1,7 @@
 package auditlog
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/google/uuid"
@@ -100,12 +101,16 @@ func changeCases() []changeCase {
 			domain.Event{Entity: "api_token", Action: actionRevoke, ID: testObjID, Username: testUser},
 		},
 		{
-			"user", Admin(domain.EntityUser, actionDelete, testUser, ""), testUser, "",
-			domain.Event{Entity: "user", Action: actionDelete, ID: testUser},
+			"user reaches its account", User(actionDelete, testUser, ""), testUser, "",
+			domain.Event{Entity: "user", Action: actionDelete, ID: testUser, Username: testUser},
 		},
 		{
-			"group", Admin(domain.EntityGroup, actionCreate, testGroupID, "name=g isAdmin=false"), testGroupID, "name=g isAdmin=false",
-			domain.Event{Entity: "group", Action: actionCreate, ID: testGroupID},
+			"group reaches its members", Group(actionCreate, uuid.MustParse(testGroupID), nil, "name=g isAdmin=false"), testGroupID, "name=g isAdmin=false",
+			domain.Event{Entity: "group", Action: actionCreate, ID: testGroupID, GroupID: testGroupID},
+		},
+		{
+			"deleted group reaches its former members", Group(actionDelete, uuid.MustParse(testGroupID), []string{testUser}, ""), testGroupID, "",
+			domain.Event{Entity: "group", Action: actionDelete, ID: testGroupID, GroupID: testGroupID, Members: []string{testUser}},
 		},
 		{
 			"api key scope stays admin-scoped", Admin(domain.EntityAPIKeyScope, actionGrant, testGroupID+":"+testMapID, "owner="+testUser+" versions=[]"),
@@ -136,7 +141,7 @@ func TestChange(t *testing.T) {
 			want := tt.event
 			want.Type = domain.TypeChange
 
-			if got := c.event(); got != want {
+			if got := c.event(); !reflect.DeepEqual(got, want) {
 				t.Errorf("event() = %+v, want %+v", got, want)
 			}
 		})

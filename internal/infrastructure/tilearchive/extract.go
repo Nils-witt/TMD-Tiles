@@ -87,7 +87,7 @@ func ExtractArchive(tmpPath, dir string) (stagingDir string, err error) {
 		return "", fmt.Errorf("prepare storage: %w", err)
 	}
 
-	stagingDir, err = os.MkdirTemp(dir, ".upload-*")
+	stagingDir, err = os.MkdirTemp(dir, stagingPrefix+"*")
 	if err != nil {
 		return "", fmt.Errorf("prepare extraction: %w", err)
 	}

@@ -52,7 +52,8 @@ missing or invalid one. `run` then starts the server in this order:
 3. Creates the `events.Hub` and attaches it to the store as its publisher. This has to happen before anything else
    uses the store.
 4. Starts two backfills in the background. `tilearchive.EnsureTileIndexes` writes any missing `index.json` and
-   version archives, and `handler.BackfillMapVersionBounds` computes any missing version bounds.
+   version archives, and `handler.BackfillMapVersionBounds` computes any missing version bounds. Also starts the
+   upload sweeper (`cmd/tiles/uploads.go`, see [Tile storage](#tile-storage)).
 5. Starts `sync.Manager`, and the `addresssync.Syncer` if `ADDRESS_URL` is set or service discovery is to find the
    address server.
 6. Discovers the OIDC provider (tmd-kit `oidcauth`, also every trusted and read-only issuer), starts the
@@ -187,6 +188,7 @@ hand-written SQL.
   <map uuid>/<version>/z/x/y.png   extracted tiles
   <map uuid>/<version>/index.json  list of every tile in the version
   archives/<map uuid>_<version>.zip  pre-built download archive
+  uploads/<upload id>.part         the data of a resumable upload so far
 ```
 
 An upload (`POST /maps/{id}/upload`, [`upload.go`](internal/delivery/http/handler/upload.go)) follows these steps:
@@ -199,6 +201,25 @@ An upload (`POST /maps/{id}/upload`, [`upload.go`](internal/delivery/http/handle
 
 If the archive fails to move, the upload still succeeds. The archive handlers fall back to zipping on the fly, and
 the next startup backfill rebuilds the archive.
+
+A resumable upload ([`upload_sessions.go`](internal/delivery/http/handler/upload_sessions.go)) gets the archive in
+chunks instead, for large archives over unreliable links (the tile generator's `upload` command):
+
+1. `POST /maps/{id}/uploads` announces the archive's size and SHA-256. It creates an `upload_sessions` row (at most 3
+   unexpired ones per user), which expires 24 hours after its creation, and an empty part file
+   ([`uploadparts`](internal/infrastructure/uploadparts)).
+2. Each `PATCH /maps/{id}/uploads/{uploadId}` sends up to 32 MiB starting at its `Upload-Offset`. The handler leases
+   the row (`locked_until`, so only one request writes), truncates the part file to the offset, writes and fsyncs
+   the chunk and only then records the new offset. A chunk is stored whole or not at all, so a client that loses an
+   answer asks `HEAD` for the offset and goes on from there.
+3. `POST .../complete` marks the row `finalizing`, checks the SHA-256 and runs the same steps as a single upload
+   (`publishVersion`) on the part file. Only then does the version go live. Afterwards, or when the archive turns out
+   unusable, the row and the part file are deleted; after a server error the row is released for a retry.
+
+The sweeper deletes the rows past their expiry and their part files at startup and every 15 minutes, so an
+unfinished upload's data is gone at most 24 hours and 15 minutes after it started. A completion still running keeps
+its row until its lease ends. The sweeper also removes part files without a row (left by a crash) and staging
+directories (`<map uuid>/.upload-*`) older than 24 hours, which a server stopped mid-upload left behind.
 
 [`internal/usecase/mapdata`](internal/usecase/mapdata) deletes maps and versions for both the REST handlers and the
 sync worker. It deletes the rows first, so the map or version is gone as soon as that succeeds, then the files
@@ -347,6 +368,7 @@ rewrite of the handlers rather than a move, and is left for later.
 | `internal/usecase/mapdata` | Deleting maps and versions across rows and files |
 | `internal/infrastructure/postgres` | Postgres persistence, schema migration (`migrations/`), read caches |
 | `internal/infrastructure/tilearchive` | Disk layout, extraction, tile index, bounds, archives, copies |
+| `internal/infrastructure/uploadparts` | The part files of resumable uploads under `<data-root>/uploads/` |
 | `internal/infrastructure/kittokens` | tmd-kit's API and MCP tokens for this server: the scope catalogue, the `Authorizer`, owner to account |
 | `internal/infrastructure/oidc` | OIDC access tokens, account provisioning, group sync |
 | `internal/infrastructure/sync` | Mirroring from remote instances |

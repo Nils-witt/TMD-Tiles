@@ -172,6 +172,7 @@ func run(cfg *config.Config) error {
 	}()
 
 	go pruneAuditLogs(ctx, st, cfg.AuditLogRetention)
+	go sweepUploads(ctx, st, cfg.DataRoot)
 
 	syncManager := sync.NewManager(st, cfg.DataRoot, cfg.Archives.Perms(), serverPrivateKey, serverUUID)
 	go syncManager.Start(ctx)

@@ -8,8 +8,8 @@ import (
 
 const (
 	corsAllowMethods   = "GET, HEAD, POST, PUT, PATCH, DELETE"
-	corsAllowHeaders   = "Authorization, Content-Type"
-	corsExposeHeaders  = "Content-Disposition"
+	corsAllowHeaders   = "Authorization, Content-Type, Upload-Offset"
+	corsExposeHeaders  = "Content-Disposition, Location, Upload-Offset, Upload-Length, Upload-Expires"
 	corsMaxAgeSeconds  = "600"
 	corsWildcardOrigin = "*"
 )

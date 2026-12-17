@@ -292,6 +292,7 @@ export interface CurrentPermissions {
   /** The account the server resolved the caller to, as map owners and user
    * rows name it. It can differ from the provider's preferred_username. */
   username: string;
+  canCreate: boolean;
   isAdmin: boolean;
 }
 

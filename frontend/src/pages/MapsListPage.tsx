@@ -13,6 +13,7 @@ import {
   TableRow,
   TableSortLabel,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import type { MapSummary } from '../api/types.ts';
@@ -37,7 +38,7 @@ function compareMaps(a: MapSummary, b: MapSummary, key: SortKey): number {
 
 export default function MapsListPage() {
   const { maps, reloadMaps } = useMaps();
-  const { isAdmin } = useCurrentPermissions();
+  const { isAdmin, canCreate, loading: permissionsLoading } = useCurrentPermissions();
   const [createOpen, setCreateOpen] = useState(false);
 
   const COLUMNS: { key: SortKey; label: string }[] = [
@@ -125,9 +126,22 @@ export default function MapsListPage() {
           <Typography variant="h6" component="h2">
             Maps
           </Typography>
-          <Button variant="contained" onClick={() => setCreateOpen(true)}>
-            Create map
-          </Button>
+          {/* A disabled button gets no pointer or focus events, so the tooltip
+              sits on a focusable wrapper. No hint while permissions load: the
+              button is only briefly disabled then, not refused. */}
+          <Tooltip
+            title={
+              canCreate || permissionsLoading
+                ? ''
+                : 'You don’t have permission to create maps. Ask an administrator for the “Create maps” permission.'
+            }
+          >
+            <span tabIndex={canCreate || permissionsLoading ? undefined : 0}>
+              <Button variant="contained" disabled={!canCreate} onClick={() => setCreateOpen(true)}>
+                Create map
+              </Button>
+            </span>
+          </Tooltip>
         </Stack>
         <Stack direction="row" spacing={2} useFlexGap className="maps-list-page__filters">
           <TextField

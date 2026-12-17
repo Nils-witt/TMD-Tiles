@@ -38,7 +38,7 @@ function compareMaps(a: MapSummary, b: MapSummary, key: SortKey): number {
 
 export default function MapsListPage() {
   const { maps, reloadMaps } = useMaps();
-  const { isAdmin, canCreate, loading: permissionsLoading } = useCurrentPermissions();
+  const { canCreate, loading: permissionsLoading } = useCurrentPermissions();
   const [createOpen, setCreateOpen] = useState(false);
 
   const COLUMNS: { key: SortKey; label: string }[] = [
@@ -207,7 +207,7 @@ export default function MapsListPage() {
             </TableHead>
             <TableBody>
               {visibleMaps.map((m) => (
-                <MapRow key={m.uuid} map={m} isAdmin={isAdmin} onReload={reloadMaps} />
+                <MapRow key={m.uuid} map={m} canCreate={canCreate} onReload={reloadMaps} />
               ))}
             </TableBody>
           </Table>

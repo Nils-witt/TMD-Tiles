@@ -10,20 +10,24 @@ import './MapRow.scss';
 import { ROUTES } from '../../routes.ts';
 import CopyMapDialog from '../../features/maps/CopyMapDialog.tsx';
 import { isSyncedMap, syncSourceLabel } from '../../features/maps/syncedMap.ts';
+import { mapAccess } from '../../features/maps/mapAccess.ts';
 import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function MapRow({
   map,
+  canCreate,
   onReload,
 }: {
   map: MapSummary;
-  isAdmin: boolean;
+  /** Copying creates a map, so it needs the global "Create maps" permission. */
+  canCreate: boolean;
   onReload: () => void;
 }) {
   const api = useApi();
   const confirm = useConfirm();
   const [error, setError] = useState<string | null>(null);
   const [copyOpen, setCopyOpen] = useState(false);
+  const { canDelete } = mapAccess(map);
 
   const deleteMap = async () => {
     const ok = await confirm({
@@ -111,25 +115,33 @@ export default function MapRow({
                 <SymbolIcon name="visibility" fontSize="inherit" />
               </IconButton>
             </Tooltip>
-            <Tooltip title="Copy">
-              <IconButton
-                size="small"
-                aria-label={`Copy ${map.name}`}
-                onClick={() => setCopyOpen(true)}
-              >
-                <SymbolIcon name="content_copy" fontSize="inherit" />
-              </IconButton>
+            <Tooltip title={canCreate ? 'Copy' : 'Copying needs the “Create maps” permission'}>
+              <span>
+                <IconButton
+                  size="small"
+                  aria-label={`Copy ${map.name}`}
+                  disabled={!canCreate}
+                  onClick={() => setCopyOpen(true)}
+                >
+                  <SymbolIcon name="content_copy" fontSize="inherit" />
+                </IconButton>
+              </span>
             </Tooltip>
             <Tooltip
               title={
-                isSyncedMap(map) ? 'A synced map is removed when its remote drops it' : 'Delete'
+                isSyncedMap(map)
+                  ? 'A synced map is removed when its remote drops it'
+                  : canDelete
+                    ? 'Delete'
+                    : 'You don’t have permission to delete this map'
               }
             >
               <span>
                 <IconButton
                   color={'error'}
                   size="small"
-                  disabled={isSyncedMap(map)}
+                  aria-label={`Delete ${map.name}`}
+                  disabled={!canDelete}
                   onClick={deleteMap}
                 >
                   <SymbolIcon name="delete" fontSize="inherit" />

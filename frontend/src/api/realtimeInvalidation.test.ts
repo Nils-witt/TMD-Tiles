@@ -28,4 +28,10 @@ describe('invalidationsFor', () => {
     const keys = invalidationsFor({ type: 'change', entity: 'group' });
     expect(keys).toContainEqual(queryKeys.currentPermissions);
   });
+
+  it('refetches the map list, whose access a user or group change can alter', () => {
+    for (const entity of ['user', 'group'] as const) {
+      expect(invalidationsFor({ type: 'change', entity })).toContainEqual(queryKeys.maps);
+    }
+  });
 });

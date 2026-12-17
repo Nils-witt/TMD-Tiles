@@ -3564,6 +3564,14 @@ components:
           allOf:
             - $ref: "#/components/schemas/AddressSyncState"
           description: Only on `GET /maps/{id}`, once the map has been pushed.
+        access:
+          allOf:
+            - $ref: "#/components/schemas/MapAccess"
+          description: >-
+            Only on `GET /maps` and `GET /maps/{id}`: what the caller may do
+            with this map, so a client can offer only those actions. The
+            routes still check every request; a synced map refuses changes
+            with 409 whatever this says.
         createdAt:
           type: string
           format: date-time
@@ -3596,6 +3604,34 @@ components:
           description: >-
             The name of the sync remote in `syncRemoteId`, for display;
             absent for a map that isn't synced.
+
+    MapAccess:
+      type: object
+      description: >-
+        The caller's effective rights on one map: admins and the map's owner
+        hold all of them, everyone else what their global permissions or a
+        per-map grant (their own or a group's) allow. All are false when the
+        caller's API key or MCP token can't reach the map.
+      required: [canEdit, canDelete, canUploadVersion, canEditGeoObjects, canDeleteGeoObjects, canManage]
+      properties:
+        canEdit:
+          type: boolean
+          description: Change the map's details (`PUT /maps/{id}`) and its version aliases.
+        canDelete:
+          type: boolean
+          description: Delete the map.
+        canUploadVersion:
+          type: boolean
+          description: Upload versions and change their GeoJSON layers.
+        canEditGeoObjects:
+          type: boolean
+          description: Create and change geo objects and geo object groups.
+        canDeleteGeoObjects:
+          type: boolean
+          description: Delete geo objects and geo object groups.
+        canManage:
+          type: boolean
+          description: Manage the map's per-map grants and transfer its ownership.
 
     MapOwner:
       type: object

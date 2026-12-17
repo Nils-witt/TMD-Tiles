@@ -6,7 +6,7 @@ import LayerColorInput from './LayerColorInput';
 import GeoObjectGroupDialog from './GeoObjectGroupDialog';
 import { useConfirm } from '../../hooks/useConfirm.ts';
 import { useMap } from '../../hooks/useMap.ts';
-import { isSyncedMap } from './syncedMap.ts';
+import { mapAccess } from './mapAccess.ts';
 import './GeoObjectGroupsDialog.scss';
 import SymbolIcon from '@/components/symbols/SymbolIcon';
 
@@ -29,7 +29,7 @@ export default function GeoObjectGroupsDialog({
     setGeoObjectGroupColor,
     deleteGeoObjectGroup,
   } = useMap();
-  const readOnly = isSyncedMap(map);
+  const { canEditGeoObjects, canDeleteGeoObjects } = mapAccess(map);
   const confirm = useConfirm();
 
   const [error, setError] = useState<string | null>(null);
@@ -76,7 +76,7 @@ export default function GeoObjectGroupsDialog({
               size="small"
               variant="contained"
               startIcon={<SymbolIcon name="add" />}
-              disabled={readOnly}
+              disabled={!canEditGeoObjects}
               onClick={() => setAddOpen(true)}
             >
               Add group
@@ -93,7 +93,7 @@ export default function GeoObjectGroupsDialog({
                     onClick={() => void onDelete(g.name)}
                     aria-label={`Delete ${g.name}`}
                     color="error"
-                    disabled={readOnly}
+                    disabled={!canDeleteGeoObjects}
                   >
                     <SymbolIcon name="delete" />
                   </IconButton>
@@ -103,7 +103,7 @@ export default function GeoObjectGroupsDialog({
                   className="geo-object-groups-dialog__color"
                   label={`Color of ${g.name}`}
                   color={geoObjectGroupColors[g.name]!}
-                  disabled={readOnly}
+                  disabled={!canEditGeoObjects}
                   onSave={(color) => onColor(g.name, color)}
                 />
                 <ListItemText

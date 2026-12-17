@@ -53,11 +53,13 @@ export function invalidationsFor(message: RealtimeMessage): Invalidation {
       // can_view_all_versions, which versions and details of this one.
       return [queryKeys.maps, map];
     case 'user':
+      // Global flags also decide what the user may do with each map (its `access`).
+      return [under.users, queryKeys.currentPermissions, queryKeys.maps];
     case 'api_key':
     case 'api_key_scope':
       return [under.users, queryKeys.currentPermissions];
     case 'group':
-      return [under.groups, under.users, queryKeys.currentPermissions];
+      return [under.groups, under.users, queryKeys.currentPermissions, queryKeys.maps];
     case 'mcp_token':
       return [queryKeys.mcpTokens];
     case 'api_token':

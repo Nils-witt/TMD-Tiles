@@ -209,6 +209,50 @@ func TestPolicy_CanActOnMap(t *testing.T) {
 	}
 }
 
+func TestPolicy_MapAccess(t *testing.T) {
+	t.Parallel()
+
+	private := domain.MapRecord{UUID: mapPrivate, Owner: userAlice}
+	public := domain.MapRecord{UUID: mapPublic, Owner: userAlice, VisibleToAll: true}
+
+	tests := []struct {
+		name    string
+		p       access.Principal
+		failing bool
+		m       domain.MapRecord
+		want    domain.MapAccess
+		wantErr bool
+	}{
+		{"admin", user(userAdmin), false, private, domain.FullMapAccess(), false},
+		{"owner", user(userAlice), false, private, domain.FullMapAccess(), false},
+		{"global can_edit", user(userEditor), false, private, domain.MapAccess{CanEdit: true}, false},
+		{"global can_create uploads", user(userCreator), false, private, domain.MapAccess{CanUploadVersion: true}, false},
+		{"per-map can_edit edits and uploads", user(userGranted), false, private, domain.MapAccess{CanEdit: true, CanUploadVersion: true}, false},
+		{"per-map can_edit only covers its map", user(userGranted), false, public, domain.MapAccess{}, false},
+		{"per-map can_view grants no action", user(userViewer), false, private, domain.MapAccess{}, false},
+		{"nobody on a public map", user(userNobody), false, public, domain.MapAccess{}, false},
+		{caseUnknownUser, user(userGhost), false, private, domain.MapAccess{}, true},
+		{caseLookupFails, user(userAdmin), true, private, domain.MapAccess{}, true},
+		{"admin's api key without the map in scope", withKey(userAdmin, keyNoMaps), false, private, domain.MapAccess{}, false},
+		{"owner's mcp token without the map", withToken(userAlice, domain.MCPGrants{}), false, private, domain.MapAccess{}, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := policy(tt.failing).MapAccess(t.Context(), tt.p, tt.m)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+
+			if got != tt.want {
+				t.Errorf("MapAccess = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestPolicy_CanAdminMap(t *testing.T) {
 	t.Parallel()
 

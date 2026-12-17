@@ -237,6 +237,7 @@ make fmt               # format Go and UI; make fmt-check fails on unformatted f
 make vuln              # govulncheck
 make tidy              # go mod tidy
 make check             # lint, vuln and test: what CI runs
+./actions.sh           # the CI workflow's jobs, locally, without release or deploy (-l lists them)
 make docker            # build the container image
 make hooks             # enable the git pre-commit hook (once per clone)
 make clean             # remove build output and coverage

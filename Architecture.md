@@ -146,7 +146,7 @@ the next sign-in would otherwise bring them back.
 see, change or administer this map or version" as `(bool, error)` and knows nothing about HTTP. The effective
 permissions combine:
 
-- the user's global flags and the flags of their groups
+- the user's global flags and the flags of their groups (an admin holds every flag, see `domain.Permissions.Effective`)
 - map ownership
 - per-user and per-group map grants
 - version visibility (older versions can be hidden from viewers)

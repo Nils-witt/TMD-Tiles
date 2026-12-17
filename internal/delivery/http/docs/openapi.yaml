@@ -1467,7 +1467,8 @@ paths:
       description: >-
         The account this server resolved the caller to and its global
         permissions, merged from the user's own flags and those of their
-        groups. `GET /users` shows only each user's own flags. The web UI
+        groups. An admin has every flag set. `GET /users` shows only each
+        user's own flags. The web UI
         compares `username` with map owners and user rows: it can differ
         from the provider's `preferred_username`, since an account keeps its
         name when the provider's changes and a taken name gets a suffix.

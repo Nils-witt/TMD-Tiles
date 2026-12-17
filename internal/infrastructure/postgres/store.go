@@ -188,7 +188,8 @@ func (c *conds) where() string {
 	return " WHERE " + strings.Join(c.list, " AND ")
 }
 
-// GetPermissions ORs username's global permissions with those of their groups.
+// GetPermissions ORs username's global permissions with those of their groups,
+// with every flag set for an admin (see domain.Permissions.Effective).
 // Results are cached, since every authenticated request needs them. For an
 // unknown username bool_or over zero rows is NULL, which fails the Scan.
 func (s *Store) GetPermissions(ctx context.Context, username string) (domain.Permissions, error) {
@@ -217,6 +218,7 @@ func (s *Store) GetPermissions(ctx context.Context, username string) (domain.Per
 		return domain.Permissions{}, fmt.Errorf("get permissions for %q: %w", username, err)
 	}
 
+	p = p.Effective()
 	s.permsCache.set(username, p)
 
 	return p, nil

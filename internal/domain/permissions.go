@@ -15,6 +15,25 @@ type Permissions struct {
 	IsAdmin            bool `json:"isAdmin"`
 }
 
+// Effective returns p as it applies: an admin holds every permission, whatever
+// their other flags say.
+func (p Permissions) Effective() Permissions {
+	if !p.IsAdmin {
+		return p
+	}
+
+	return Permissions{
+		CanCreate:           true,
+		CanEdit:             true,
+		CanDelete:           true,
+		CanEditGeoObjects:   true,
+		CanDeleteGeoObjects: true,
+		CanViewAll:          true,
+		CanViewAllVersions:  true,
+		IsAdmin:             true,
+	}
+}
+
 // GrantsMapVisibility reports whether p makes every map visible regardless of
 // its settings or grants: every flag implies view.
 func (p Permissions) GrantsMapVisibility() bool {

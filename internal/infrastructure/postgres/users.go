@@ -148,7 +148,12 @@ func (s *Store) DeleteUser(ctx context.Context, username string) error {
 		return fmt.Errorf("delete user: %w", err)
 	}
 
+	// The deletion cascades to username's grants and API keys. A sign-in can
+	// provision the username again at once, which must not revive them.
 	s.permsCache.invalidate(username)
+	s.mapPermCache.invalidateWhere(func(k mapPermKey) bool { return k.username == username })
+	s.apiKeyCache.clear()
+	s.apiKeyScopeCache.clear()
 
 	// tmd-kit's tokens name their owner by OIDC subject, not by a foreign
 	// key: without this, the user's next sign-in would provision the

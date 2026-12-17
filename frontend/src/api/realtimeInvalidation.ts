@@ -47,10 +47,11 @@ export function invalidationsFor(message: RealtimeMessage): Invalidation {
     case 'map_alias':
       return [mapId ? queryKeys.mapAliases(mapId) : under.allMaps];
     case 'map_permission':
-      // Also the map list: the grant decides which maps the affected user sees.
-      return [queryKeys.maps, mapId ? queryKeys.mapPermissions(mapId) : under.allMaps];
     case 'group_map_permission':
-      return [queryKeys.maps, mapId ? queryKeys.mapGroupPermissions(mapId) : under.allMaps];
+      // The map list and everything about the map: a grant decides which maps
+      // the affected user sees and, through flags such as
+      // can_view_all_versions, which versions and details of this one.
+      return [queryKeys.maps, map];
     case 'user':
     case 'api_key':
     case 'api_key_scope':

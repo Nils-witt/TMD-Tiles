@@ -53,8 +53,8 @@ const oidcSyncActor = "oidc-sync"
 
 // recordAccountChange records a change to username's account that no
 // handler's request made (an access token's claims followed: provisioning,
-// group sync)
-// and notifies admins' clients, like auditlog.Record does for handlers. A
+// group sync) and notifies the clients of admins and of username, like
+// auditlog.Record does for handlers. A
 // failure to persist is logged, not returned: the change already took effect.
 func (s *Store) recordAccountChange(ctx context.Context, actor, action, username, detail string) {
 	if err := s.RecordAuditLog(ctx, actor, action, domain.EntityUser, username, detail); err != nil {
@@ -64,7 +64,7 @@ func (s *Store) recordAccountChange(ctx context.Context, actor, action, username
 		s.PublishEvent(domain.Event{Type: domain.TypeChange, Entity: domain.EntityAuditLog, Action: domain.ActionCreate})
 	}
 
-	s.PublishEvent(domain.Event{Type: domain.TypeChange, Entity: domain.EntityUser, Action: action, ID: username})
+	s.PublishEvent(domain.Event{Type: domain.TypeChange, Entity: domain.EntityUser, Action: action, ID: username, Username: username})
 }
 
 // DeleteAuditLogsBefore deletes the entries that occurred before cutoff and

@@ -70,8 +70,11 @@ func mayReceive(ctx context.Context, access eventAccess, username string, ev dom
 	}
 
 	switch ev.Entity {
-	case domain.EntityUser, domain.EntityGroup, domain.EntityAPIKey, domain.EntityAPIKeyScope,
-		domain.EntitySyncRemote, domain.EntityAuditLog:
+	case domain.EntityUser, domain.EntityGroup:
+		// The users whose permissions changed refetch them, so their UI follows
+		// at once rather than at their next page load.
+		return isPermissionTarget(ctx, access, username, ev) || isAdminOf(ctx, access, username)
+	case domain.EntityAPIKey, domain.EntityAPIKeyScope, domain.EntitySyncRemote, domain.EntityAuditLog:
 		return isAdminOf(ctx, access, username)
 	case domain.EntityMCPToken, domain.EntityAPIToken:
 		return ev.Username == username || isAdminOf(ctx, access, username)
@@ -98,11 +101,15 @@ func mayReceive(ctx context.Context, access eventAccess, username string, ev dom
 	return err == nil && ok
 }
 
-// isPermissionTarget lets users hear of a revocation, directly or through a
-// group, even once they can't view the map.
+// isPermissionTarget lets users hear of a change to their permissions,
+// directly or through a group, even once it took their access away.
 func isPermissionTarget(ctx context.Context, access eventAccess, username string, ev domain.Event) bool {
 	if ev.Username != "" {
 		return ev.Username == username
+	}
+
+	if slices.Contains(ev.Members, username) {
+		return true
 	}
 
 	groupID, err := uuid.Parse(ev.GroupID)

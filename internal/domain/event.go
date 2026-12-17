@@ -50,8 +50,11 @@ type Event struct {
 	MapID   string `json:"mapId,omitempty"`
 	Version string `json:"version,omitempty"`
 
-	// Username and GroupID name a permission change's target. They only steer
+	// Username, GroupID and Members name a permission change's target: a user,
+	// a group's current members, or the users it changed for that can no
+	// longer be looked up (a deleted group's former members). They only steer
 	// delivery and are never sent to clients.
-	Username string `json:"-"`
-	GroupID  string `json:"-"`
+	Username string   `json:"-"`
+	GroupID  string   `json:"-"`
+	Members  []string `json:"-"`
 }

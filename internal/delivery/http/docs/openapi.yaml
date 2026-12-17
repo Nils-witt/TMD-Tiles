@@ -365,9 +365,11 @@ paths:
 
         Messages carry identifiers only; fetch the data through the normal
         endpoints. Map-related messages reach only users who can view the
-        map; `user`, `group`, `api_key`, `api_key_scope`, `sync_remote` and
-        `audit_log` messages reach admins only, `mcp_token` and `api_token` messages the
-        token's owner and admins. A `resync` message means
+        map; `user` messages reach that user and admins, `group` messages the
+        group's members (a deleted group's former members) and admins;
+        `api_key`, `api_key_scope`, `sync_remote` and `audit_log` messages
+        reach admins only, `mcp_token` and `api_token` messages the token's
+        owner and admins. A `resync` message means
         messages were dropped because the client fell behind; refetch
         everything. Messages sent while disconnected are not replayed.
       security:

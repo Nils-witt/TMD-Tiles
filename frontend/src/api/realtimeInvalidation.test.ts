@@ -14,12 +14,15 @@ describe('invalidationsFor', () => {
     ).toEqual([queryKeys.geoObjects('m1', 'v2')]);
   });
 
-  it('refreshes the map list when a grant changes who sees a map', () => {
-    expect(invalidationsFor({ type: 'change', entity: 'map_permission', mapId: 'm1' })).toEqual([
-      queryKeys.maps,
-      queryKeys.mapPermissions('m1'),
-    ]);
-  });
+  it.each(['map_permission', 'group_map_permission'] as const)(
+    'refreshes the map list and the whole map when a %s grant changes',
+    (entity) => {
+      expect(invalidationsFor({ type: 'change', entity, mapId: 'm1' })).toEqual([
+        queryKeys.maps,
+        queryKeys.under.map('m1'),
+      ]);
+    },
+  );
 
   it("refreshes the user's own permissions when a group changes", () => {
     const keys = invalidationsFor({ type: 'change', entity: 'group' });

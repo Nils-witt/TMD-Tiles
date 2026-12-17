@@ -362,8 +362,18 @@ func (s *Store) DeleteMap(ctx context.Context, id uuid.UUID) error {
 		return domain.ErrMapNotFound
 	}
 
-	s.mapCache.invalidate(id)
-	s.currentVersionCache.invalidate(id)
+	s.invalidateMapCaches(id)
 
 	return nil
+}
+
+// invalidateMapCaches drops every cache entry of map id, including the grants,
+// aliases and API key scopes its deletion cascades to: sync can bring a map
+// back under the same id, which must not revive them.
+func (s *Store) invalidateMapCaches(id uuid.UUID) {
+	s.mapCache.invalidate(id)
+	s.currentVersionCache.invalidate(id)
+	s.mapPermCache.invalidateWhere(func(k mapPermKey) bool { return k.mapID == id })
+	s.mapAliasCache.invalidateWhere(func(k mapAliasKey) bool { return k.mapID == id })
+	s.apiKeyScopeCache.invalidateWhere(func(k apiKeyScopeKey) bool { return k.mapUUID == id })
 }

@@ -37,6 +37,15 @@ func ArchivesDir(dataRoot string) string {
 	return filepath.Join(dataRoot, archivesDirName)
 }
 
+// uploadsDirName can't collide with a map directory either.
+const uploadsDirName = "uploads"
+
+// UploadsDir holds the part files of resumable uploads (uploadparts), on the
+// data root's filesystem so that extracting one stages next to its map.
+func UploadsDir(dataRoot string) string {
+	return filepath.Join(dataRoot, uploadsDirName)
+}
+
 // ArchivePerms are the permission bits of the archives (File) and ArchivesDir
 // (Dir). Only the server reads them, so looser permissions, e.g. for a backup
 // job, must be configured explicitly.

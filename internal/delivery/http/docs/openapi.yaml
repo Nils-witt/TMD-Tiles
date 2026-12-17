@@ -1014,6 +1014,258 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
 
+  /maps/{id}/uploads:
+    parameters:
+      - $ref: "#/components/parameters/MapId"
+    post:
+      tags: [maps]
+      summary: Start a resumable upload of a new map version
+      description: >
+        For archives too large or links too unreliable for one
+        `POST /maps/{id}/upload`. Announce the archive's size and SHA-256,
+        send it in chunks with `PATCH /maps/{id}/uploads/{uploadId}`, then
+        `POST .../complete`. The version goes live only on completion; until
+        then the map is unchanged. An upload lives 24 hours from its creation,
+        however much has been sent: after that it answers 410 and the server
+        deletes its data. Each user may hold 3 unexpired uploads. Requires
+        the same permission as `POST /maps/{id}/upload`, and only the user who
+        started an upload can see or continue it (404 for anyone else).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [size, sha256]
+              properties:
+                size:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                  maximum: 1073741824
+                  description: The archive's size in bytes, at most 1 GiB.
+                sha256:
+                  type: string
+                  pattern: "^[0-9a-fA-F]{64}$"
+                  description: The archive's SHA-256, checked on completion.
+      responses:
+        "201":
+          description: Upload started; `Location` is its URL
+          headers:
+            Location:
+              description: The upload's path, `/maps/{id}/uploads/{uploadId}`.
+              schema:
+                type: string
+            Upload-Offset:
+              $ref: "#/components/headers/UploadOffset"
+            Upload-Length:
+              $ref: "#/components/headers/UploadLength"
+            Upload-Expires:
+              $ref: "#/components/headers/UploadExpires"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadSession"
+        "400":
+          $ref: "#/components/responses/UploadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The map is mirrored from a sync remote, which makes it read-only apart from its permissions and owner
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "429":
+          description: The user already holds 3 unexpired uploads; complete or delete one first
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+  /maps/{id}/uploads/{uploadId}:
+    parameters:
+      - $ref: "#/components/parameters/MapId"
+      - $ref: "#/components/parameters/UploadId"
+    get:
+      tags: [maps]
+      summary: Get a resumable upload
+      description: >
+        Where to resume: `Upload-Offset` (also `offset` in the body) is how
+        many bytes the server holds. `HEAD` answers the same headers without
+        the body.
+      responses:
+        "200":
+          description: The upload
+          headers:
+            Upload-Offset:
+              $ref: "#/components/headers/UploadOffset"
+            Upload-Length:
+              $ref: "#/components/headers/UploadLength"
+            Upload-Expires:
+              $ref: "#/components/headers/UploadExpires"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadSession"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/UploadNotFound"
+        "410":
+          $ref: "#/components/responses/UploadGone"
+    patch:
+      tags: [maps]
+      summary: Send a chunk of a resumable upload
+      description: >
+        The body is the chunk of the archive that starts at `Upload-Offset`,
+        at most 32 MiB and no more than what is left. A chunk is stored whole
+        or not at all: after any failure, ask `HEAD` for the offset and send
+        from there. One request at a time per upload.
+      parameters:
+        - name: Upload-Offset
+          in: header
+          required: true
+          description: Where this chunk starts; must equal the upload's offset.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+      requestBody:
+        required: true
+        content:
+          application/offset+octet-stream:
+            schema:
+              type: string
+              format: binary
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "204":
+          description: Chunk stored
+          headers:
+            Upload-Offset:
+              $ref: "#/components/headers/UploadOffset"
+            Upload-Length:
+              $ref: "#/components/headers/UploadLength"
+            Upload-Expires:
+              $ref: "#/components/headers/UploadExpires"
+        "400":
+          description: Missing or invalid `Upload-Offset`, or the chunk broke off; resume from `HEAD`'s offset
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/UploadNotFound"
+        "409":
+          description: >-
+            `Upload-Offset` doesn't match the data received (the response's
+            `Upload-Offset` says where it ends), or another request is using
+            the upload
+          headers:
+            Upload-Offset:
+              $ref: "#/components/headers/UploadOffset"
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "410":
+          $ref: "#/components/responses/UploadGone"
+        "413":
+          description: The chunk is larger than 32 MiB or than what is left of the upload
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+    delete:
+      tags: [maps]
+      summary: Abandon a resumable upload
+      description: Deletes the upload and its data.
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/UploadNotFound"
+        "409":
+          description: Another request is using the upload
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+  /maps/{id}/uploads/{uploadId}/complete:
+    parameters:
+      - $ref: "#/components/parameters/MapId"
+      - $ref: "#/components/parameters/UploadId"
+    post:
+      tags: [maps]
+      summary: Complete a resumable upload
+      description: >
+        Checks the archive's SHA-256 and turns it into the map's next version,
+        as `POST /maps/{id}/upload` does; only now does it go live. On success
+        the upload is gone. An archive that can't become a version (a checksum
+        mismatch, an unreadable archive) ends the upload too; after a 5xx it
+        stays and completing can be retried.
+      responses:
+        "201":
+          description: Version stored; returns the map with its updated currentVersion
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Map"
+        "400":
+          description: The archive is unreadable or not a zip or tar; the upload is deleted
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/UploadNotFound"
+        "409":
+          description: >-
+            The upload is incomplete (`Upload-Offset` says how far it got),
+            another request is using it, or the map is mirrored from a sync
+            remote
+          headers:
+            Upload-Offset:
+              $ref: "#/components/headers/UploadOffset"
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "410":
+          $ref: "#/components/responses/UploadGone"
+        "413":
+          description: The archive would unpack to more than 16 GiB or contains a file larger than 64 MiB; the upload is deleted
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "422":
+          description: The data doesn't match the announced SHA-256; the upload is deleted
+          content:
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
   /maps/{id}/copy:
     parameters:
       - $ref: "#/components/parameters/MapId"
@@ -3275,6 +3527,13 @@ components:
       schema:
         type: string
         format: uuid
+    UploadId:
+      name: uploadId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     SyncRemoteId:
       name: id
       in: path
@@ -3296,7 +3555,42 @@ components:
         type: string
         format: uuid
 
+  headers:
+    UploadOffset:
+      description: How many bytes of the archive the server holds.
+      schema:
+        type: integer
+        format: int64
+    UploadLength:
+      description: The archive's announced size in bytes.
+      schema:
+        type: integer
+        format: int64
+    UploadExpires:
+      description: When the upload and its data are deleted unless completed (RFC 3339).
+      schema:
+        type: string
+        format: date-time
+
   responses:
+    UploadBadRequest:
+      description: Invalid size or sha256
+      content:
+        text/plain:
+          schema:
+            $ref: "#/components/schemas/ErrorMessage"
+    UploadNotFound:
+      description: Map or upload not found, or the upload is another user's
+      content:
+        text/plain:
+          schema:
+            $ref: "#/components/schemas/ErrorMessage"
+    UploadGone:
+      description: The upload expired or its data was lost; start a new one
+      content:
+        text/plain:
+          schema:
+            $ref: "#/components/schemas/ErrorMessage"
     KitProblem:
       description: >-
         Refused by tmd-kit's token routes: 400 for an invalid request, 403
@@ -3528,6 +3822,36 @@ components:
               type: number
               format: double
 
+    UploadSession:
+      type: object
+      required: [id, mapId, createdBy, size, sha256, offset, createdAt, expiresAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        mapId:
+          type: string
+          format: uuid
+        createdBy:
+          type: string
+        size:
+          type: integer
+          format: int64
+          description: The archive's announced size in bytes.
+        sha256:
+          type: string
+          description: The archive's announced SHA-256, lowercase hex.
+        offset:
+          type: integer
+          format: int64
+          description: How many bytes the server holds; send the next chunk from here.
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          description: 24 hours after createdAt; then the upload and its data are deleted.
     Map:
       type: object
       properties:

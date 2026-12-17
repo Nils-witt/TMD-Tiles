@@ -28,8 +28,12 @@ sign-in, callback or refresh routes of its own. The UI's own routes are
   headers are ignored, and the request log and `ANONYMOUS_ALLOWED_SUBNETS`
   see only the proxy.
 - **Allow uploads up to 1 GiB** (`client_max_body_size 1g` in nginx). Tile
-  zips are uploaded in one request; raise the read timeout of the proxy so a
-  slow upload is not cut off.
+  zips are uploaded in one request to `POST /maps/{id}/upload`; raise the read
+  timeout of the proxy so a slow upload is not cut off. The resumable upload
+  (`/maps/{id}/uploads/…`, which the tile generator uses) sends at most 32 MiB
+  per request instead. It needs `PATCH` passed through, and the
+  `Upload-Offset` request header and the `Location`, `Upload-Offset`,
+  `Upload-Length` and `Upload-Expires` response headers left alone.
 - **Pass WebSocket upgrades on `/ws`** with a long idle timeout (e.g. 1 h).
 - **Keep the query string out of your access log** for `/ws` and the tile
   paths (`/maps/{id}/version/{version}/…`). A browser can't send an

@@ -16,7 +16,9 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 - **Versioned maps.** Every upload becomes a new numbered version with its own history. You can address a version
   by number, by `current` or by a named alias such as `stable`. The server indexes and computes the bounds of each
-  version, and builds a downloadable archive for it. Maps can be copied with all their content.
+  version, and builds a downloadable archive for it. Maps can be copied with all their content. Large archives can
+  be uploaded in resumable chunks (`POST /maps/{id}/uploads`); the version goes live only once the whole archive
+  has arrived, and an upload not completed within 24 hours is deleted.
 - **Geo objects and layers.** You can attach named points with an address (geo objects, in colourable groups) and
   any number of GeoJSON layers to a map version.
 - **Fine-grained access control.** Permission flags can be set per user and per group, and access can be granted

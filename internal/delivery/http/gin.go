@@ -78,6 +78,10 @@ func (g routeGroup) put(path string, h http.Handler) {
 	g.PUT(path, gin.WrapH(h))
 }
 
+func (g routeGroup) patch(path string, h http.Handler) {
+	g.PATCH(path, gin.WrapH(h))
+}
+
 func (g routeGroup) delete(path string, h http.Handler) {
 	g.DELETE(path, gin.WrapH(h))
 }

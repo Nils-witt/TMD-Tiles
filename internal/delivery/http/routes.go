@@ -32,6 +32,18 @@ func (r *routes) mcpTokenScopes() handler.MCPTokenScopes {
 	return r.Tokens.MCP
 }
 
+// registerUploadSessionRoutes registers the resumable upload of a map
+// version: create a session, send chunks, complete it.
+func (r *routes) registerUploadSessionRoutes() {
+	st := r.Store
+
+	r.authed.post("/maps/:id/uploads", handler.UploadSessionCreateHandler(st, r.DataRoot))
+	r.authed.get("/maps/:id/uploads/:uploadId", handler.UploadSessionGetHandler(st))
+	r.authed.patch("/maps/:id/uploads/:uploadId", handler.UploadSessionPatchHandler(st, r.DataRoot))
+	r.authed.delete("/maps/:id/uploads/:uploadId", handler.UploadSessionDeleteHandler(st, r.DataRoot))
+	r.authed.post("/maps/:id/uploads/:uploadId/complete", handler.UploadSessionCompleteHandler(st, r.DataRoot, r.ArchivePerms))
+}
+
 func (r *routes) registerMapRoutes() {
 	st := r.Store
 
@@ -43,6 +55,7 @@ func (r *routes) registerMapRoutes() {
 	r.authed.delete("/maps/:id", handler.DeleteMapHandler(st, r.DataRoot))
 
 	r.authed.post("/maps/:id/upload", handler.UploadMapVersionHandler(st, r.DataRoot, r.ArchivePerms))
+	r.registerUploadSessionRoutes()
 	r.authed.post("/maps/:id/copy", handler.MapCopyHandler(st, r.DataRoot, r.ArchivePerms, r.mcpTokenScopes()))
 	r.authed.get("/maps/:id/versions", handler.MapVersionsHandler(st))
 

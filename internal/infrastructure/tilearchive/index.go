@@ -149,7 +149,7 @@ func EnsureTileIndexes(dataRoot string, perms ArchivePerms) error {
 	g.SetLimit(tileIndexBackfillConcurrency)
 
 	for _, overlay := range overlays {
-		if !overlay.IsDir() || overlay.Name() == archivesDirName {
+		if !overlay.IsDir() || overlay.Name() == archivesDirName || overlay.Name() == uploadsDirName {
 			continue
 		}
 

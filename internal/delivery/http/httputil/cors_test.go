@@ -3,6 +3,7 @@ package httputil
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -86,6 +87,48 @@ func TestCORS(t *testing.T) {
 
 			if got := w.Header().Get("Vary") == "Origin"; got != tt.wantVary {
 				t.Errorf("Vary: Origin set = %v, want %v", got, tt.wantVary)
+			}
+		})
+	}
+}
+
+// A browser client of the resumable upload sends Upload-Offset and has to
+// read the Upload-* headers and Location back.
+func TestCORSResumableUploadHeaders(t *testing.T) {
+	t.Parallel()
+
+	const origin = "https://app.example.com"
+
+	tests := []struct {
+		name   string
+		method string
+		header string
+		want   []string
+	}{
+		{name: "preflight allows Upload-Offset", method: http.MethodOptions, header: "Access-Control-Allow-Headers", want: []string{"Upload-Offset"}},
+		{name: "preflight allows PATCH", method: http.MethodOptions, header: "Access-Control-Allow-Methods", want: []string{"PATCH"}},
+		{
+			name: "response exposes upload headers", method: http.MethodGet, header: "Access-Control-Expose-Headers",
+			want: []string{"Location", "Upload-Offset", "Upload-Length", "Upload-Expires"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r := httptest.NewRequestWithContext(t.Context(), tt.method, "/maps/x/uploads/y", nil)
+			r.Header.Set("Origin", origin)
+			r.Header.Set("Access-Control-Request-Method", http.MethodPatch)
+
+			w := httptest.NewRecorder()
+			CORS([]string{origin}, nil, http.NotFoundHandler()).ServeHTTP(w, r)
+
+			got := w.Header().Get(tt.header)
+			for _, want := range tt.want {
+				if !strings.Contains(got, want) {
+					t.Errorf("%s = %q, want it to contain %q", tt.header, got, want)
+				}
 			}
 		})
 	}

@@ -1,0 +1,50 @@
+# Environment variables
+
+The server reads its configuration from environment variables only; it takes no command-line flags (the one argument
+it takes is the `healthcheck` subcommand). The `Config` struct in [`internal/config`](https://github.com/Nils-witt/TMD-Tiles/tree/main/internal/config) defines them,
+and the server refuses to start when a value is missing or invalid, naming the variable. For local development, copy
+[`.env.example`](https://github.com/Nils-witt/TMD-Tiles/blob/main/.env.example), which lists every variable, to `.env`: the server (run from the repository root) and
+`compose.yaml` read it, and real environment variables take precedence.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | required | PostgreSQL connection string |
+| `HTTP_ADDR` | `:8080` | Listen address, `host:port`; an empty host listens on every interface |
+| `DATA_ROOT` | `./data/overlays` | Directory for tile files and archives (`/data` in the image) |
+| `KEYS_DIR` | `./data/keys` | This server's key pair and UUID (used for sync) |
+| `INSTANCE_NAME` | – | Display name shown in the UI |
+| `LOG_LEVEL` | `info` | Minimum log level: `debug`, `info`, `warn` or `error` |
+| `LOG_FORMAT` | `json` | Log output format: `json` or `text` |
+| `ARCHIVE_FILE_MODE` | `0600` | Permissions of the pre-built version archives, applied at startup |
+| `ARCHIVE_DIR_MODE` | `0750` | Permissions of the archive directory, applied at startup |
+| `ANONYMOUS_DISABLED` | off | Turn off anonymous tile access server-wide |
+| `ANONYMOUS_ALLOWED_SUBNETS` | – | Comma-separated CIDRs allowed to fetch tiles anonymously; empty allows any |
+| `TRUSTED_PROXIES` | – | Comma-separated CIDRs or IPs of reverse proxies whose `X-Forwarded-For` and `X-Real-IP` headers are believed for the client IP (request log, anonymous subnets); empty trusts none |
+| `CORS_ALLOWED_ORIGINS` | – | Comma-separated origins allowed to call the API cross-site, `*` for any; empty turns CORS off. `/ui` is always same-origin only |
+| `SYNC_ALLOW_HTTP` | off | Allow sync remotes with a plain `http://` base URL (by default only `https://`) |
+| `AUDIT_LOG_RETENTION` | `8760h` | How long audit log entries are kept (365 days); `0` keeps them forever |
+| `OIDC_ISSUER` | required | The OpenID Connect provider (issuer URL) the web UI signs in at |
+| `OIDC_CLIENT_ID` | required | The public client the web UI signs in with. Also the audience of back-channel logout tokens |
+| `OIDC_AUDIENCE` | the value of `OIDC_CLIENT_ID` | The one audience the access tokens of `OIDC_ISSUER` and `OIDC_TRUSTED_ISSUERS` must carry |
+| `OIDC_SCOPES` | `openid profile email offline_access` | Space-separated scopes the web UI asks for |
+| `OIDC_GROUPS_CLAIM` | `groups` | Claim the group membership and `ADMIN_GROUP` are read from |
+| `OIDC_TRUSTED_ISSUERS` | – | Comma-separated issuers of other applications whose access tokens (for `OIDC_AUDIENCE`) get full access |
+| `OIDC_READONLY_ISSUERS` | – | Comma-separated issuers whose access tokens, for any audience, may only make GET and HEAD requests, never on admin routes or token management. In the TMD stack, Universam's (the SPA's) |
+| `OIDC_DISCOVERY_TIMEOUT` | `15s` | How long the discovery of every issuer at startup may take |
+| `ADMIN_GROUP` | – | Groups claim value whose members are admins and may issue service account tokens |
+| `AMQP_URL` | – | RabbitMQ `amqp://user:pass@host:5672/vhost` (or `amqps://`). Shares OIDC back-channel logouts with the other services (the API, address-serv): the logouts this server receives are published, and the ones they receive applied here. Also consumes the users the API disables (fanout exchange `tmd.users`, durable queue `tmd.users.tiles`) and revokes their API and MCP tokens. Empty: logouts stay on this server, and disabled users' tokens keep working until their account is deleted here |
+| `AMQP_LOGOUT_EXCHANGE` | `oidc.logout` | Fanout exchange every service publishes its logouts to; the same everywhere |
+| `AMQP_LOGOUT_QUEUE` | `oidc.logout.tiles` | This server's durable queue on that exchange, shared by its replicas |
+| `OIDC_LOGOUT_RETENTION` | `24h` | How long a back-channel logout is remembered; longer than the provider's access tokens live |
+| `SERVICE_DISCOVERY_SECRET` | – | Secret shared by the TMD services (at least 32 bytes). With `AMQP_URL`, this server announces itself on the topic exchange `tmd.services` and, unless `ADDRESS_URL` is set, finds address-serv there and gets an API token from it (renewed at half its lifetime and after a 401). Messages not signed with the secret are ignored. Empty: off |
+| `SERVICE_URL` | – | Base URL the other services reach this server at, e.g. `http://tiles:8080`; announced, required with `SERVICE_DISCOVERY_SECRET` |
+| `SERVICE_ANNOUNCE_INTERVAL` | `1m` | How often this server announces itself |
+| `ADDRESS_URL` | – | Base URL of a [TMD-Address](https://github.com/Nils-witt/TMD-Address) instance. Enables address autocompletion in the geo object forms and the per-map address sync switch; empty disables both, unless service discovery finds the address server |
+| `ADDRESS_TOKEN` | – | Static API token (`tmd_address_api_…`) used on the address server; required with `ADDRESS_URL` |
+| `ADDRESS_ALLOW_HTTP` | off | Allow a plain `http://` address server URL, configured or found by service discovery (by default only `https://`) |
+| `ADDRESS_SYNC_INTERVAL` | `15m` | How often every map with address sync on is pushed in full (at least `1m`); changes are also pushed as they happen |
+
+The variables of earlier versions (`PORT`, `ADDRESS_SERVER_*`, `OIDC_ISSUER_URL`, `OIDC_ACCESS_TOKEN_*`,
+`OIDC_ADMIN_GROUP`) are not read; the server logs a warning naming each one still set. [Upgrading](../operations/upgrading.md)
+lists them with everything else an upgrade from tileserve-go changes. A test (`internal/config/example_test.go`) keeps
+this table and `.env.example` in step with the `Config` struct.

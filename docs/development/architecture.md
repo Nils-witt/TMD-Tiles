@@ -2,8 +2,8 @@
 
 The tile server (`tmd-tiles`) is a single Go binary, `tiles`. It serves an HTTP API, a WebSocket feed, an MCP endpoint and an embedded React
 UI. Metadata lives in Postgres and tile files live on local disk under the data root. This document describes how
-those pieces fit together. For setup and configuration, see [`README.md`](README.md). For the REST contract, see
-[`internal/delivery/http/docs/openapi.yaml`](internal/delivery/http/docs/openapi.yaml).
+those pieces fit together. For setup and configuration, see the rest of these docs, starting with the [overview](../README.md). For the REST contract, see
+[`internal/delivery/http/docs/openapi.yaml`](https://github.com/Nils-witt/TMD-Tiles/blob/main/internal/delivery/http/docs/openapi.yaml).
 
 ```mermaid
 flowchart LR
@@ -37,8 +37,8 @@ flowchart LR
 
 ## Startup
 
-`main()` in [`cmd/tiles/main.go`](cmd/tiles/main.go) loads `config.Config` from the environment
-([`internal/config`](internal/config), caarlos0/env), which validates every setting first and refuses to start on a
+`main()` in [`cmd/tiles/main.go`](https://github.com/Nils-witt/TMD-Tiles/blob/main/cmd/tiles/main.go) loads `config.Config` from the environment
+([`internal/config`](https://github.com/Nils-witt/TMD-Tiles/tree/main/internal/config), caarlos0/env), which validates every setting first and refuses to start on a
 missing or invalid one. `run` then starts the server in this order:
 
 1. Deletes the `jwt.secret` that earlier versions kept in `KEYS_DIR` for their login tokens. Then loads or
@@ -58,10 +58,10 @@ missing or invalid one. `run` then starts the server in this order:
    address server.
 6. Discovers the OIDC provider (tmd-kit `oidcauth`, also every trusted and read-only issuer), starts the
    back-channel logouts and builds the access-token authenticator. Then builds tmd-kit's token services
-   ([`internal/infrastructure/kittokens`](internal/infrastructure/kittokens)) and, with `AMQP_URL`, starts consuming disabled users (`userbus`,
+   ([`internal/infrastructure/kittokens`](https://github.com/Nils-witt/TMD-Tiles/tree/main/internal/infrastructure/kittokens)) and, with `AMQP_URL`, starts consuming disabled users (`userbus`,
    queue `tmd.users.tiles`), whose tokens it revokes. Then builds the SPA handler, whose Content-Security-Policy
    lets the UI connect to the provider's origins.
-7. Builds the route table with `httpdelivery.New` ([`internal/delivery/http`](internal/delivery/http)), which also wraps it in CORS
+7. Builds the route table with `httpdelivery.New` ([`internal/delivery/http`](https://github.com/Nils-witt/TMD-Tiles/tree/main/internal/delivery/http)), which also wraps it in CORS
    handling, security headers and the request log, and starts listening on `HTTP_ADDR` (`:8080`).
 
 `httputil.SecurityHeaders` gives every response a deny-all Content-Security-Policy, `nosniff`, `X-Frame-Options: DENY`,
@@ -75,7 +75,7 @@ connections that `http.Server.Shutdown` would not wait for. Then it shuts down t
 
 ## Routing and auth
 
-All routes are registered in [`internal/delivery/http`](internal/delivery/http) on a [Gin](https://github.com/gin-gonic/gin)
+All routes are registered in [`internal/delivery/http`](https://github.com/Nils-witt/TMD-Tiles/tree/main/internal/delivery/http) on a [Gin](https://github.com/gin-gonic/gin)
 engine. Handlers stay plain `http.Handler`s that read `r.PathValue`, so `mcpserver` can keep calling them in-process;
 the router copies Gin's path parameters into the request. The engine is set up to route like `http.ServeMux` did: it
 matches on escaped path segments, never redirects, answers 405 with an `Allow` header for a known path, and answers
@@ -90,7 +90,7 @@ HEAD wherever it answers GET. Routes are registered in one of three groups:
 Gin's route tree can't hold a catch-all next to the literal sub-resources of a version (`bounds`, `geo-objects`, ...),
 so only the bare `/maps/{id}/version/{version}` is a tile-file route. Deeper tile files and everything else that no
 route matches reach the `NoRoute` fallback (`tileOrSPA`), which sends `/maps/{id}/version/{version}/...` to the tile
-handler and every other path to the SPA. [`route_precedence_test.go`](internal/delivery/http/route_precedence_test.go) locks
+handler and every other path to the SPA. [`route_precedence_test.go`](https://github.com/Nils-witt/TMD-Tiles/blob/main/internal/delivery/http/route_precedence_test.go) locks
 in that precedence.
 
 The server has no sign-in of its own and keeps no login sessions. The web UI signs in at the OIDC provider itself
@@ -143,7 +143,7 @@ the next sign-in would otherwise bring them back.
 
 ## Authorization
 
-[`internal/usecase/access`](internal/usecase/access) owns the permission model. `Policy` answers questions like "may this caller
+[`internal/usecase/access`](https://github.com/Nils-witt/TMD-Tiles/tree/main/internal/usecase/access) owns the permission model. `Policy` answers questions like "may this caller
 see, change or administer this map or version" as `(bool, error)` and knows nothing about HTTP. The effective
 permissions combine:
 
@@ -165,7 +165,7 @@ apply the same rules. `accesstest.Store` is an in-memory fake that lets the rule
 
 ## Persistence
 
-[`internal/infrastructure/postgres`](internal/infrastructure/postgres) is the only package that talks to Postgres. It uses pgx (`pgxpool`) with
+[`internal/infrastructure/postgres`](https://github.com/Nils-witt/TMD-Tiles/tree/main/internal/infrastructure/postgres) is the only package that talks to Postgres. It uses pgx (`pgxpool`) with
 hand-written SQL.
 
 - **Schema.** `Migrate` runs on every startup and applies the pending goose migrations embedded from
@@ -181,7 +181,7 @@ hand-written SQL.
 
 ## Tile storage
 
-[`internal/infrastructure/tilearchive`](internal/infrastructure/tilearchive) owns the on-disk layout:
+[`internal/infrastructure/tilearchive`](https://github.com/Nils-witt/TMD-Tiles/tree/main/internal/infrastructure/tilearchive) owns the on-disk layout:
 
 ```
 <data-root>/
@@ -191,7 +191,7 @@ hand-written SQL.
   uploads/<upload id>.part         the data of a resumable upload so far
 ```
 
-An upload (`POST /maps/{id}/upload`, [`upload.go`](internal/delivery/http/handler/upload.go)) follows these steps:
+An upload (`POST /maps/{id}/upload`, [`upload.go`](https://github.com/Nils-witt/TMD-Tiles/blob/main/internal/delivery/http/handler/upload.go)) follows these steps:
 
 1. Buffers the upload (up to 1 GiB) to a temp file.
 2. Extracts it into a staging directory, with zip-slip protection.
@@ -202,12 +202,12 @@ An upload (`POST /maps/{id}/upload`, [`upload.go`](internal/delivery/http/handle
 If the archive fails to move, the upload still succeeds. The archive handlers fall back to zipping on the fly, and
 the next startup backfill rebuilds the archive.
 
-A resumable upload ([`upload_sessions.go`](internal/delivery/http/handler/upload_sessions.go)) gets the archive in
+A resumable upload ([`upload_sessions.go`](https://github.com/Nils-witt/TMD-Tiles/blob/main/internal/delivery/http/handler/upload_sessions.go)) gets the archive in
 chunks instead, for large archives over unreliable links (the tile generator's `upload` command):
 
 1. `POST /maps/{id}/uploads` announces the archive's size and SHA-256. It creates an `upload_sessions` row (at most 3
    unexpired ones per user), which expires 24 hours after its creation, and an empty part file
-   ([`uploadparts`](internal/infrastructure/uploadparts)).
+   ([`uploadparts`](https://github.com/Nils-witt/TMD-Tiles/tree/main/internal/infrastructure/uploadparts)).
 2. Each `PATCH /maps/{id}/uploads/{uploadId}` sends up to 32 MiB starting at its `Upload-Offset`. The handler leases
    the row (`locked_until`, so only one request writes), truncates the part file to the offset, writes and fsyncs
    the chunk and only then records the new offset. A chunk is stored whole or not at all, so a client that loses an
@@ -221,7 +221,7 @@ unfinished upload's data is gone at most 24 hours and 15 minutes after it starte
 its row until its lease ends. The sweeper also removes part files without a row (left by a crash) and staging
 directories (`<map uuid>/.upload-*`) older than 24 hours, which a server stopped mid-upload left behind.
 
-[`internal/usecase/mapdata`](internal/usecase/mapdata) deletes maps and versions for both the REST handlers and the
+[`internal/usecase/mapdata`](https://github.com/Nils-witt/TMD-Tiles/tree/main/internal/usecase/mapdata) deletes maps and versions for both the REST handlers and the
 sync worker. It deletes the rows first, so the map or version is gone as soon as that succeeds, then the files
 (through its `Files` port, which `tilearchive.DataRoot` implements). Files that can't be removed come back as
 `ErrFilesLeft`, which callers log instead of failing on. Authorization, auditing and events are left to the caller.
@@ -251,7 +251,7 @@ without an import cycle. Events
 carry only identifiers, never entity data, so clients refetch through the permission-checked REST API. Publishing
 never blocks. A subscriber that falls behind gets a `resync` message instead.
 
-`GET /ws` ([`ws.go`](internal/delivery/http/handler/ws.go)) authenticates once, when the connection is upgraded. It filters
+`GET /ws` ([`ws.go`](https://github.com/Nils-witt/TMD-Tiles/blob/main/internal/delivery/http/handler/ws.go)) authenticates once, when the connection is upgraded. It filters
 each event per subscriber with `mayReceive`, which checks admin status, map visibility and whether the user or
 their group is the target of a permission change. That last check also lets a user hear of changes to their own
 account and to the groups they belong to (`auditlog.User`, `auditlog.Group`), so their UI picks up new global
@@ -261,7 +261,7 @@ API key scope, sync remote and audit log events reach admins only. The connectio
 
 ## Sync between instances
 
-[`internal/infrastructure/sync`](internal/infrastructure/sync) mirrors maps from other tile servers.
+[`internal/infrastructure/sync`](https://github.com/Nils-witt/TMD-Tiles/tree/main/internal/infrastructure/sync) mirrors maps from other tile servers.
 
 - `Manager` reconciles `sync_remotes` rows into one worker goroutine per remote. It starts, stops and restarts
   workers when their config changes. `Reconcile` and `Trigger` let the admin API act on a remote immediately.
@@ -282,7 +282,7 @@ API key scope, sync remote and audit log events reach admins only. The connectio
 
 ## Address server
 
-[`internal/infrastructure/addresssync`](internal/infrastructure/addresssync) connects to one address-serv instance,
+[`internal/infrastructure/addresssync`](https://github.com/Nils-witt/TMD-Tiles/tree/main/internal/infrastructure/addresssync) connects to one address-serv instance,
 configured with `ADDRESS_URL` and a static API token (`ADDRESS_TOKEN`, `tmd_address_api_…`), or found by service discovery. Without it,
 `/address-search` and `/address-reverse` answer 503 and `/version` reports `addressServerAvailable: false`, which hides
 the related UI.
@@ -305,7 +305,7 @@ the related UI.
 
 ## MCP server
 
-[`internal/delivery/http/mcpserver`](internal/delivery/http/mcpserver) serves `/mcp`. Each tool is a thin adapter: it turns the call into an
+[`internal/delivery/http/mcpserver`](https://github.com/Nils-witt/TMD-Tiles/tree/main/internal/delivery/http/mcpserver) serves `/mcp`. Each tool is a thin adapter: it turns the call into an
 in-process request against the existing REST handler, using the already-authenticated context. All map, version and
 grant authorization therefore stays in `handler` and `access`. What `mcpserver` adds is a check of the token's own
 scopes before a tool runs (`domain.MCPGrantsOf`): read, write or delete access per area (`maps:read`,
@@ -320,7 +320,7 @@ copies is added to its scopes by tmd-kit's `mcptoken.Service.AddScope`, which ho
 
 `frontend/` is a Vite + React + MUI app with React Router, on the same tooling and libraries as the TMD SPA.
 `frontend/embed.go` embeds its `dist/` folder, and
-[`internal/delivery/http/spa`](internal/delivery/http/spa) serves it. Real files are served directly, and any other path
+[`internal/delivery/http/spa`](https://github.com/Nils-witt/TMD-Tiles/tree/main/internal/delivery/http/spa) serves it. Real files are served directly, and any other path
 falls back to `index.html` so the client-side router can handle `/ui/...` deep links (it sends any other path to
 `/ui/`). API access goes through `api/ApiClient.ts` and the TanStack Query hooks in `hooks/`. The UI is in English
 only, with its strings written inline. Its icons come from a Material Symbols font cut down at build time to the icons
@@ -335,7 +335,7 @@ tokens live in `sessionStorage`, so a session ends with the tab. The access toke
 changes. Which account the server resolved the token to comes from `GET /permissions/me`, and what it may do with each map
 from the `access` the map routes send (`access.Policy.MapAccess`): the UI disables every action that would be refused,
 on top of what a synced map refuses anyway (`features/maps/mapAccess.ts`). The page and folder conventions are in
-[`frontend/README.md`](frontend/README.md).
+[`frontend/README.md`](https://github.com/Nils-witt/TMD-Tiles/blob/main/frontend/README.md).
 
 ## Package map
 

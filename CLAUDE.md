@@ -15,23 +15,23 @@ This section is the same in the CLAUDE.md of every TMD repository: the TMD root 
 
 ### The stack
 
-| Directory             | Repository         | What                                                                             |
-| --------------------- | ------------------ | -------------------------------------------------------------------------------- |
-| `./` (TMD)            | TMD                | Deployment: `compose.yaml`, `.env.example`, `docs/REVERSE-PROXY.md`, `Backup.md` |
-| `kit/`                | TMD-Kit            | tmd-kit: the Go packages every service shares (`nilswitt.dev/tmd-kit`)           |
-| `api/`                | TMD-API            | Universam's API (Go, clean architecture, PostgreSQL)                             |
-| `frontend/`           | TMD-SPA            | Universam's SPA (Vite, React 19, TypeScript)                                     |
-| `Tiles/`              | TMD-Tiles          | tileserve-go: map tiles, geo objects, layers (Go + embedded React UI)            |
-| `address-serv/`       | TMD-Address        | Addresses, geo objects, suggestions, collectors (Go + embedded React UI)         |
-| `address-collectors/` | address-collectors | Collector executables for address-serv (Go standard library only)                |
-| `unitsServe/`         | TMD-Units          | go-unit-mangement: units, FMS status, positions (Go + embedded React UI)         |
+| Directory             | Repository         | What                                                                        |
+| --------------------- | ------------------ | --------------------------------------------------------------------------- |
+| `./` (TMD)            | TMD                | Deployment: `compose.yaml`, `.env.example`, `docs/` (reverse proxy, backup) |
+| `kit/`                | TMD-Kit            | tmd-kit: the Go packages every service shares (`nilswitt.dev/tmd-kit`)      |
+| `api/`                | TMD-API            | Universam's API (Go, clean architecture, PostgreSQL)                        |
+| `frontend/`           | TMD-SPA            | Universam's SPA (Vite, React 19, TypeScript)                                |
+| `Tiles/`              | TMD-Tiles          | tileserve-go: map tiles, geo objects, layers (Go + embedded React UI)       |
+| `address-serv/`       | TMD-Address        | Addresses, geo objects, suggestions, collectors (Go + embedded React UI)    |
+| `address-collectors/` | address-collectors | Collector executables for address-serv (Go standard library only)           |
+| `unitsServe/`         | TMD-Units          | go-unit-mangement: units, FMS status, positions (Go + embedded React UI)    |
 
-Each directory is its own Git repository with its own `main`. The TMD root does not track the others (they show as untracked there), so commit in the repository you changed. How the services depend on each other is in the TMD root's `README.md`.
+Each directory is its own Git repository with its own `main`. The TMD root does not track the others (they show as untracked there), so commit in the repository you changed. How the services depend on each other is in the TMD root's `docs/external/dependencies.md`.
 
 ### Working rules
 
 - Commit messages carry no `Co-Authored-By` or other Claude/AI attribution trailers.
-- Keep the docs true in the same change: this repository's `CLAUDE.md` (and any nested `CLAUDE.md`), `README.md`, `docs/` and the API spec it serves. A new or renamed environment variable, port or service URL also goes into the TMD root's `compose.yaml`, `.env.example` and `README.md`. A changed public path or header also goes into this repository's and the TMD root's `docs/REVERSE-PROXY.md`.
+- Keep the docs true in the same change: this repository's `CLAUDE.md` (and any nested `CLAUDE.md`), `README.md`, `docs/` and the API spec it serves. A new or renamed environment variable, port or service URL also goes into the TMD root's `compose.yaml`, `.env.example` and `docs/`. A changed public path or header also goes into this repository's reverse-proxy guide and the TMD root's (`docs/external/reverse-proxy.md`).
 - Contracts between repositories: when you change one side, check the other.
   - Service discovery (`servicebus`, RabbitMQ topic exchange `tmd.services`), OIDC back-channel logouts (`logoutbus`, fanout exchange `oidc.logout`) and user events (`userbus`, fanout exchange `tmd.users`) live in tmd-kit, whose contract tests pin their wire formats. Services that have not adopted tmd-kit yet keep their own copies of servicebus and logoutbus: those must stay compatible with tmd-kit's.
   - Static API and MCP tokens (`tmd_<service>_<kind>_…`), their tables and routes come from tmd-kit `tokens`.
@@ -60,7 +60,7 @@ A Go HTTP server (module `nilswitt.dev/tmd-tiles`) that manages maps with versio
 
 ## Architecture
 
-The full write-up, covering startup order, the upload and sync flows, and how changes propagate, is in `Architecture.md`. Here is the short version:
+The full write-up, covering startup order, the upload and sync flows, and how changes propagate, is in `docs/development/architecture.md`. Here is the short version:
 
 **Wiring.** `cmd/tiles/main.go` loads `config.Config` (`internal/config`, caarlos0/env), opens and migrates the store, starts the sync manager, builds the authenticators, and hands everything to `httpdelivery.New`. `internal/delivery/http` registers every route on a Gin engine (split across `register*Routes` methods for `funlen`) and wraps it in CORS, the security headers and the request log (`delivery/http/requestlog`), in that order from the inside. Handlers stay plain `http.Handler`s that read `r.PathValue` (the MCP server calls them in-process), so register them through the `routeGroup` helpers in `internal/delivery/http/gin.go`, not with `gin.Context` handlers. Auth comes from the group a route is in: `r.authed` (`guardAuth`, token required), `r.admin` (`guardAuth` plus `adminOnly`) or `r.public` (no guard; tile files wrap their handler in `checkAuth`, optional token). Gin can't put a catch-all next to the literal `/maps/{id}/version/{version}/<sub-resource>` routes, so deeper tile files reach the `NoRoute` fallback (`tileOrSPA`) instead. `internal/delivery/http/route_precedence_test.go` locks this in, so keep it in sync when adding routes under that path.
 
@@ -87,8 +87,9 @@ The full write-up, covering startup order, the upload and sync flows, and how ch
 ## Conventions
 
 - Tests are table-driven and call `t.Parallel()` (enforced by the linter). Pure logic is split out of DB code so it can be unit-tested without Postgres.
-- When adding config, add a field with an `env` tag (and `envDefault`) to `internal/config`, validate it in `Config.Validate`, test it in `config_test.go`, and document it in the README's configuration table and `.env.example` (`example_test.go` fails when either misses a variable or shows another default), and in the TMD root's `compose.yaml` and `.env.example` when the deployment sets it.
-- A change an operator has to act on (a renamed variable, a removed route, new tokens) goes into `docs/UPGRADING.md`, besides the release notes.
+- When adding config, add a field with an `env` tag (and `envDefault`) to `internal/config`, validate it in `Config.Validate`, test it in `config_test.go`, and document it in `docs/configuration/environment.md` and `.env.example` (`example_test.go` fails when either misses a variable or shows another default), and in the TMD root's `compose.yaml` and `.env.example` when the deployment sets it.
+- Docs: a docsify site in `docs/`, published with GitHub Pages from `main` (`docs/index.html`, navigation in `docs/_sidebar.md`, which every new page joins). The README stays minimal (summary, link to the docs, quick start, license). The sections: `external/` (dependencies, the OIDC provider, the reverse proxy in `docs/external/reverse-proxy.md`), `configuration/` (environment variables, database, secrets and keys), `runtime/` (what admins change while it runs: permissions, sync remotes, the address sync), `user/` (the web UI, maps and versions, the API), `operations/` (Docker, backup, upgrading) and `development/` (including the architecture). Links are relative to the page; files outside `docs/` are linked by their GitHub URL.
+- A change an operator has to act on (a renamed variable, a removed route, new tokens) goes into `docs/operations/upgrading.md`, besides the release notes.
 - Use self documenting names for variables, functions, types, and packages. Avoid comments that just repeat the name. Use doc comments for exported items and package-level docs.
 - Log with `log/slog`: a constant lower-case message plus snake_case attributes (`map_id`, `error`), never the `log` package. `main` sets the handler from `LOG_FORMAT`/`LOG_LEVEL`.
 - Use `context.Context` for all request-scoped values, deadlines, and cancellation signals. Pass it explicitly to functions that need it.

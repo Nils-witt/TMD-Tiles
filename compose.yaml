@@ -1,5 +1,6 @@
 # Local development setup: plain HTTP, no database TLS and example passwords.
-# See "Production deployment" in README.md before running it anywhere else.
+# See docs/configuration/database.md and docs/external/reverse-proxy.md before
+# running it anywhere else.
 services:
   overlaydb:
     image: postgres:latest

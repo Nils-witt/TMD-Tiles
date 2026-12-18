@@ -5,7 +5,7 @@ production it runs behind a reverse proxy that terminates TLS and limits
 requests; don't expose its port anywhere else, since every request carries
 bearer tokens. It listens on `HTTP_ADDR`, port 8080 by default. This document
 lists what that proxy must do. Coming from tileserve-go, see
-[UPGRADING.md](UPGRADING.md#reverse-proxy) for what changed.
+[Upgrading](../operations/upgrading.md#reverse-proxy) for what changed.
 
 The web UI signs in at the OpenID Connect provider itself (authorization code
 flow with PKCE) and sends the provider's access tokens; the server has no

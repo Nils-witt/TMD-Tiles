@@ -1,0 +1,30 @@
+# API, tokens and MCP
+
+The REST API is described by [`openapi.yaml`](https://github.com/Nils-witt/TMD-Tiles/blob/main/internal/delivery/http/docs/openapi.yaml), which a running server serves at `/openapi.yaml`. [`API.http`](https://github.com/Nils-witt/TMD-Tiles/blob/main/API.http) has example requests.
+
+## Ways to authenticate
+
+| Credential | For | Notes |
+|---|---|---|
+| OIDC access token of `OIDC_ISSUER` | The web UI and signed-in clients | Full access per the user's permissions |
+| Access token of an `OIDC_TRUSTED_ISSUERS` issuer | Other applications | Full access, for `OIDC_AUDIENCE` |
+| Access token of an `OIDC_READONLY_ISSUERS` issuer | Other applications, e.g. Universam's SPA | GET and HEAD only |
+| API key (RS256 JWT) | Sync and automation | Registered by an admin, can be limited to maps and versions ([Users, groups and permissions](../runtime/README.md#api-keys)) |
+| API token `tmd_tiles_api_…` | Scripts and map clients | `Authorization: Bearer` or `?token=` |
+| MCP token `tmd_tiles_mcp_…` | AI agents on `/mcp` | `Authorization` header only |
+
+## API tokens
+
+Long-lived tokens from tmd-kit, the same in every TMD service. Each belongs to a user and acts with that user's permissions, except on admin-only routes and token management. Create your own on the **API tokens** page (`/api/tokens`). Members of `ADMIN_GROUP` also issue them for service accounts (`service:<name>`, `/api/service-accounts/{name}/tokens`), accounts of their own that admins grant permissions like any other. A token can expire or stay valid until revoked. The tokens of a user disabled in the directory are revoked (with `AMQP_URL`), and so are those of a deleted account.
+
+## MCP
+
+`/mcp` lets AI agents read and edit maps, layers and geo objects. Create a token on the **MCP tokens** page. Each token is limited to the scopes it was created with: read, write or delete access per area (`maps:read`, `layers:write`, `geo-objects:delete`, …), `maps:create`, and the maps it reaches (`map:<uuid>` or `maps:*`). `GET /api/mcp-tokens/scopes` lists them. A token never gets more than its owner may.
+
+## Realtime
+
+The `/ws` WebSocket pushes change notices, filtered by permission, so clients can refresh without polling. A browser can't send an `Authorization` header there, so it passes its token as `?token=`.
+
+## Health
+
+`GET /health`, `GET /ready` and `GET /api/status` (version, commit, build time, instance) answer without a token. `GET /version` reports the server's UUID and whether an address server is available.

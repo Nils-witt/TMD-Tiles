@@ -44,7 +44,7 @@ New are `OIDC_SCOPES`, `OIDC_GROUPS_CLAIM` and `OIDC_DISCOVERY_TIMEOUT`. `LOG_FO
 meaning of the `ADDRESS_*` variables is unchanged, but address-serv's tokens changed with its own unification: since
 its tmd-kit token release, `ADDRESS_TOKEN` is a `tmd_address_api_…` token, and its old `asv_` tokens get 401. Issue
 the new token on the address server, for a service account, after upgrading it. With service discovery the tile server
-fetches one by itself. Every variable is listed in the README's [Configuration](../README.md#configuration).
+fetches one by itself. Every variable is listed in [Environment variables](../configuration/environment.md).
 
 In the TMD stack, Universam's SPA only reads from the tile server, so its issuer moves to `OIDC_READONLY_ISSUERS`, and
 the tile server no longer needs the SPA's audience (`TILES_ACCESS_TOKEN_AUDIENCE` goes from the root deployment).
@@ -52,7 +52,7 @@ the tile server no longer needs the SPA's audience (`TILES_ACCESS_TOKEN_AUDIENCE
 ## Configuration from the environment only
 
 The command-line flags are gone: the server reads only the environment variables in the README's
-[Configuration](../README.md#configuration), and refuses to start when given any argument other than `healthcheck`.
+[Environment variables](../configuration/environment.md), and refuses to start when given any argument other than `healthcheck`.
 Move each flag to its variable, e.g. `-db-dsn` to `DATABASE_URL`. A few values are checked more strictly than before:
 
 - `DATABASE_URL` no longer defaults to a local placeholder; it is required.
@@ -87,7 +87,7 @@ gone, and the login session and refresh token tables are dropped at startup, so 
 server deletes the `jwt.secret` in `<keys-dir>`. `/login/oidc/backchannel-logout` stays.
 
 At the provider, make the tile server's client public as in the README's
-[Setting up the provider](../README.md#setting-up-the-provider):
+[Setting up the provider](../external/oidc-provider.md):
 
 - no secret, the authorization code flow with PKCE;
 - redirect URI `<origin>/ui/callback` instead of `<origin>/login/oidc/callback`, and post-logout redirect URI
@@ -130,7 +130,7 @@ tile server. What changed:
 
 ## Reverse proxy
 
-[docs/REVERSE-PROXY.md](REVERSE-PROXY.md) describes the current requirements. Compared with tileserve-go:
+[Reverse proxy](../external/reverse-proxy.md) describes the current requirements. Compared with tileserve-go:
 
 - the upstream is port 8080, and health checks use `/health` (or `/ready`);
 - pass `/api/tokens`, `/api/mcp-tokens` and `/api/service-accounts/` to the server, and drop any rule for

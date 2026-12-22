@@ -1,0 +1,516 @@
+// The database of TMD-Tiles after its last migration, with the token tables of
+// tmd-kit. View it on https://dbdiagram.io (paste this file) or with a DBML
+// extension of your editor. Syntax: https://dbml.dbdiagram.io/docs/
+//
+// Change it together with the schema (internal/infrastructure/postgres/migrations/).
+
+Project tmd_tiles {
+  database_type: 'PostgreSQL'
+  Note: 'Left out: the version tables of goose. DBML has no partial indexes, so their condition is in the note of the index; a partial unique index is not marked unique.'
+}
+
+// ---- maps ----
+
+Table maps {
+  uuid uuid [pk]
+  name text [not null]
+  description text [default: '', not null]
+  current_version text [default: '', not null]
+  last_version bigint [default: 0, not null]
+  visible_to_all boolean [default: false, not null]
+  anonymous_allowed boolean [default: false, not null]
+  address_sync_enabled boolean [default: false, not null]
+  created_at timestamptz [default: `now()`, not null]
+  updated_at timestamptz [default: `now()`, not null]
+  created_by text [not null]
+  updated_by text [not null]
+  owner_id bigint [not null]
+  sync_remote_id uuid
+
+  Note: 'A map. last_version counts deleted versions too, so a number is never reused.'
+}
+
+Table map_versions {
+  map_uuid uuid [not null]
+  version text [not null]
+  created_at timestamptz [default: `now()`, not null]
+  created_by text [not null]
+  bounds jsonb
+
+  indexes {
+    (map_uuid, version) [pk]
+  }
+
+  Note: 'An uploaded version of a map; the tiles are on disk.'
+}
+
+Table map_version_aliases {
+  map_uuid uuid [not null]
+  alias text [not null]
+  version text [not null]
+  created_at timestamptz [default: `now()`, not null]
+  updated_at timestamptz [default: `now()`, not null]
+  created_by text [not null]
+  updated_by text [not null]
+
+  indexes {
+    (map_uuid, alias) [pk]
+  }
+
+  Note: 'Named pointers to a version of a map.'
+}
+
+Table map_version_layers {
+  map_uuid uuid [not null]
+  version text [not null]
+  name text [not null]
+  data jsonb [not null]
+  color text
+  created_at timestamptz [default: `now()`, not null]
+  updated_at timestamptz [default: `now()`, not null]
+  created_by text [not null]
+  updated_by text [not null]
+
+  indexes {
+    (map_uuid, version, name) [pk]
+  }
+
+  Note: 'GeoJSON layers of a map version.'
+}
+
+Table upload_sessions {
+  id uuid [pk]
+  map_uuid uuid [not null]
+  created_by text [not null]
+  size bigint [not null]
+  sha256 text [not null]
+  received bigint [default: 0, not null]
+  state text [default: 'uploading', not null]
+  locked_until timestamptz
+  created_at timestamptz [default: `now()`, not null]
+  expires_at timestamptz [not null]
+
+  indexes {
+    created_by [name: 'idx_upload_sessions_created_by']
+    expires_at [name: 'idx_upload_sessions_expires_at']
+  }
+
+  checks {
+    `((received >= 0) AND (received <= size))` [name: 'upload_sessions_check']
+    `(size > 0)` [name: 'upload_sessions_size_check']
+    `(state = ANY (ARRAY['uploading'::text, 'finalizing'::text]))` [name: 'upload_sessions_state_check']
+  }
+
+  Note: 'Resumable uploads of map versions, deleted by the sweeper after expires_at.'
+}
+
+// ---- geo objects ----
+
+Table geo_objects {
+  uuid uuid [pk]
+  map_uuid uuid [not null]
+  version text [not null]
+  name text [not null]
+  external_id text [default: '', not null]
+  latitude numeric [not null]
+  longitude numeric [not null]
+  street text [default: '', not null]
+  housenumber text [default: '', not null]
+  postcode text [default: '', not null]
+  city text [default: '', not null]
+  city_district text [default: '', not null]
+  created_at timestamptz [default: `now()`, not null]
+  updated_at timestamptz [default: `now()`, not null]
+  created_by text [not null]
+  updated_by text [not null]
+
+  indexes {
+    (map_uuid, version) [name: 'idx_geo_objects_map_version']
+  }
+
+  Note: 'Geo objects of a map version.'
+}
+
+Table geo_object_groups {
+  map_uuid uuid [not null]
+  version text [not null]
+  name text [not null]
+  color text
+  created_at timestamptz [default: `now()`, not null]
+  updated_at timestamptz [default: `now()`, not null]
+  created_by text [not null]
+  updated_by text [not null]
+
+  indexes {
+    (map_uuid, version, name) [pk]
+  }
+
+  Note: 'Named groups of geo objects within a map version.'
+}
+
+Table geo_object_group_members {
+  geo_object_uuid uuid [not null]
+  group_name text [not null]
+  map_uuid uuid [not null]
+  version text [not null]
+
+  indexes {
+    (geo_object_uuid, group_name) [pk]
+    (map_uuid, version, group_name) [name: 'idx_geo_object_group_members_group']
+  }
+
+  Note: 'map_uuid and version repeat those of the geo object, so the group can be referenced by its composite key.'
+}
+
+// ---- users and permissions ----
+
+Table users {
+  id bigint [pk, increment]
+  username text [not null]
+  can_create boolean [default: true, not null]
+  can_edit boolean [default: true, not null]
+  can_delete boolean [default: true, not null]
+  can_edit_geo_objects boolean [default: true, not null]
+  can_delete_geo_objects boolean [default: true, not null]
+  can_view_all boolean [default: false, not null]
+  can_view_all_versions boolean [default: false, not null]
+  is_admin boolean [default: true, not null]
+  oidc_issuer text [default: '', not null]
+  oidc_subject text [default: '', not null]
+  created_at timestamptz [default: `now()`, not null]
+
+  indexes {
+    oidc_subject [name: 'idx_users_oidc_subject_unique', note: 'UNIQUE WHERE (oidc_subject <> \'\'::text)']
+    username [unique, name: 'idx_users_username']
+  }
+
+  Note: 'Accounts and their global permissions. Only maps.owner_id references id; everything else references username.'
+}
+
+Table groups {
+  id uuid [pk]
+  name text [not null]
+  can_create boolean [default: false, not null]
+  can_edit boolean [default: false, not null]
+  can_delete boolean [default: false, not null]
+  can_edit_geo_objects boolean [default: false, not null]
+  can_delete_geo_objects boolean [default: false, not null]
+  can_view_all boolean [default: false, not null]
+  can_view_all_versions boolean [default: false, not null]
+  is_admin boolean [default: false, not null]
+  oidc_group_claim text [default: '', not null]
+  created_at timestamptz [default: `now()`, not null]
+  updated_at timestamptz [default: `now()`, not null]
+  created_by text [not null]
+  updated_by text [not null]
+
+  indexes {
+    name [unique, name: 'idx_groups_name']
+    oidc_group_claim [name: 'idx_groups_oidc_claim', note: 'UNIQUE WHERE (oidc_group_claim <> \'\'::text)']
+  }
+
+  Note: 'Permission groups, optionally filled from an OIDC group claim.'
+}
+
+Table group_members {
+  group_id uuid [not null]
+  username text [not null]
+  synced_at timestamptz [default: `now()`, not null]
+
+  indexes {
+    (group_id, username) [pk]
+    username [name: 'idx_group_members_username']
+  }
+
+  Note: 'Users of a group.'
+}
+
+Table map_permissions {
+  map_uuid uuid [not null]
+  username text [not null]
+  can_view boolean [default: false, not null]
+  can_edit boolean [default: false, not null]
+  can_delete boolean [default: false, not null]
+  can_edit_geo_objects boolean [default: false, not null]
+  can_delete_geo_objects boolean [default: false, not null]
+  can_view_all_versions boolean [default: false, not null]
+  granted_at timestamptz [default: `now()`, not null]
+  granted_by text [not null]
+
+  indexes {
+    (map_uuid, username) [pk]
+  }
+
+  Note: 'Permissions of a user on a map.'
+}
+
+Table group_map_permissions {
+  map_uuid uuid [not null]
+  group_id uuid [not null]
+  can_view boolean [default: false, not null]
+  can_edit boolean [default: false, not null]
+  can_delete boolean [default: false, not null]
+  can_edit_geo_objects boolean [default: false, not null]
+  can_delete_geo_objects boolean [default: false, not null]
+  can_view_all_versions boolean [default: false, not null]
+  granted_at timestamptz [default: `now()`, not null]
+  granted_by text [not null]
+
+  indexes {
+    (map_uuid, group_id) [pk]
+  }
+
+  Note: 'Permissions of a group on a map.'
+}
+
+// ---- sync ----
+
+Table sync_remotes {
+  id uuid [pk]
+  name text [not null]
+  base_url text [not null]
+  poll_interval_sec bigint [default: 300, not null]
+  enabled boolean [default: true, not null]
+  sync_all_maps boolean [default: true, not null]
+  sync_new_maps boolean [default: false, not null]
+  sync_geo_objects boolean [default: false, not null]
+  last_sync_at timestamptz
+  last_sync_status text [default: '', not null]
+  last_sync_error text [default: '', not null]
+  created_at timestamptz [default: `now()`, not null]
+  updated_at timestamptz [default: `now()`, not null]
+  created_by text [not null]
+  updated_by text [not null]
+
+  Note: 'Other tile servers this instance syncs maps from.'
+}
+
+Table sync_remote_maps {
+  remote_id uuid [not null]
+  map_uuid uuid [not null, note: 'UUID of the map on the remote; no foreign key, as the map need not exist here']
+  created_at timestamptz [default: `now()`, not null]
+
+  indexes {
+    (remote_id, map_uuid) [pk]
+  }
+
+  Note: 'The maps chosen for a remote.'
+}
+
+Table address_sync_states {
+  map_uuid uuid [pk]
+  last_sync_at timestamptz [not null]
+  status text [not null]
+  message text [default: '', not null]
+  synced bigint [default: 0, not null]
+  skipped bigint [default: 0, not null]
+
+  Note: 'Outcome of the last push of a map to the address server.'
+}
+
+// ---- auth ----
+
+Table api_keys {
+  id uuid [pk]
+  public_key_pem text [default: '', not null]
+  username text [not null]
+  name text [default: '', not null]
+  created_at timestamptz [default: `now()`, not null]
+  created_by text [not null]
+  last_used_at timestamptz
+  revoked_at timestamptz
+  scoped boolean [default: false, not null]
+
+  indexes {
+    username [name: 'idx_api_keys_username']
+  }
+
+  Note: 'Public keys clients sign their JWTs with; id is the kid.'
+}
+
+Table api_key_scopes {
+  api_key_id uuid [not null]
+  map_uuid uuid [not null]
+  versions "text[]"
+  granted_at timestamptz [default: `now()`, not null]
+
+  indexes {
+    (api_key_id, map_uuid) [pk]
+    api_key_id [name: 'idx_api_key_scopes_api_key']
+  }
+
+  Note: 'Maps a scoped API key may use. versions empty or NULL: every version.'
+}
+
+Table api_tokens {
+  id uuid [pk]
+  owner text [not null]
+  owner_kind text [not null]
+  name text [not null]
+  hash bytea [not null, unique]
+  hint text [not null]
+  created_by text [not null]
+  created_at timestamptz [default: `now()`, not null]
+  expires_at timestamptz
+  last_used_at timestamptz
+  revoked_at timestamptz
+
+  indexes {
+    owner [name: 'api_tokens_owner_active', note: 'WHERE (revoked_at IS NULL)']
+  }
+
+  checks {
+    `((owner_kind = 'service'::text) = (owner ~~ 'service:%'::text))` [name: 'api_tokens_check']
+    `(length(hash) = 32)` [name: 'api_tokens_hash_check']
+    `((name <> ''::text) AND (length(name) <= 200))` [name: 'api_tokens_name_check']
+    `(owner_kind = ANY (ARRAY['user'::text, 'service'::text]))` [name: 'api_tokens_owner_kind_check']
+  }
+
+  Note: 'Static API tokens (tmd-kit). Only the SHA-256 of a token is stored. owner is a username or service:<name>, not a foreign key.'
+}
+
+Table mcp_tokens {
+  id uuid [pk]
+  owner text [not null]
+  owner_kind text [not null]
+  name text [not null]
+  hash bytea [not null, unique]
+  hint text [not null]
+  created_by text [not null]
+  created_at timestamptz [default: `now()`, not null]
+  expires_at timestamptz
+  last_used_at timestamptz
+  revoked_at timestamptz
+
+  indexes {
+    owner [name: 'mcp_tokens_owner_active', note: 'WHERE (revoked_at IS NULL)']
+  }
+
+  checks {
+    `((owner_kind = 'service'::text) = (owner ~~ 'service:%'::text))` [name: 'mcp_tokens_check']
+    `(length(hash) = 32)` [name: 'mcp_tokens_hash_check']
+    `((name <> ''::text) AND (length(name) <= 200))` [name: 'mcp_tokens_name_check']
+    `(owner_kind = ANY (ARRAY['user'::text, 'service'::text]))` [name: 'mcp_tokens_owner_kind_check']
+  }
+
+  Note: 'Static MCP tokens (tmd-kit). Only the SHA-256 of a token is stored. owner is a username or service:<name>, not a foreign key.'
+}
+
+Table mcp_token_scopes {
+  token_id uuid [not null]
+  scope text [not null]
+
+  indexes {
+    (token_id, scope) [pk]
+  }
+
+  checks {
+    `(scope <> ''::text)` [name: 'mcp_token_scopes_scope_check']
+  }
+
+  Note: 'What an MCP token may do.'
+}
+
+Table provider_logouts {
+  id text [pk]
+  issuer text [not null]
+  subject text [default: '', not null]
+  sid text [default: '', not null]
+  issued_at timestamptz [not null]
+  origin text [not null]
+  received_at timestamptz [default: `now()`, not null]
+  announced_at timestamptz
+
+  indexes {
+    issued_at [name: 'idx_provider_logouts_issued_at']
+  }
+
+  Note: 'Back-channel logouts of the OpenID provider, received here or announced by another service. announced_at NULL: still to announce (outbox).'
+}
+
+// ---- audit ----
+
+Table audit_logs {
+  id bigint [pk, increment]
+  occurred_at timestamptz [default: `now()`, not null]
+  actor text [not null]
+  action text [not null]
+  entity_type text [not null]
+  entity_id text [default: '', not null]
+  detail text [default: '', not null]
+
+  indexes {
+    actor [name: 'idx_audit_logs_actor']
+    (entity_type, entity_id) [name: 'idx_audit_logs_entity']
+    (`occurred_at DESC`, `id DESC`) [name: 'idx_audit_logs_occurred_at']
+  }
+
+  Note: 'Who changed what. entity_id is not a foreign key.'
+}
+
+// ---- relationships ----
+
+Ref: maps.owner_id > users.id
+Ref: maps.sync_remote_id > sync_remotes.id [delete: set null]
+Ref: map_versions.map_uuid > maps.uuid [delete: cascade]
+Ref: map_version_aliases.map_uuid > maps.uuid [delete: cascade]
+Ref: map_version_aliases.(map_uuid, version) > map_versions.(map_uuid, version) [delete: cascade]
+Ref: map_version_layers.(map_uuid, version) > map_versions.(map_uuid, version) [delete: cascade]
+Ref: upload_sessions.map_uuid > maps.uuid [delete: cascade]
+Ref: geo_objects.(map_uuid, version) > map_versions.(map_uuid, version) [delete: cascade]
+Ref: geo_object_groups.(map_uuid, version) > map_versions.(map_uuid, version) [delete: cascade]
+Ref: geo_object_group_members.(map_uuid, version, group_name) > geo_object_groups.(map_uuid, version, name) [delete: cascade]
+Ref: geo_object_group_members.geo_object_uuid > geo_objects.uuid [delete: cascade]
+Ref: group_members.group_id > groups.id [delete: cascade]
+Ref: group_members.username > users.username [delete: cascade]
+Ref: map_permissions.map_uuid > maps.uuid [delete: cascade]
+Ref: map_permissions.username > users.username [delete: cascade]
+Ref: group_map_permissions.group_id > groups.id [delete: cascade]
+Ref: group_map_permissions.map_uuid > maps.uuid [delete: cascade]
+Ref: sync_remote_maps.remote_id > sync_remotes.id [delete: cascade]
+Ref: address_sync_states.map_uuid - maps.uuid [delete: cascade]
+Ref: api_keys.username > users.username [delete: cascade]
+Ref: api_key_scopes.api_key_id > api_keys.id [delete: cascade]
+Ref: api_key_scopes.map_uuid > maps.uuid [delete: cascade]
+Ref: mcp_token_scopes.token_id > mcp_tokens.id [delete: cascade]
+
+TableGroup maps {
+  maps
+  map_versions
+  map_version_aliases
+  map_version_layers
+  upload_sessions
+}
+
+TableGroup geo_objects {
+  geo_objects
+  geo_object_groups
+  geo_object_group_members
+}
+
+TableGroup users_and_permissions {
+  users
+  groups
+  group_members
+  map_permissions
+  group_map_permissions
+}
+
+TableGroup sync {
+  sync_remotes
+  sync_remote_maps
+  address_sync_states
+}
+
+TableGroup auth {
+  api_keys
+  api_key_scopes
+  api_tokens
+  mcp_tokens
+  mcp_token_scopes
+  provider_logouts
+}
+
+TableGroup audit {
+  audit_logs
+}

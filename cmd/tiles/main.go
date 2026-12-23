@@ -19,8 +19,10 @@ import (
 	"github.com/google/uuid"
 	"nilswitt.dev/tmd-kit/buildinfo"
 	"nilswitt.dev/tmd-kit/health"
+	"nilswitt.dev/tmd-kit/instance"
 	"nilswitt.dev/tmd-kit/logging"
 	"nilswitt.dev/tmd-kit/logout"
+	"nilswitt.dev/tmd-kit/offlinepass"
 	"nilswitt.dev/tmd-kit/oidcauth"
 	"nilswitt.dev/tmd-kit/serverid"
 	"nilswitt.dev/tmd-kit/serverkey"
@@ -36,7 +38,6 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/oidc"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/sync"
-	"nilswitt.dev/tmd-tiles/internal/infrastructure/tilearchive"
 	"nilswitt.dev/tmd-tiles/internal/usecase/access"
 	"nilswitt.dev/tmd-tiles/internal/usecase/events"
 )
@@ -70,30 +71,37 @@ func fatal(msg string, err error) {
 	os.Exit(1)
 }
 
-// startAddressSync returns nil when no address server is configured or to
-// be discovered. Otherwise it starts pushing geo objects until ctx is done;
-// a discovered address server is used once it has been found.
-func startAddressSync(ctx context.Context, cfg config.Address, st *postgres.Store, hub *events.Hub, serverUUID uuid.UUID) *addresssync.Client {
+// newAddressClient returns nil when no address server is configured or to be
+// discovered. A discovered one is used once it has been found.
+func newAddressClient(cfg config.Address) *addresssync.Client {
 	if cfg.URL == "" && !cfg.Discover {
 		return nil
 	}
-
-	client := addresssync.NewClient(cfg.URL, cfg.Token)
-	syncer := addresssync.NewSyncer(addresssync.SyncerConfig{
-		Store:    st,
-		Remote:   client,
-		Hub:      hub,
-		ServerID: serverUUID,
-		Interval: cfg.SyncInterval,
-	})
-
-	go syncer.Run(ctx)
 
 	if cfg.Discover {
 		slog.Info("address server to be found by service discovery")
 	} else {
 		slog.Info("address server configured", "address_url", cfg.URL)
 	}
+
+	return addresssync.NewClient(cfg.URL, cfg.Token)
+}
+
+// startAddressSync pushes geo objects to the address server, if there is one,
+// until ctx is done.
+func startAddressSync(ctx context.Context, cfg config.Address, st *postgres.Store, hub *events.Hub, serverUUID uuid.UUID) *addresssync.Client {
+	client := newAddressClient(cfg)
+	if client == nil {
+		return nil
+	}
+
+	go addresssync.NewSyncer(addresssync.SyncerConfig{
+		Store:    st,
+		Remote:   client,
+		Hub:      hub,
+		ServerID: serverUUID,
+		Interval: cfg.SyncInterval,
+	}).Run(ctx)
 
 	return client
 }
@@ -159,27 +167,12 @@ func run(cfg *config.Config) error {
 	hub := events.NewHub()
 	st.SetPublisher(hub)
 
-	go func() {
-		if err := tilearchive.EnsureTileIndexes(cfg.DataRoot, cfg.Archives.Perms()); err != nil {
-			slog.Error("failed to backfill tile indexes", "error", err)
-		}
-	}()
+	repl, err := openReplication(ctx, cfg, st, hub)
+	if err != nil {
+		return err
+	}
 
-	go func() {
-		if err := handler.BackfillMapVersionBounds(ctx, st, cfg.DataRoot); err != nil {
-			slog.Error("failed to backfill map version bounds", "error", err)
-		}
-	}()
-
-	go pruneAuditLogs(ctx, st, cfg.AuditLogRetention)
-	go sweepUploads(ctx, st, cfg.DataRoot)
-
-	syncManager := sync.NewManager(st, cfg.DataRoot, cfg.Archives.Perms(), serverPrivateKey, serverUUID)
-	go syncManager.Start(ctx)
-
-	addressServer := startAddressSync(ctx, cfg.Address, st, hub, serverUUID)
-
-	if err := startDiscovery(ctx, cfg, serverUUID, addressServer); err != nil {
+	if err := ensureOIDCAdminGroup(ctx, st, cfg); err != nil {
 		return err
 	}
 
@@ -188,12 +181,19 @@ func run(cfg *config.Config) error {
 		return err
 	}
 
+	repl.logouts = authn.logouts
+
+	syncManager := sync.NewManager(st, cfg.DataRoot, cfg.Archives.Perms(), serverPrivateKey, serverUUID)
+	addressServer := startBackground(ctx, cfg, repl, syncManager, serverUUID)
+
+	if err := startDiscovery(ctx, cfg, serverUUID, addressServer); err != nil {
+		return err
+	}
+
 	tokenServices, err := kittokens.NewServices(st.Pool(), st, access.New(st).UserCanViewMapID, slog.Default())
 	if err != nil {
 		return err
 	}
-
-	startUserEvents(ctx, cfg.Logout.AMQPURL, st, cfg.InstanceName)
 
 	spaHandler, err := spa.Handler(frontend.DistFS, authn.providerOrigins())
 	if err != nil {
@@ -201,12 +201,10 @@ func run(cfg *config.Config) error {
 	}
 
 	ready := health.NewReadiness(serverUUID.String(), health.Check{Name: "database", Check: st.Ping})
-	status := health.NewStatus(buildinfo.Get(), serverUUID.String()).
-		With("instance_name", func(context.Context) any { return cfg.InstanceName })
 
 	routes := httpdelivery.New(httpdelivery.Deps{
 		Ready:         ready,
-		Status:        status,
+		Status:        newStatus(cfg, serverUUID, repl),
 		Store:         st,
 		UIConfig:      uiConfig(cfg.OIDC),
 		Logouts:       authn.logouts,
@@ -215,6 +213,8 @@ func run(cfg *config.Config) error {
 		MCPTokens:     kittokens.NewMCPTokens(tokenServices.MCP, st),
 		Tokens:        tokenServices,
 		AdminGroup:    cfg.OIDC.AdminGroup,
+		Replica:       repl.node.Handler(),
+		ReadOnly:      repl.node.ReadOnly(),
 		SyncManager:   syncManager,
 		SyncAllowHTTP: cfg.SyncAllowHTTP,
 		Hub:           hub,
@@ -235,6 +235,18 @@ func run(cfg *config.Config) error {
 	})
 
 	return serve(ctx, newHTTPServer(cfg.HTTPAddr, routes), ready, syncManager, hub, cfg.InstanceName, serverUUID)
+}
+
+func newStatus(cfg *config.Config, serverUUID uuid.UUID, repl *replication) *health.Status {
+	status := health.NewStatus(buildinfo.Get(), serverUUID.String()).
+		With("instance_name", func(context.Context) any { return cfg.InstanceName }).
+		With("replica", repl.node.StatusFields)
+
+	if repl.files != nil {
+		status = status.With("versions_missing", repl.files.Missing)
+	}
+
+	return status
 }
 
 func newHTTPServer(addr string, handler http.Handler) *http.Server {
@@ -294,19 +306,15 @@ func initStore(ctx context.Context, cfg *config.Config) (*postgres.Store, error)
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
 
-	if err := ensureOIDCAdminGroup(ctx, st, cfg.OIDC.AdminGroup); err != nil {
-		st.Close()
-
-		return nil, err
-	}
-
 	return st, nil
 }
 
 // ensureOIDCAdminGroup runs on every startup so the configuration stays
 // authoritative even if the flag was cleared in the UI.
-func ensureOIDCAdminGroup(ctx context.Context, st *postgres.Store, adminGroup string) error {
-	if adminGroup == "" {
+func ensureOIDCAdminGroup(ctx context.Context, st *postgres.Store, cfg *config.Config) error {
+	adminGroup := cfg.OIDC.AdminGroup
+	// The groups of a cache are the cloud's.
+	if adminGroup == "" || cfg.Instance.ReadOnly() {
 		return nil
 	}
 
@@ -347,15 +355,36 @@ func newAuthenticators(ctx context.Context, cfg *config.Config, st *postgres.Sto
 		return authenticators{}, fmt.Errorf("init oidc verifier: %w", err)
 	}
 
-	logouts, err := startLogouts(ctx, cfg.Logout, verifier, st, hub, cfg.InstanceName)
+	logouts, err := startLogouts(ctx, cfg, verifier, st, hub)
 	if err != nil {
 		return authenticators{}, err
 	}
 
-	accessTokens := oidc.NewAccessTokenAuthenticator(verifier, cfg.OIDC.Issuers(), cfg.OIDC.Options().GroupsClaim, st)
+	accessTokens, err := newAccessTokens(cfg, verifier, st)
+	if err != nil {
+		return authenticators{}, err
+	}
+
 	accessTokens.SetRevocations(logouts)
 
 	return authenticators{logouts: logouts, accessTokens: accessTokens, endpoints: verifier.Endpoints()}, nil
+}
+
+// newAccessTokens accepts the provider's access tokens, and at a cache the
+// cloud's offline passes.
+func newAccessTokens(cfg *config.Config, verifier *oidcauth.Verifier, st *postgres.Store) (*oidc.AccessTokenAuthenticator, error) {
+	issuers, groupsClaim := cfg.OIDC.Issuers(), cfg.OIDC.Options().GroupsClaim
+
+	if !cfg.Instance.ReadOnly() {
+		return oidc.NewAccessTokenAuthenticator(verifier, issuers, groupsClaim, st), nil
+	}
+
+	passes, err := instance.NewTokenVerifier(&cfg.Instance, verifier)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // names the variable
+	}
+
+	return oidc.NewAccessTokenAuthenticator(passes, append(issuers, offlinepass.TokenIssuer), groupsClaim, oidc.ReadOnlyAccounts{Accounts: st}), nil
 }
 
 // uiConfig is the public client the web UI signs in with.

@@ -110,7 +110,7 @@ func routedOperations(t *testing.T) (routed, anyMethod map[string]bool) {
 		Ready:  health.NewReadiness("test"),
 		Status: health.NewStatus(buildinfo.Info{Version: "v1.0.0"}, "test"),
 		Hub:    events.NewHub(), SPA: http.NotFoundHandler(), ServerUUID: uuid.New(),
-		Tokens: services,
+		Tokens: services, Replica: http.NotFoundHandler(),
 	})
 
 	routed, anyMethod = map[string]bool{}, map[string]bool{}

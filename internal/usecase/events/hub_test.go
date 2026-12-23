@@ -172,3 +172,18 @@ func TestDisconnectUserClosesOnlyThatUsersSubscriptions(t *testing.T) {
 		t.Errorf("bob's subscription: %v", err)
 	}
 }
+
+func TestPublishedResyncPassesFilters(t *testing.T) {
+	t.Parallel()
+
+	h := NewHub()
+	s := h.Subscribe(func(context.Context, domain.Event) bool { return false })
+
+	defer s.Close()
+
+	h.Publish(domain.Event{Type: domain.TypeResync})
+
+	if ev := next(t, s); ev.Type != domain.TypeResync {
+		t.Errorf("got %+v, want a resync", ev)
+	}
+}

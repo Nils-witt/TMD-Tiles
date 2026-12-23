@@ -137,6 +137,33 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Status" }
 
+  /api/replica/{path}:
+    get:
+      tags: [health]
+      summary: Change log and archives for read-only caches
+      description: >-
+        Served with `INSTANCE_ROLE` only, to the registered instances, which
+        sign their requests. The format is tmd-kit's (`replica`) and not
+        meant for other clients. A cache (`INSTANCE_ROLE=cache`) answers 403
+        with the problem type `urn:universam:problem:read-only-instance` to
+        every request that is not a GET, HEAD or OPTIONS.
+      security: []
+      parameters:
+        - name: path
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: The status, batches, a snapshot or an archive.
+          content:
+            application/json:
+              schema: { type: object }
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "401":
+          description: Not signed by a registered instance.
+
   /ui-config:
     get:
       tags: [auth]
@@ -3644,6 +3671,12 @@ components:
         go_version: { type: string }
         instance: { type: string, description: The server UUID of the answering instance. }
         instance_name: { type: string, description: The INSTANCE_NAME shown in the UI. }
+        replica:
+          type: object
+          nullable: true
+          description: How far this server is in the change log of the read-only caches; null without an INSTANCE_ROLE.
+          additionalProperties: true
+        versions_missing: { type: integer, description: 'At a read-only cache: the versions without tiles yet.' }
     Problem:
       type: object
       description: RFC 9457 problem details.

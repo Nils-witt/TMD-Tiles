@@ -49,6 +49,11 @@ sign-in, callback or refresh routes of its own. The UI's own routes are
   the UI to connect only to this origin and to the provider's (`OIDC_ISSUER`
   and the token endpoint it publishes), which the UI needs to sign in and
   renew its token.
+- **With `INSTANCE_ROLE`, pass `/api/replica/` through** with its
+  `Authorization` and `Range` headers, a read timeout above 30 s (`/batches`
+  waits for changes), and no authentication, response size limit or buffering
+  to disk of the proxy's own: whole tile archives go through it. The
+  [caches](../operations/caches.md) sign their requests.
 - **Preserve `Host`, pass `OPTIONS` through, and add no `Access-Control-*`
   headers**: the server answers CORS itself (`CORS_ALLOWED_ORIGINS`).
 - **Rate limit** (below).

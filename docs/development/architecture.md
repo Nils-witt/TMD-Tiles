@@ -51,6 +51,8 @@ missing or invalid one. `run` then starts the server in this order:
    sign in.
 3. Creates the `events.Hub` and attaches it to the store as its publisher. This has to happen before anything else
    uses the store.
+   With an `INSTANCE_ROLE`, `cmd/tiles/replica.go` then opens the tmd-kit `instance` node. At a
+   [read-only cache](../operations/caches.md) steps 4 and 5 are left out: it only follows the cloud.
 4. Starts two backfills in the background. `tilearchive.EnsureTileIndexes` writes any missing `index.json` and
    version archives, and `handler.BackfillMapVersionBounds` computes any missing version bounds. Also starts the
    upload sweeper (`cmd/tiles/uploads.go`, see [Tile storage](#tile-storage)).
@@ -188,7 +190,9 @@ hand-written SQL.
   <map uuid>/<version>/z/x/y.png   extracted tiles
   <map uuid>/<version>/index.json  list of every tile in the version
   archives/<map uuid>_<version>.zip  pre-built download archive
+  archives/<map uuid>_<version>.sha256  at a read-only cache: the version is complete
   uploads/<upload id>.part         the data of a resumable upload so far
+  uploads/<sha256>.part            at a read-only cache: the archive downloaded so far
 ```
 
 An upload (`POST /maps/{id}/upload`, [`upload.go`](https://github.com/Nils-witt/TMD-Tiles/blob/main/internal/delivery/http/handler/upload.go)) follows these steps:
@@ -368,6 +372,7 @@ rewrite of the handlers rather than a move, and is left for later.
 | `internal/usecase/mapdata` | Deleting maps and versions across rows and files |
 | `internal/infrastructure/postgres` | Postgres persistence, schema migration (`migrations/`), read caches |
 | `internal/infrastructure/tilearchive` | Disk layout, extraction, tile index, bounds, archives, copies |
+| `internal/infrastructure/tilereplica` | Hashing the archives for the [read-only caches](../operations/caches.md), and getting them there |
 | `internal/infrastructure/uploadparts` | The part files of resumable uploads under `<data-root>/uploads/` |
 | `internal/infrastructure/kittokens` | tmd-kit's API and MCP tokens for this server: the scope catalogue, the `Authorizer`, owner to account |
 | `internal/infrastructure/oidc` | OIDC access tokens, account provisioning, group sync |

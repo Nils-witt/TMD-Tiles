@@ -47,6 +47,8 @@ type Store struct {
 
 	// publisher is nil until SetPublisher, discarding events.
 	publisher events.Publisher
+	// readOnly is SetReadOnly.
+	readOnly bool
 }
 
 // NewStore connects to dsn and pings it.
@@ -91,6 +93,11 @@ func NewStore(ctx context.Context, dsn string) (*Store, error) {
 func (s *Store) SetPublisher(p events.Publisher) {
 	s.publisher = p
 }
+
+// SetReadOnly is for a read-only cache. It drops what a read would store to save
+// work later: the rows are the cloud's. Call it before sharing s. It does not
+// refuse other writes, which the requests' routes do.
+func (s *Store) SetReadOnly() { s.readOnly = true }
 
 // PublishEvent never blocks or fails: like the audit log, notification must not
 // turn an applied change into an error.

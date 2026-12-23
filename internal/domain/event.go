@@ -4,7 +4,8 @@ const (
 	// TypeChange announces that one entity changed.
 	TypeChange = "change"
 	// TypeResync tells a client its buffer overflowed and it should refetch
-	// everything it displays.
+	// everything it displays. A read-only cache also sends it when changes
+	// arrived from the cloud.
 	TypeResync = "resync"
 )
 

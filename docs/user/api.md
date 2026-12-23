@@ -27,4 +27,4 @@ The `/ws` WebSocket pushes change notices, filtered by permission, so clients ca
 
 ## Health
 
-`GET /health`, `GET /ready` and `GET /api/status` (version, commit, build time, instance) answer without a token. `GET /version` reports the server's UUID and whether an address server is available.
+`GET /health`, `GET /ready` and `GET /api/status` (version, commit, build time, instance, and the state of [read-only caches](../operations/caches.md)) answer without a token. `GET /version` reports the server's UUID and whether an address server is available.

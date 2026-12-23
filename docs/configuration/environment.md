@@ -31,6 +31,7 @@ and the server refuses to start when a value is missing or invalid, naming the v
 | `OIDC_TRUSTED_ISSUERS` | – | Comma-separated issuers of other applications whose access tokens (for `OIDC_AUDIENCE`) get full access |
 | `OIDC_READONLY_ISSUERS` | – | Comma-separated issuers whose access tokens, for any audience, may only make GET and HEAD requests, never on admin routes or token management. In the TMD stack, Universam's (the SPA's) |
 | `OIDC_DISCOVERY_TIMEOUT` | `15s` | How long the discovery of every issuer at startup may take |
+| `OIDC_CACHE_DIR` | – | Keeps the discovery documents and signing keys, so the server starts while the provider can't be reached. On a cache it defaults to `KEYS_DIR/oidc`. Whoever can write there can forge tokens |
 | `ADMIN_GROUP` | – | Groups claim value whose members are admins and may issue service account tokens |
 | `AMQP_URL` | – | RabbitMQ `amqp://user:pass@host:5672/vhost` (or `amqps://`). Shares OIDC back-channel logouts with the other services (the API, address-serv): the logouts this server receives are published, and the ones they receive applied here. Also consumes the users the API disables (fanout exchange `tmd.users`, durable queue `tmd.users.tiles`) and revokes their API and MCP tokens. Empty: logouts stay on this server, and disabled users' tokens keep working until their account is deleted here |
 | `AMQP_LOGOUT_EXCHANGE` | `oidc.logout` | Fanout exchange every service publishes its logouts to; the same everywhere |
@@ -43,6 +44,14 @@ and the server refuses to start when a value is missing or invalid, naming the v
 | `ADDRESS_TOKEN` | – | Static API token (`tmd_address_api_…`) used on the address server; required with `ADDRESS_URL` |
 | `ADDRESS_ALLOW_HTTP` | off | Allow a plain `http://` address server URL, configured or found by service discovery (by default only `https://`) |
 | `ADDRESS_SYNC_INTERVAL` | `15m` | How often every map with address sync on is pushed in full (at least `1m`); changes are also pushed as they happen |
+| `INSTANCE_ROLE` | – | `cloud` or `cache`, in a stack with [read-only caches](../operations/caches.md) |
+| `INSTANCE_KEYS_DIR` | – | The API's `KEYS_DIR`, mounted read-only. Required with a role |
+| `INSTANCE_API_URL` | – | Where this server reaches the API of its own stack, e.g. `http://api:8080`. Required with a role |
+| `CLOUD_URL` | – | The origin of the cloud's tmd-tiles. Required on a cache, like the next two |
+| `CLOUD_SERVER_ID` | – | The server ID the cloud's API logs at startup |
+| `CLOUD_PUBLIC_KEY_FILE` | – | A PEM file with the public key the cloud's API logs at startup |
+| `REPLICA_ALLOW_HTTP` | `false` | Lets a cache follow `http://` URLs, for development: the data crosses the network readable |
+| `REPLICA_FILES_MIN_RATE` | `128` | KiB per second below which a cache pauses getting tiles, so that a weak link stays free for the changes; `0` never pauses |
 
 The variables of earlier versions (`PORT`, `ADDRESS_SERVER_*`, `OIDC_ISSUER_URL`, `OIDC_ACCESS_TOKEN_*`,
 `OIDC_ADMIN_GROUP`) are not read; the server logs a warning naming each one still set. [Upgrading](../operations/upgrading.md)

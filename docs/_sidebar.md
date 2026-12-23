@@ -22,6 +22,7 @@
 - Operations
   - [Docker](/operations/docker.md)
   - [Backup and restore](/operations/backup.md)
+  - [Read-only caches](/operations/caches.md)
   - [Upgrading from tileserve-go](/operations/upgrading.md)
 
 - Development

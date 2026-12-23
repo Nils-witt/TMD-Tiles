@@ -30,6 +30,10 @@ func (s *Store) GetMapVersionBounds(ctx context.Context, id uuid.UUID, version s
 // SetMapVersionBounds backfills versions recorded before bounds were stored. It
 // returns ErrMapVersionNotFound.
 func (s *Store) SetMapVersionBounds(ctx context.Context, id uuid.UUID, version string, bounds domain.MapVersionBounds) error {
+	if s.readOnly {
+		return nil
+	}
+
 	tag, err := s.db.Exec(ctx, `UPDATE map_versions SET bounds = $3 WHERE map_uuid = $1 AND version = $2`, id, version, bounds)
 	if err != nil {
 		return fmt.Errorf("set map version bounds: %w", err)

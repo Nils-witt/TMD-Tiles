@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"nilswitt.dev/tmd-kit/health"
+	"nilswitt.dev/tmd-kit/instance"
 
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/auth/jwt"
@@ -48,7 +49,12 @@ type Deps struct {
 	Tokens    kittokens.Services
 	// AdminGroup is the groups claim value whose members manage service
 	// accounts' tokens.
-	AdminGroup  string
+	AdminGroup string
+	// Replica serves the change log to the read-only caches; nil without an
+	// instance role.
+	Replica http.Handler
+	// ReadOnly makes this a read-only cache, which refuses every write.
+	ReadOnly    bool
 	SyncManager *sync.Manager
 	// SyncAllowHTTP lets sync remotes be added with a plain http:// base URL.
 	SyncAllowHTTP bool
@@ -79,8 +85,12 @@ type Deps struct {
 // panics if a route conflicts with another; TestNew catches that before it
 // ships.
 func New(d Deps) http.Handler {
-	engine := newRouteTable(d)
-	cors := httputil.CORS(d.CORSAllowedOrigins, corsExcludedPaths, engine)
+	var table http.Handler = newRouteTable(d)
+	if d.ReadOnly {
+		table = instance.RefuseWrites(table, nil)
+	}
+
+	cors := httputil.CORS(d.CORSAllowedOrigins, corsExcludedPaths, table)
 
 	return requestlog.Middleware(slog.Default(), d.TrustedProxies, httputil.SecurityHeaders(cors))
 }
@@ -95,6 +105,11 @@ func newRouteTable(d Deps) *gin.Engine {
 
 	health.Register(engine, d.Ready, d.Status)
 	r.register()
+
+	if d.Replica != nil {
+		// It checks the signature of the requests itself.
+		engine.GET(instance.Path+"/*path", gin.WrapH(d.Replica))
+	}
 
 	return engine
 }

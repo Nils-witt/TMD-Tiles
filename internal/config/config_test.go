@@ -355,3 +355,23 @@ func TestSubnetsUnmarshalText(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadCache(t *testing.T) {
+	t.Parallel()
+
+	environ := with(map[string]string{
+		"INSTANCE_ROLE": "cache", "INSTANCE_KEYS_DIR": "/keys", "INSTANCE_API_URL": "http://api:8080", "KEYS_DIR": "/data/keys",
+		"CLOUD_URL": "https://tiles.example.com", "CLOUD_SERVER_ID": "0190a3f0-0000-7000-8000-000000000000", "CLOUD_PUBLIC_KEY_FILE": "/cloud.pem",
+	})
+
+	// It must start without the provider.
+	if c, err := load(environ); err != nil || !c.Instance.ReadOnly() || c.OIDC.CacheDir != "/data/keys/oidc" {
+		t.Errorf("load: %+v, cache dir %q, %v", c.Instance, c.OIDC.CacheDir, err)
+	}
+
+	environ["REPLICA_FILES_MIN_RATE"] = "-1"
+
+	if _, err := load(environ); err == nil {
+		t.Error("load took a negative REPLICA_FILES_MIN_RATE")
+	}
+}

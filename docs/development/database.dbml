@@ -6,7 +6,7 @@
 
 Project tmd_tiles {
   database_type: 'PostgreSQL'
-  Note: 'Left out: the version tables of goose. DBML has no partial indexes, so their condition is in the note of the index; a partial unique index is not marked unique.'
+  Note: 'Left out: the version tables of goose, and the tables of tmd-kit replica (replica_*), which a server with an INSTANCE_ROLE has. DBML has no partial indexes, so their condition is in the note of the index; a partial unique index is not marked unique.'
 }
 
 // ---- maps ----
@@ -76,6 +76,25 @@ Table map_version_layers {
   }
 
   Note: 'GeoJSON layers of a map version.'
+}
+
+Table map_version_archives {
+  map_uuid uuid [not null]
+  version text [not null]
+  sha256 text [not null]
+  size bigint [not null]
+  modified_at timestamptz [not null]
+
+  indexes {
+    (map_uuid, version) [pk]
+    sha256 [name: 'idx_map_version_archives_sha256']
+  }
+
+  checks {
+    `(length(sha256) = 64)` [name: 'map_version_archives_sha256_check']
+  }
+
+  Note: 'The digest of each version\'s archive file, by which the read-only caches get it. Filled in the background at the cloud; size and modified_at are the file\'s when it was hashed.'
 }
 
 Table upload_sessions {
@@ -454,6 +473,7 @@ Ref: maps.owner_id > users.id
 Ref: maps.sync_remote_id > sync_remotes.id [delete: set null]
 Ref: map_versions.map_uuid > maps.uuid [delete: cascade]
 Ref: map_version_aliases.map_uuid > maps.uuid [delete: cascade]
+Ref: map_version_archives.(map_uuid, version) > map_versions.(map_uuid, version) [delete: cascade]
 Ref: map_version_aliases.(map_uuid, version) > map_versions.(map_uuid, version) [delete: cascade]
 Ref: map_version_layers.(map_uuid, version) > map_versions.(map_uuid, version) [delete: cascade]
 Ref: upload_sessions.map_uuid > maps.uuid [delete: cascade]
@@ -479,6 +499,7 @@ TableGroup maps {
   map_versions
   map_version_aliases
   map_version_layers
+  map_version_archives
   upload_sessions
 }
 

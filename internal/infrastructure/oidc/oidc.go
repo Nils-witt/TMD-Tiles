@@ -30,6 +30,23 @@ type Accounts interface {
 	SyncGroupMembershipByOIDCClaims(ctx context.Context, username string, claimValues []string) error
 }
 
+// ReadOnlyAccounts are the accounts of a read-only cache: the cloud's, which it
+// neither adds to nor changes.
+type ReadOnlyAccounts struct {
+	Accounts
+}
+
+// CreateOIDCUser returns domain.ErrUserNotFound: who never used the cloud's
+// tile server has no account here.
+func (ReadOnlyAccounts) CreateOIDCUser(context.Context, string, string, string) (domain.UserRecord, error) {
+	return domain.UserRecord{}, domain.ErrUserNotFound
+}
+
+// SyncGroupMembershipByOIDCClaims leaves the groups as the cloud has them.
+func (ReadOnlyAccounts) SyncGroupMembershipByOIDCClaims(context.Context, string, []string) error {
+	return nil
+}
+
 // resolveOIDCUsername matches the subject regardless of issuer (see
 // postgres.FindUserByOIDCSubject) and provisions an account for a new one.
 // Groups are only synced if syncGroups is set, since a token may not carry

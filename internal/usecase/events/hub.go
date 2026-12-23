@@ -35,7 +35,8 @@ func NewHub() *Hub {
 	return &Hub{subs: make(map[*Subscription]struct{})}
 }
 
-// Publish defaults an unset Type to TypeChange.
+// Publish defaults an unset Type to TypeChange. A TypeResync goes to every
+// subscriber, past the filters.
 func (h *Hub) Publish(ev domain.Event) {
 	if ev.Type == "" {
 		ev.Type = domain.TypeChange
@@ -167,7 +168,8 @@ func (s *Subscription) Next(ctx context.Context) (domain.Event, error) {
 
 		select {
 		case ev := <-s.ch:
-			if s.filter == nil || s.filter(ctx, ev) {
+			// A published resync names nothing, so everybody may have it.
+			if ev.Type == domain.TypeResync || s.filter == nil || s.filter(ctx, ev) {
 				return ev, nil
 			}
 		case <-s.done:

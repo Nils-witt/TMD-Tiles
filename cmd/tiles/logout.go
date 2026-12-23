@@ -22,23 +22,26 @@ const logoutOrigin = "tiles"
 // startLogouts loads the logouts still in effect and keeps them in sync until
 // ctx is done; with an AMQP URL it also shares them with the other services.
 // verifier checks the back-channel logout tokens sent to this server.
-func startLogouts(ctx context.Context, cfg config.Logout, verifier logout.TokenVerifier, st *postgres.Store, hub *events.Hub, instanceName string) (*logout.Service, error) {
+func startLogouts(ctx context.Context, cfg *config.Config, verifier logout.TokenVerifier, st *postgres.Store, hub *events.Hub) (*logout.Service, error) {
 	deps := logout.Deps{
 		Origin:    logoutOrigin,
 		Verifier:  verifier,
 		Store:     st.ProviderLogouts(),
 		Sessions:  sessionEnder{st: st, hub: hub},
-		Retention: cfg.Retention,
+		Retention: cfg.Logout.Retention,
 	}
 
 	var bus *logoutbus.Bus
 
-	if cfg.AMQPURL != "" {
+	switch {
+	case cfg.Instance.ReadOnly():
+		// The cloud's logouts arrive with the replicated data.
+	case cfg.Logout.AMQPURL != "":
 		bus = logoutbus.New(logoutbus.Options{
-			URL: cfg.AMQPURL, Exchange: cfg.Exchange, Queue: cfg.Queue, Name: "tmd-tiles " + instanceName,
+			URL: cfg.Logout.AMQPURL, Exchange: cfg.Logout.Exchange, Queue: cfg.Logout.Queue, Name: "tmd-tiles " + cfg.InstanceName,
 		})
 		deps.Broadcast = bus
-	} else {
+	default:
 		slog.Warn("no AMQP_URL is set, so back-channel logouts are not shared with the other services")
 	}
 
@@ -49,6 +52,11 @@ func startLogouts(ctx context.Context, cfg config.Logout, verifier logout.TokenV
 
 	if err := logouts.Load(loadCtx); err != nil {
 		return nil, err
+	}
+
+	if cfg.Instance.ReadOnly() {
+		// Run would delete the expired ones, which are the cloud's.
+		return logouts, nil
 	}
 
 	go logouts.Run(ctx)

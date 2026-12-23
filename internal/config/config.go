@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/caarlos0/env/v11"
 	"github.com/joho/godotenv"
+	"nilswitt.dev/tmd-kit/instance"
 	"nilswitt.dev/tmd-kit/logging"
 	"nilswitt.dev/tmd-kit/oidcauth"
 	"nilswitt.dev/tmd-kit/servicebus"
@@ -52,6 +54,12 @@ type Config struct {
 	Logout    Logout
 	Discovery Discovery
 	Address   Address
+
+	// Instance is this server's part in a stack with read-only caches.
+	Instance instance.Config
+	// ReplicaFilesMinRate is the KiB per second below which a cache pauses
+	// getting tiles; 0 never pauses.
+	ReplicaFilesMinRate int64 `env:"REPLICA_FILES_MIN_RATE" envDefault:"128"`
 
 	// Renamed lists the variables of earlier versions that are still set,
 	// each with its new name. They are not read.
@@ -217,10 +225,20 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("AUDIT_LOG_RETENTION %s is negative", c.AuditLogRetention)
 	}
 
-	for _, validate := range []func() error{c.OIDC.validate, c.Logout.validate, c.Discovery.validate, c.Address.validate} {
+	if c.ReplicaFilesMinRate < 0 {
+		return fmt.Errorf("REPLICA_FILES_MIN_RATE %d is negative", c.ReplicaFilesMinRate)
+	}
+
+	for _, validate := range []func() error{c.OIDC.validate, c.Logout.validate, c.Discovery.validate, c.Address.validate, c.Instance.Validate} {
 		if err := validate(); err != nil {
 			return err
 		}
+	}
+
+	// A cache must start without the provider. The keys directory is as
+	// private as the cached documents need to be.
+	if c.Instance.ReadOnly() && c.OIDC.CacheDir == "" {
+		c.OIDC.CacheDir = filepath.Join(c.KeysDir, "oidc")
 	}
 
 	return nil

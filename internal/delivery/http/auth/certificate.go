@@ -24,6 +24,8 @@ type CertificateAccounts interface {
 	// FindUserByCommonName returns the username of the account commonName
 	// names, or domain.ErrUserNotFound.
 	FindUserByCommonName(ctx context.Context, commonName string) (string, error)
+	// FindUserByEmail does the same for the account with that email address.
+	FindUserByEmail(ctx context.Context, email string) (string, error)
 }
 
 // ProxyAuth authenticates the clients a reverse proxy that terminates mTLS
@@ -32,6 +34,9 @@ type ProxyAuth struct {
 	// Header carries the client certificate's common name alone, not its
 	// subject DN, e.g. X-SSL-Client-CN. Empty turns proxy authentication off.
 	Header string
+	// MatchEmail compares the common name with the accounts' email addresses
+	// instead of their usernames.
+	MatchEmail bool
 	// TrustedProxies are the peers Header is accepted from.
 	TrustedProxies []*net.IPNet
 	Accounts       CertificateAccounts
@@ -94,7 +99,12 @@ func (p ProxyAuth) commonName(r *http.Request) string {
 // username is the account the common name cn belongs to, or a guest: the proxy
 // verified the client, so it may see what every user may.
 func (p ProxyAuth) username(ctx context.Context, cn string) (string, error) {
-	username, err := p.Accounts.FindUserByCommonName(ctx, cn)
+	find := p.Accounts.FindUserByCommonName
+	if p.MatchEmail {
+		find = p.Accounts.FindUserByEmail
+	}
+
+	username, err := find(ctx, cn)
 	if errors.Is(err, domain.ErrUserNotFound) {
 		return domain.CertificateGuest(cn), nil
 	}

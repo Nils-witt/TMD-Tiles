@@ -40,7 +40,7 @@ type Store struct {
 	mapCache            *ttlCache[uuid.UUID, domain.MapRecord]
 	currentVersionCache *ttlCache[uuid.UUID, string]
 	permsCache          *ttlCache[string, domain.Permissions]
-	commonNameCache     *ttlCache[string, string]
+	commonNameCache     *ttlCache[certificateName, string]
 	mapPermCache        *ttlCache[mapPermKey, domain.MapPermission]
 	mapAliasCache       *ttlCache[mapAliasKey, string]
 	apiKeyCache         *ttlCache[uuid.UUID, apiKeySigningKey]
@@ -82,7 +82,7 @@ func NewStore(ctx context.Context, dsn string) (*Store, error) {
 		mapCache:            newTTLCache[uuid.UUID, domain.MapRecord](cacheTTL),
 		currentVersionCache: newTTLCache[uuid.UUID, string](mapVersionTTL),
 		permsCache:          newTTLCache[string, domain.Permissions](cacheTTL),
-		commonNameCache:     newTTLCache[string, string](cacheTTL),
+		commonNameCache:     newTTLCache[certificateName, string](cacheTTL),
 		mapPermCache:        newTTLCache[mapPermKey, domain.MapPermission](cacheTTL),
 		mapAliasCache:       newTTLCache[mapAliasKey, string](cacheTTL),
 		apiKeyCache:         newTTLCache[uuid.UUID, apiKeySigningKey](cacheTTL),

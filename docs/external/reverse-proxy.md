@@ -206,6 +206,11 @@ reaches this host as `mtlsTilesBaseUrl`.
   created at the first sign-in with the provider), or whose name matches
   several accounts, sees the maps **visible to all users**. The `sync` account
   and service accounts are never matched.
+- With `PROXY_AUTH_MATCH=email` the common name is compared with the accounts'
+  email addresses instead. The server takes them from the `email` claim of the
+  access tokens (not those of `OIDC_READONLY_ISSUERS`), so an account is only
+  found after a sign-in with the provider since the upgrade. Every address
+  must be unique, and users should not be able to change their own.
 - Such requests are read-only, and never reach admin routes or token
   management. `/ws` and `/mcp` don't accept certificates.
 - A bearer token in the request wins over the certificate.

@@ -93,29 +93,46 @@ func (s *Store) OwnsAnyMap(ctx context.Context, username string) (bool, error) {
 	return owns, nil
 }
 
-// FindUserByCommonName returns the account a client certificate's common name
-// belongs to, or ErrUserNotFound. Case doesn't matter, as in Universam's API;
-// a name matching several accounts only in another case belongs to none. The
-// sync account and service accounts are never found: no person holds them.
-// Results are cached, since every tile request with a certificate needs one.
+// certificateName is a client certificate's common name, compared with the
+// usernames or with the email addresses.
+type certificateName struct {
+	email bool
+	name  string
+}
+
+// FindUserByCommonName returns the account whose username a client
+// certificate's common name is, or ErrUserNotFound. Case doesn't matter, as in
+// Universam's API; a name matching several accounts only in another case
+// belongs to none. The sync account and service accounts are never found: no
+// person holds them. Results are cached, since every tile request with a
+// certificate needs one.
 func (s *Store) FindUserByCommonName(ctx context.Context, commonName string) (string, error) {
-	username, ok := s.commonNameCache.get(commonName)
+	return s.findCertificateUser(ctx, certificateName{name: commonName}, `lower(username) = lower($1)`)
+}
+
+// FindUserByEmail is FindUserByCommonName for a common name that is an email
+// address. An address several accounts have belongs to none.
+func (s *Store) FindUserByEmail(ctx context.Context, email string) (string, error) {
+	return s.findCertificateUser(ctx, certificateName{email: true, name: email}, `email <> '' AND lower(email) = lower($1)`)
+}
+
+// findCertificateUser looks key up by condition, a constant of the callers.
+func (s *Store) findCertificateUser(ctx context.Context, key certificateName, condition string) (string, error) {
+	username, ok := s.commonNameCache.get(key)
 	if !ok {
-		matches, err := queryColumn[string](ctx, s.db, `
-			SELECT username FROM users
-			WHERE lower(username) = lower($1) AND oidc_subject <> '' AND oidc_subject NOT LIKE 'service:%'
-		`, commonName)
+		matches, err := queryColumn[string](ctx, s.db,
+			`SELECT username FROM users WHERE `+condition+` AND oidc_subject <> '' AND oidc_subject NOT LIKE 'service:%'`, key.name)
 		if err != nil {
-			return "", fmt.Errorf("find user by common name: %w", err)
+			return "", fmt.Errorf("find the user of a certificate: %w", err)
 		}
 
-		if slices.Contains(matches, commonName) {
-			username = commonName
+		if !key.email && slices.Contains(matches, key.name) {
+			username = key.name
 		} else if len(matches) == 1 {
 			username = matches[0]
 		}
 
-		s.commonNameCache.set(commonName, username)
+		s.commonNameCache.set(key, username)
 	}
 
 	if username == "" {
@@ -123,6 +140,20 @@ func (s *Store) FindUserByCommonName(ctx context.Context, commonName string) (st
 	}
 
 	return username, nil
+}
+
+// SetUserEmail stores the email address the provider names for username.
+func (s *Store) SetUserEmail(ctx context.Context, username, email string) error {
+	tag, err := s.db.Exec(ctx, `UPDATE users SET email = $2 WHERE username = $1 AND email <> $2`, username, email)
+	if err != nil {
+		return fmt.Errorf("set user email: %w", err)
+	}
+
+	if tag.RowsAffected() > 0 {
+		s.commonNameCache.clear()
+	}
+
+	return nil
 }
 
 // UpdateUser returns ErrUserNotFound.

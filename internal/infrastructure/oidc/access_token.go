@@ -129,6 +129,8 @@ func (a *AccessTokenAuthenticator) AuthenticateAccessToken(ctx context.Context, 
 		return usecase.AccessToken{}, true, errors.New("failed to resolve account")
 	}
 
+	storeEmail(ctx, a.st, username, p.Email, p.ReadOnly)
+
 	a.store(key, cachedAccessToken{username: username, principal: p}, p.ExpiresAt)
 
 	return accessToken(username, p), true, nil

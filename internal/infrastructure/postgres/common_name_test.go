@@ -60,3 +60,43 @@ func TestFindUserByCommonName(t *testing.T) {
 		t.Errorf("a deleted account is still found: %q, %v", got, err)
 	}
 }
+
+func TestFindUserByEmail(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	ctx := t.Context()
+
+	user, _ := mustCreateOIDCUser(t, s)
+	other, _ := mustCreateOIDCUser(t, s)
+	email := uniqueName("mail") + "@example.com"
+
+	check := func(step, commonName, want string) {
+		t.Helper()
+
+		got, err := s.FindUserByEmail(ctx, commonName)
+		if got != want || errors.Is(err, domain.ErrUserNotFound) != (want == "") {
+			t.Errorf("%s: FindUserByEmail(%q) = %q, %v, want %q", step, commonName, got, err, want)
+		}
+	}
+	set := func(username, email string) {
+		t.Helper()
+
+		if err := s.SetUserEmail(ctx, username, email); err != nil {
+			t.Fatalf("SetUserEmail: %v", err)
+		}
+	}
+
+	check("before the first sign-in", email, "")
+	set(user, email)
+	check("exact", email, user)
+	check("another case", strings.ToUpper(email), user)
+	check("the username is no email", user, "")
+	check("empty", "", "")
+
+	set(other, strings.ToUpper(email))
+	check("two accounts", email, "")
+
+	set(other, "x"+email)
+	check("no longer shared", email, user)
+}

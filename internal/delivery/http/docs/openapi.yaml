@@ -3525,7 +3525,8 @@ components:
         proxy that verified it, never by the client. The header's name is
         `PROXY_AUTH_HEADER`; off by default. Such requests may only be GET
         and HEAD (403 otherwise) and never reach admin routes, token
-        management, `/ws` or `/mcp`. The name is the account's; a
+        management, `/ws` or `/mcp`. The name is the account's username, or
+        its email address with `PROXY_AUTH_MATCH=email`; a
         client without one sees the maps visible to all users. A bearer
         token wins over the certificate.
     mcpToken:

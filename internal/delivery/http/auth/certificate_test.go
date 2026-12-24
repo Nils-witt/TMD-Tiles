@@ -15,6 +15,7 @@ const (
 	cnHeader    = "X-SSL-Client-CN"
 	proxyPeer   = "10.0.0.1:1234"
 	failingName = "failing"
+	aliceEmail  = "alice@example.com"
 )
 
 var errAccountsDown = errors.New("database down")
@@ -31,6 +32,14 @@ func (fakeCertificateAccounts) FindUserByCommonName(_ context.Context, commonNam
 	default:
 		return "", domain.ErrUserNotFound
 	}
+}
+
+func (fakeCertificateAccounts) FindUserByEmail(_ context.Context, email string) (string, error) {
+	if email == aliceEmail {
+		return testUsername, nil
+	}
+
+	return "", domain.ErrUserNotFound
 }
 
 func TestProxyAuth(t *testing.T) {
@@ -50,6 +59,7 @@ func TestProxyAuth(t *testing.T) {
 	tests := []struct {
 		name       string
 		off        bool
+		email      bool
 		method     string
 		peer       string
 		cn         string
@@ -59,6 +69,9 @@ func TestProxyAuth(t *testing.T) {
 		want       probe
 	}{
 		{name: "account of the common name", cn: testUsername, wantStatus: http.StatusOK, want: certificate(testUsername)},
+		{name: "account of the email", email: true, cn: aliceEmail, wantStatus: http.StatusOK, want: certificate(testUsername)},
+		{name: "a username is no email", email: true, cn: testUsername, wantStatus: http.StatusOK, want: certificate("certificate:" + testUsername)},
+		{name: "an email is no username", cn: aliceEmail, wantStatus: http.StatusOK, want: certificate("certificate:" + aliceEmail)},
 		{name: "head", method: http.MethodHead, cn: testUsername, wantStatus: http.StatusOK, want: certificate(testUsername)},
 		{name: "no account is a guest", cn: "carol", wantStatus: http.StatusOK, want: certificate("certificate:carol")},
 		{name: "a dn isn't parsed", cn: "CN=alice,O=Example", wantStatus: http.StatusOK, want: certificate("certificate:CN=alice,O=Example")},
@@ -108,7 +121,7 @@ func TestProxyAuth(t *testing.T) {
 				r.Header.Set(k, v)
 			}
 
-			proxy := ProxyAuth{Header: cnHeader, TrustedProxies: []*net.IPNet{trusted}, Accounts: fakeCertificateAccounts{}}
+			proxy := ProxyAuth{Header: cnHeader, MatchEmail: tt.email, TrustedProxies: []*net.IPNet{trusted}, Accounts: fakeCertificateAccounts{}}
 			if tt.off {
 				proxy.Header = ""
 			}

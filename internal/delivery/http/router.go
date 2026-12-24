@@ -80,6 +80,8 @@ type Deps struct {
 	// ProxyAuthHeader names the client certificate's common name (see
 	// auth.ProxyAuth); empty turns certificates off.
 	ProxyAuthHeader string
+	// ProxyAuthEmail takes that name for an email address, not a username.
+	ProxyAuthEmail bool
 
 	// CORSAllowedOrigins may contain "*"; empty disables CORS.
 	CORSAllowedOrigins []string
@@ -143,7 +145,7 @@ func (r *routes) guardAuth() gin.HandlerFunc {
 // authenticate resolves the request's bearer token, or without one the client
 // certificate a trusted proxy names.
 func (r *routes) authenticate(next http.Handler, required bool) http.Handler {
-	proxy := auth.ProxyAuth{Header: r.ProxyAuthHeader, TrustedProxies: r.TrustedProxies, Accounts: r.Store}
+	proxy := auth.ProxyAuth{Header: r.ProxyAuthHeader, MatchEmail: r.ProxyAuthEmail, TrustedProxies: r.TrustedProxies, Accounts: r.Store}
 
 	return proxy.Middleware(next, auth.Middleware(r.tokenVerifier(), r.APITokens, r.AccessTokens, next, required))
 }

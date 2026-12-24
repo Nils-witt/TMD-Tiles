@@ -46,6 +46,9 @@ type Config struct {
 	// mTLS names the client certificate's common name. Such requests are
 	// read-only. Empty turns it off.
 	ProxyAuthHeader string `env:"PROXY_AUTH_HEADER"`
+	// ProxyAuthMatch is the field of an account the common name is compared
+	// with: MatchUsername or MatchEmail.
+	ProxyAuthMatch string `env:"PROXY_AUTH_MATCH" envDefault:"username"`
 	// CORSAllowedOrigins may contain "*"; empty disables CORS.
 	CORSAllowedOrigins []string `env:"CORS_ALLOWED_ORIGINS" envSeparator:","`
 	// SyncAllowHTTP lets sync remotes use a plain http:// base URL.
@@ -195,10 +198,22 @@ func load(environ map[string]string) (Config, error) {
 	return c, nil
 }
 
+// The account field PROXY_AUTH_MATCH compares the common name with.
+const (
+	MatchUsername = "username"
+	MatchEmail    = "email"
+)
+
 func (c *Config) normalize() {
 	c.HTTPAddr = strings.TrimSpace(c.HTTPAddr)
 	c.CORSAllowedOrigins = trimList(c.CORSAllowedOrigins)
 	c.ProxyAuthHeader = strings.TrimSpace(c.ProxyAuthHeader)
+
+	c.ProxyAuthMatch = strings.ToLower(strings.TrimSpace(c.ProxyAuthMatch))
+	if c.ProxyAuthMatch == "" {
+		c.ProxyAuthMatch = MatchUsername
+	}
+
 	c.OIDC.Audience = strings.TrimSpace(c.OIDC.Audience)
 	c.OIDC.AdminGroup = strings.TrimSpace(c.OIDC.AdminGroup)
 	c.OIDC.Scopes = trimList(c.OIDC.Scopes)
@@ -228,6 +243,10 @@ func (c *Config) Validate() error {
 
 	if c.ProxyAuthHeader != "" && len(c.TrustedProxies) == 0 {
 		return errors.New("PROXY_AUTH_HEADER requires TRUSTED_PROXIES: the header is only accepted from trusted proxies")
+	}
+
+	if c.ProxyAuthMatch != MatchUsername && c.ProxyAuthMatch != MatchEmail {
+		return fmt.Errorf("PROXY_AUTH_MATCH %q must be %s or %s", c.ProxyAuthMatch, MatchUsername, MatchEmail)
 	}
 
 	if c.AuditLogRetention < 0 {

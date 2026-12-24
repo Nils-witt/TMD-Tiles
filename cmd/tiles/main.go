@@ -232,6 +232,7 @@ func run(cfg *config.Config) error {
 		},
 		TrustedProxies:     cfg.TrustedProxies,
 		ProxyAuthHeader:    cfg.ProxyAuthHeader,
+		ProxyAuthEmail:     cfg.ProxyAuthMatch == config.MatchEmail,
 		CORSAllowedOrigins: cfg.CORSAllowedOrigins,
 	})
 

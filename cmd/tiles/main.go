@@ -18,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 	"nilswitt.dev/tmd-kit/buildinfo"
+	"nilswitt.dev/tmd-kit/configlog"
 	"nilswitt.dev/tmd-kit/health"
 	"nilswitt.dev/tmd-kit/instance"
 	"nilswitt.dev/tmd-kit/logging"
@@ -124,6 +125,14 @@ func ensureServerUUID(keysDir string) (uuid.UUID, error) {
 	return id, nil
 }
 
+// configUnset describes in the startup log what an unset variable without a
+// default stands for.
+var configUnset = map[string]string{
+	"OIDC_AUDIENCE":            "OIDC_CLIENT_ID",
+	"AMQP_URL":                 "back-channel logouts not shared",
+	"SERVICE_DISCOVERY_SECRET": "service discovery off",
+}
+
 // warnAboutConfig logs the settings that are valid but probably not meant.
 func warnAboutConfig(cfg *config.Config) {
 	if len(cfg.Renamed) > 0 {
@@ -140,6 +149,7 @@ func warnAboutConfig(cfg *config.Config) {
 }
 
 func run(cfg *config.Config) error {
+	configlog.Log[config.Config](slog.Default(), configUnset)
 	warnAboutConfig(cfg)
 
 	removeJWTSecret(cfg.KeysDir)

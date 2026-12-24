@@ -6,6 +6,8 @@ and the server refuses to start when a value is missing or invalid, naming the v
 [`.env.example`](https://github.com/Nils-witt/TMD-Tiles/blob/main/.env.example), which lists every variable, to `.env`: the server (run from the repository root) and
 `compose.yaml` read it, and real environment variables take precedence.
 
+At startup the server logs every variable it reads, one `config` record each at level `info`, with its value or the default that applies. Secrets are masked: passwords in URLs, and variables named `*_SECRET`, `*_TOKEN`, `*_PASSWORD` or `*_KEY`, show at most their last five characters.
+
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `DATABASE_URL` | required | PostgreSQL connection string |

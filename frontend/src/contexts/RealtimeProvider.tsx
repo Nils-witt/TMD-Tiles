@@ -9,14 +9,14 @@ import { useAuth } from '../hooks/useAuth.ts';
  * no UI and provides no context; it only has to be mounted inside the auth
  * and query providers. */
 export function RealtimeProvider({ children }: { children: ReactNode }) {
-  const { isAuthenticated, token, getToken } = useAuth();
+  const { method, token, getToken } = useAuth();
   const queryClient = useQueryClient();
   // Survives reconnects (and the re-runs below), so the first connection of a
   // session doesn't refetch data that was just loaded.
   const hasConnected = useRef(false);
 
   useEffect(() => {
-    if (!isAuthenticated) {
+    if (method === null) {
       hasConnected.current = false;
       return;
     }
@@ -24,6 +24,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     const invalidator = createRealtimeInvalidator(queryClient);
     const connection = new RealtimeConnection({
       getToken,
+      certificate: method === 'certificate',
       onMessage: invalidator.handle,
       onOpen: () => {
         // Notices sent while the socket was down are gone for good.
@@ -39,7 +40,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     };
     // `token` isn't read here, but a renewed one must reconnect: the server
     // authenticates only when the socket opens, so this re-checks the session.
-  }, [isAuthenticated, token, getToken, queryClient]);
+  }, [method, token, getToken, queryClient]);
 
   return children;
 }

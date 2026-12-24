@@ -6,9 +6,11 @@
 import type { RealtimeMessage } from './types';
 
 export interface RealtimeConnectionOptions {
-  /** The current bearer token, read on every (re)connect. With none there is
-   * no session, and the connection doesn't try. */
+  /** The current bearer token, read on every (re)connect. */
   getToken: () => string | null;
+  /** Connect without a token: the browser's client certificate signs the user
+   * in. Otherwise no token means no session, and the connection doesn't try. */
+  certificate: boolean;
   onMessage: (message: RealtimeMessage) => void;
   /** Every time the socket opens, including reconnects. Events sent while it
    * was down are lost, so a caller that has seen a connection before should
@@ -21,10 +23,12 @@ const MAX_RETRY_MS = 30_000;
 
 /** The URL of the realtime endpoint on this page's origin. A browser
  * WebSocket can't set an Authorization header, so the token goes in the query
- * string, which the server's auth middleware accepts. */
-function realtimeUrl(token: string): string {
+ * string, which the server's auth middleware accepts; without one
+ * the client certificate counts. */
+export function realtimeUrl(token: string | null): string {
   const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${scheme}//${location.host}/ws?token=${encodeURIComponent(token)}`;
+  const query = token === null ? '' : `?token=${encodeURIComponent(token)}`;
+  return `${scheme}//${location.host}/ws${query}`;
 }
 
 function parseMessage(data: unknown): RealtimeMessage | null {
@@ -66,7 +70,7 @@ export class RealtimeConnection {
 
   private connect(): void {
     const token = this.options.getToken();
-    if (!token) return;
+    if (!token && !this.options.certificate) return;
 
     const socket = new WebSocket(realtimeUrl(token));
     this.socket = socket;

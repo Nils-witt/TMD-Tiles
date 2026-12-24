@@ -166,7 +166,8 @@ uploads).
 
 Universam users who sign in with a client certificate load map overlays
 through a proxy that verifies the certificate and names the client, the same
-way as at the API and address-serv:
+way as at the API and address-serv. The web UI, opened at that proxy's
+`/ui/`, signs them in with the certificate too, without the provider:
 
 ```nginx
 # The CN alone. $ssl_client_s_dn starts with the most specific attribute; a
@@ -187,6 +188,10 @@ server {
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-SSL-Client-CN $ssl_client_cn;  # always overwritten
+        proxy_http_version 1.1;                           # WebSockets (/ws)
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;  # the map in the example above
+        proxy_read_timeout 300s;
         proxy_pass http://tiles:8080;
     }
 }
@@ -213,7 +218,12 @@ reaches this host as `mtlsTilesBaseUrl`.
   access tokens (not those of `OIDC_READONLY_ISSUERS`), so an account is only
   found after a sign-in with the provider since the upgrade. Every address
   must be unique, and users should not be able to change their own.
-- Token management, `/ws` and `/mcp` don't accept certificates.
+- Token management and `/mcp` don't accept certificates. In the web UI,
+  managing tokens asks for a sign-in with the provider.
+- `/ws` accepts a certificate only from the server's own origin or one listed
+  by name in `CORS_ALLOWED_ORIGINS`; `*` doesn't count there. The certificate
+  is checked when the connection opens. Pass the client's `Host` on
+  unchanged, as above: the origin is compared with it.
 - A browser sends the certificate by itself, so a write it sends for another
   site gets 401, unless the site is in `CORS_ALLOWED_ORIGINS`.
 - A bearer token in the request wins over the certificate, and a rejected one

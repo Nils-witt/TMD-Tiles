@@ -13,6 +13,8 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"github.com/google/uuid"
 
+	kitauth "nilswitt.dev/tmd-kit/auth"
+
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/auth"
 	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/usecase/events"
@@ -328,6 +330,65 @@ func TestWebSocketOriginCheck(t *testing.T) {
 
 			c, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/ws", &websocket.DialOptions{
 				HTTPHeader: http.Header{"Origin": {tt.origin}},
+			})
+			closeBody(resp)
+
+			if err == nil {
+				_ = c.CloseNow()
+			}
+
+			if gotOK := err == nil; gotOK != tt.wantOK {
+				t.Errorf("dial succeeded = %v, want %v (err %v)", gotOK, tt.wantOK, err)
+			}
+		})
+	}
+}
+
+func TestWebSocketOriginCheckWithCertificate(t *testing.T) {
+	t.Parallel()
+
+	const (
+		appOrigin  = "https://app.example"
+		evilOrigin = "https://evil.example"
+	)
+
+	tests := []struct {
+		name    string
+		allowed []string
+		origin  string // empty: the server's own
+		wantOK  bool
+	}{
+		{name: "same origin", wantOK: true},
+		{name: "same origin with a wildcard", allowed: []string{"*"}, wantOK: true},
+		{name: "listed origin", allowed: []string{appOrigin}, origin: appOrigin, wantOK: true},
+		{name: "listed origin next to a wildcard", allowed: []string{"*", appOrigin}, origin: appOrigin, wantOK: true},
+		{name: "unlisted origin", allowed: []string{appOrigin}, origin: evilOrigin},
+		{name: "wildcard", allowed: []string{"*"}, origin: evilOrigin},
+		{name: "pattern", allowed: []string{"https://*"}, origin: evilOrigin},
+		{name: "opaque origin", allowed: []string{"*"}, origin: "null"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := serveWebSocket(fakeAccess{}, events.NewHub(), tt.allowed)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				ctx := kitauth.WithPrincipal(auth.ContextWithUsername(r.Context(), wsTestAlice), kitauth.Principal{Method: kitauth.MethodCertificate})
+				h(w, r.WithContext(ctx))
+			}))
+			t.Cleanup(srv.Close)
+
+			origin := tt.origin
+			if origin == "" {
+				origin = srv.URL
+			}
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+
+			c, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/ws", &websocket.DialOptions{
+				HTTPHeader: http.Header{"Origin": {origin}},
 			})
 			closeBody(resp)
 

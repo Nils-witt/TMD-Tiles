@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiClient, ApiError } from './ApiClient';
+import { ApiClient, ApiError, probeCertificate } from './ApiClient';
 
 const json = (body: unknown, status = 200, contentType = 'application/json') =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': contentType } });
@@ -220,5 +220,56 @@ describe('ApiClient', () => {
     });
     expect(created.token).toBe('tmd_tiles_mcp_secret');
     expect(created.grants.mapIds).toEqual(['m1']);
+  });
+});
+
+describe('a session that ended while a request was under way', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('neither retries without a token nor ends the session that followed', async () => {
+    let token: string | null = 'old';
+    const onSessionExpired = vi.fn();
+    const fetchMock = vi.fn(async () => {
+      token = null;
+      return new Response('', { status: 401 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const api = new ApiClient({
+      getToken: () => token,
+      refreshSession: async () => true,
+      onSessionExpired,
+    });
+
+    await expect(api.listMaps()).rejects.toBeInstanceOf(ApiError);
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(onSessionExpired).not.toHaveBeenCalled();
+  });
+});
+
+describe('probeCertificate', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const answer = (res: Response) => vi.stubGlobal('fetch', vi.fn().mockResolvedValue(res));
+
+  it('returns the account the certificate signs in', async () => {
+    answer(json({ username: 'ada', canCreate: true, isAdmin: false }));
+    await expect(probeCertificate()).resolves.toEqual({ status: 'accepted', username: 'ada' });
+  });
+
+  it('tells a certificate without an account from no certificate', async () => {
+    answer(new Response('unknown client certificate user\n', { status: 401 }));
+    await expect(probeCertificate()).resolves.toEqual({ status: 'unknown' });
+    answer(new Response('missing token\n', { status: 401 }));
+    await expect(probeCertificate()).resolves.toEqual({ status: 'none' });
+  });
+
+  it('rejects when the server cannot tell', async () => {
+    answer(new Response('failed to check client certificate', { status: 500 }));
+    await expect(probeCertificate()).rejects.toMatchObject({ status: 500 });
   });
 });

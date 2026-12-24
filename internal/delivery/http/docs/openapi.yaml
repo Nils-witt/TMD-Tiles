@@ -386,9 +386,11 @@ paths:
         whenever an entity changes. The socket is send-only; a client that
         sends data is disconnected. Browsers can't set an Authorization
         header on a WebSocket, so authenticate with the `token` query
-        parameter. The token is checked once, when the connection opens.
-        The request must be same-origin (its `Origin`, if any, must match its
-        `Host`).
+        parameter, or without one by client certificate. Either is checked
+        once, when the connection opens. The request must be same-origin (its
+        `Origin`, if any, must match its `Host`) or come from an origin in
+        `CORS_ALLOWED_ORIGINS`; with a client certificate, `*` there doesn't
+        count.
 
 
         Messages carry identifiers only; fetch the data through the normal
@@ -403,6 +405,7 @@ paths:
       security:
         - bearerAuth: []
         - tokenQuery: []
+        - clientCertificate: []
       responses:
         "101":
           description: >-
@@ -3525,8 +3528,8 @@ components:
         proxy that verified it, never by the client. The header's name is
         `PROXY_AUTH_HEADER`; off by default. The name is the account's
         username, or its email address with `PROXY_AUTH_MATCH=email`, and
-        the request may do what that account may, except token management,
-        `/ws` and `/mcp`. A name without an account gets 401, and so does a
+        the request may do what that account may, except token management
+        and `/mcp`. A name without an account gets 401, and so does a
         browser's write from a site not in `CORS_ALLOWED_ORIGINS`. A bearer
         token wins over the certificate.
     mcpToken:

@@ -1,12 +1,16 @@
 import { createContext } from 'react';
+import type { SignInMethod } from '../auth/session';
 
 export interface AuthState {
-  /** A display name for the signed-in user from the provider's ID token, or
-   * null with no session. Compare accounts with the server's name instead
+  /** A display name for the signed-in user from the provider's ID token or
+   * the account of the client certificate, or null with no session. Compare accounts with the server's name instead
    * (`useCurrentPermissions().username`). */
   username: string | null;
   isAuthenticated: boolean;
-  /** The current access token, or null with no session. Changes when the
+  /** How the user is signed in, or null with no session. */
+  method: SignInMethod | null;
+  /** The current access token, or null with no session or one by client
+   * certificate, whose requests need none. Changes when the
    * token is renewed, for consumers (the realtime connection) that must
    * re-authenticate with the new one. */
   token: string | null;
@@ -23,8 +27,8 @@ export interface AuthState {
   /** Finishes the sign-in on the callback route; resolves the app path the
    * user started from. */
   completeLogin: () => Promise<string | null>;
-  /** Ends the session on the user's request, and at the provider if it
-   * supports that. */
+  /** Ends the OIDC session on the user's request, and at the provider if it
+   * supports that. The user goes on with the client certificate, if any. */
   logout: () => Promise<void>;
   /** Renews the access token with the refresh token. Concurrent calls share
    * one renewal. Resolves false if there is nothing to renew with or the

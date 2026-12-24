@@ -168,7 +168,7 @@ func (r *routes) registerAdminRoutes() {
 
 func (r *routes) registerServiceRoutes() {
 	r.public.get("/openapi.yaml", docs.OpenAPIHandler())
-	r.authed.get("/ws", handler.WebSocketHandler(r.Store, r.Hub, r.CORSAllowedOrigins))
+	r.socket.get("/ws", handler.WebSocketHandler(r.Store, r.Hub, r.CORSAllowedOrigins))
 	r.authed.get("/address-search", handler.AddressSearchHandler(r.addressSearcher()))
 	r.authed.get("/address-reverse", handler.AddressReverseHandler(r.addressReverseGeocoder()))
 	r.registerMCPRoutes()

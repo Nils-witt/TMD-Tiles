@@ -1,5 +1,6 @@
-import { Link, NavLink, Outlet } from 'react-router';
+import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import {
+  Alert,
   AppBar,
   Box,
   Button,
@@ -7,6 +8,7 @@ import {
   IconButton,
   Menu,
   MenuItem,
+  Snackbar,
   Toolbar,
   Tooltip,
   Typography,
@@ -14,6 +16,7 @@ import {
 import Footer from './Footer.tsx';
 import { useAuth } from '../hooks/useAuth.ts';
 import { useInstanceName } from '../hooks/useInstanceName.ts';
+import { useSsoSignIn } from '../hooks/useSsoSignIn.ts';
 import { APP_NAME } from '../lib/appName.ts';
 import { useCurrentPermissions } from '../hooks/useCurrentPermissions.ts';
 import './BaseLayout.scss';
@@ -22,7 +25,9 @@ import { ROUTES } from '../routes.ts';
 import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function BaseLayout() {
-  const { username, logout } = useAuth();
+  const { username, method, logout } = useAuth();
+  const { signIn, error: signInError, clearError } = useSsoSignIn();
+  const { pathname } = useLocation();
   const { isAdmin } = useCurrentPermissions();
   const instanceName = useInstanceName();
   const [anchorElNav, setAnchorElNav] = useState<null | HTMLElement>(null);
@@ -59,6 +64,11 @@ export default function BaseLayout() {
     handleCloseUserMenu();
     // Leaves the page for the provider's sign-out when it has one.
     void logout();
+  };
+
+  const handleSsoSignIn = () => {
+    handleCloseUserMenu();
+    void signIn(pathname);
   };
 
   return (
@@ -157,7 +167,12 @@ export default function BaseLayout() {
                 <MenuItem component={Link} to={ROUTES.apiTokens} onClick={handleCloseUserMenu}>
                   API tokens
                 </MenuItem>
-                <MenuItem onClick={handleLogout}>Logout</MenuItem>
+                {/* Logging out of a certificate session would only sign in again. */}
+                {method === 'certificate' ? (
+                  <MenuItem onClick={handleSsoSignIn}>Sign in with SSO</MenuItem>
+                ) : (
+                  <MenuItem onClick={handleLogout}>Logout</MenuItem>
+                )}
               </Menu>
             </Box>
           </Toolbar>
@@ -168,6 +183,11 @@ export default function BaseLayout() {
         <Outlet />
       </Container>
       <Footer />
+      <Snackbar open={signInError !== null} onClose={clearError}>
+        <Alert severity="error" onClose={clearError}>
+          {signInError}
+        </Alert>
+      </Snackbar>
     </Box>
   );
 }

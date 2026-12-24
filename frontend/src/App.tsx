@@ -6,6 +6,7 @@ import { AuthProvider } from './contexts/AuthProvider';
 import ProtectedRoute from './auth/ProtectedRoute';
 import IndexRedirect from './auth/IndexRedirect';
 import AdminOnlyRoute from './auth/AdminOnlyRoute';
+import SsoOnlyRoute from './auth/SsoOnlyRoute';
 import RouteFallback from './components/RouteFallback';
 import DocumentTitle from './components/DocumentTitle';
 import LoginPage from './pages/LoginPage';
@@ -76,8 +77,16 @@ export default function App() {
                                 <Route index element={<MapPreviewPage />} />
                               </Route>
                             </Route>
-                            <Route path={ROUTE_SEGMENTS.mcpTokens} element={<McpTokensPage />} />
-                            <Route path={ROUTE_SEGMENTS.apiTokens} element={<ApiTokensPage />} />
+                            <Route
+                              element={
+                                <SsoOnlyRoute>
+                                  <Outlet />
+                                </SsoOnlyRoute>
+                              }
+                            >
+                              <Route path={ROUTE_SEGMENTS.mcpTokens} element={<McpTokensPage />} />
+                              <Route path={ROUTE_SEGMENTS.apiTokens} element={<ApiTokensPage />} />
+                            </Route>
                             <Route
                               element={
                                 <AdminOnlyRoute>

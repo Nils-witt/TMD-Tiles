@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
@@ -135,9 +136,10 @@ func isAdminOf(ctx context.Context, access eventAccess, username string) bool {
 // reconnect after refreshing; delivery is re-checked per event. The connection
 // is send-only.
 //
-// Upgrades are accepted from the same origin and allowedOrigins. Other origins
-// are safe only because the connection authenticates with a bearer token, never
-// a cookie.
+// Upgrades are accepted from the same origin and allowedOrigins. "*" there is
+// safe only for a connection that authenticates with a bearer token; one
+// authenticated by a client certificate, which the browser sends for any site,
+// needs an origin listed by name.
 func WebSocketHandler(st *postgres.Store, hub *events.Hub, allowedOrigins []string) http.HandlerFunc {
 	return serveWebSocket(storeEventAccess{st: st}, hub, allowedOrigins)
 }
@@ -153,12 +155,28 @@ func wsAcceptOptions(allowedOrigins []string) *websocket.AcceptOptions {
 	return &websocket.AcceptOptions{OriginPatterns: allowedOrigins}
 }
 
+// wsCertificateAcceptOptions always checks the Origin, against the origins
+// listed by name: OriginPatterns are globs, so any entry that is a pattern is
+// left out.
+func wsCertificateAcceptOptions(allowedOrigins []string) *websocket.AcceptOptions {
+	exact := slices.DeleteFunc(slices.Clone(allowedOrigins), func(origin string) bool {
+		return !strings.Contains(origin, "://") || strings.ContainsAny(origin, `*?[\`)
+	})
+
+	return &websocket.AcceptOptions{OriginPatterns: exact}
+}
+
 func serveWebSocket(access eventAccess, hub *events.Hub, allowedOrigins []string) http.HandlerFunc {
-	opts := wsAcceptOptions(allowedOrigins)
+	tokenOpts, certificateOpts := wsAcceptOptions(allowedOrigins), wsCertificateAcceptOptions(allowedOrigins)
 
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !RequireAuthenticated(w, r) {
 			return
+		}
+
+		opts := tokenOpts
+		if auth.AuthenticatedByCertificate(r.Context()) {
+			opts = certificateOpts
 		}
 
 		c, err := websocket.Accept(w, r, opts)

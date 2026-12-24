@@ -32,7 +32,7 @@ OIDC client needs the dev server's `/ui/callback` and `/ui/login` among its redi
 - `src/components/` – shared, page-independent UI.
 - `src/features/` – domain-specific dialogs, panels and tables that pages compose.
 - `src/api/` – `ApiClient`, the OIDC client (`oidc.ts`), query keys and API types (no React state).
-- `src/auth/` – the route guards (`ProtectedRoute`, `AdminOnlyRoute`) and the redirect from `/ui/`.
+- `src/auth/` – the route guards (`ProtectedRoute`, `AdminOnlyRoute`, `SsoOnlyRoute`), what counts as a session (`session.ts`) and the redirect from `/ui/`.
 - `src/lib/` – pure helpers.
 
 `@/` is an alias for `src/`.
@@ -53,7 +53,10 @@ OIDC client needs the dev server's `/ui/callback` and `/ui/login` among its redi
 - **Signing in:** the UI signs in at the OpenID provider itself with oidc-client-ts (authorization
   code flow with PKCE), with the settings from `GET /ui-config`. `AuthProvider` owns the session: it
   keeps the tokens in `sessionStorage` and renews the access token with the refresh token before it
-  expires. The provider sends the browser back to `/ui/callback` (`CallbackPage`). `useAuth().username`
+  expires. The provider sends the browser back to `/ui/callback` (`CallbackPage`). Without such a
+  session it probes for a client certificate, which signs the user in without a token
+  (`useAuth().method === 'certificate'`); what the server refuses to certificates, managing tokens,
+  goes behind `SsoOnlyRoute` or shows `SsoRequiredNotice`. `useAuth().username`
   is only a display name; to compare with map owners or user rows, use
   `useCurrentPermissions().username`, the server's name for the account.
 - **Text:** English, written where it is shown. There is no i18n library; for a count, choose the

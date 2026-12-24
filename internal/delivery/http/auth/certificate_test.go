@@ -19,6 +19,7 @@ const (
 	proxyPeer   = "10.0.0.1:1234"
 	failingName = "failing"
 	aliceEmail  = "alice@example.com"
+	unknownName = "nobody"
 )
 
 var errAccountsDown = errors.New("database down")
@@ -61,10 +62,13 @@ func TestProxyAuth(t *testing.T) {
 		return probe{called: true, username: username, method: kitauth.MethodCertificate}
 	}
 
+	handshake := map[string]string{"Connection": "Upgrade", "Upgrade": "websocket"}
+
 	tests := []struct {
 		name       string
 		off        bool
 		email      bool
+		webSocket  bool
 		method     string
 		peer       string
 		cn         string
@@ -78,7 +82,7 @@ func TestProxyAuth(t *testing.T) {
 		{name: "a username is no email", email: true, cn: testUsername, wantStatus: http.StatusUnauthorized},
 		{name: "an email is no username", cn: aliceEmail, wantStatus: http.StatusUnauthorized},
 		{name: "head", method: http.MethodHead, cn: testUsername, wantStatus: http.StatusOK, want: certificate(testUsername)},
-		{name: "no account", cn: "carol", wantStatus: http.StatusUnauthorized},
+		{name: "no account", cn: unknownName, wantStatus: http.StatusUnauthorized},
 		{name: "a dn isn't parsed", cn: "CN=alice,O=Example", wantStatus: http.StatusUnauthorized},
 		{name: "blank name", cn: "  ", wantStatus: http.StatusUnauthorized},
 		{name: "writes", method: http.MethodPost, cn: testUsername, wantStatus: http.StatusOK, want: certificate(testUsername)},
@@ -96,7 +100,20 @@ func TestProxyAuth(t *testing.T) {
 		{name: "turned off", off: true, cn: testUsername, wantStatus: http.StatusUnauthorized},
 		{
 			name: "websocket handshake", cn: testUsername,
-			headers: map[string]string{"Connection": "Upgrade", "Upgrade": "websocket"}, wantStatus: http.StatusUnauthorized,
+			headers: handshake, wantStatus: http.StatusUnauthorized,
+		},
+		{
+			name: "websocket handshake on its route", webSocket: true, cn: testUsername,
+			headers:    handshake,
+			wantStatus: http.StatusOK, want: certificate(testUsername),
+		},
+		{
+			name: "websocket handshake without an account", webSocket: true, cn: unknownName,
+			headers: handshake, wantStatus: http.StatusUnauthorized,
+		},
+		{
+			name: "an invalid ?token= doesn't fall back on a websocket", webSocket: true, cn: testUsername, query: "token=garbage",
+			headers: handshake, wantStatus: http.StatusUnauthorized,
 		},
 		{
 			name: "a bearer token wins", method: http.MethodPost, cn: testUsername,
@@ -130,7 +147,7 @@ func TestProxyAuth(t *testing.T) {
 				r.Header.Set(k, v)
 			}
 
-			proxy := ProxyAuth{Certificates: certificates, MatchEmail: tt.email, Accounts: fakeCertificateAccounts{}}
+			proxy := ProxyAuth{Certificates: certificates, MatchEmail: tt.email, Accounts: fakeCertificateAccounts{}, WebSocket: tt.webSocket}
 			if tt.off {
 				proxy.Certificates = proxyauth.Authenticator{}
 			}

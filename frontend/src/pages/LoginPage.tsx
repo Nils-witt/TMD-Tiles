@@ -1,11 +1,10 @@
-import { useState } from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { Alert, Box, Button, Container, Paper, Typography } from '@mui/material';
 import { useAuth } from '../hooks/useAuth';
 import { useInstanceName } from '../hooks/useInstanceName';
+import { useSsoSignIn } from '../hooks/useSsoSignIn';
 import { APP_NAME } from '../lib/appName';
 import Footer from '../components/Footer';
-import { errorMessage } from '../lib/errors';
 import { ROUTES } from '../routes';
 import './LoginPage.scss';
 import SymbolIcon from '@/components/symbols/SymbolIcon';
@@ -17,26 +16,13 @@ export default function LoginPage() {
 
   const instanceName = useInstanceName();
 
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { signIn, submitting, error } = useSsoSignIn();
 
   // Why the last session ended stays until the next sign-in attempt, which
   // clears it.
   const shownError = error ?? auth.sessionMessage;
 
   if (auth.isAuthenticated) return <Navigate to={from ?? ROUTES.root} replace />;
-
-  const handleSignIn = async () => {
-    setError(null);
-    setSubmitting(true);
-    try {
-      // Leaves the page on success.
-      await auth.login(from);
-    } catch (err) {
-      setError(`Sign-in failed: ${errorMessage(err)}`);
-      setSubmitting(false);
-    }
-  };
 
   return (
     <Box className="login-page">
@@ -51,7 +37,7 @@ export default function LoginPage() {
             fullWidth
             disabled={submitting}
             startIcon={<SymbolIcon name="login" />}
-            onClick={() => void handleSignIn()}
+            onClick={() => void signIn(from)}
           >
             {submitting ? 'Signing in…' : 'Sign in with SSO'}
           </Button>

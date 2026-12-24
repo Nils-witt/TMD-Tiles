@@ -158,6 +158,29 @@ export async function fetchUIConfig(): Promise<UIConfig> {
   return (await res.json()) as UIConfig;
 }
 
+/** Whether the server takes the browser's client certificate for a sign-in:
+ * for the account `username`, for no account it knows, or not at all (no
+ * certificate, or no proxy that verifies one). */
+export type CertificateProbe =
+  { status: 'accepted'; username: string } | { status: 'unknown' } | { status: 'none' };
+
+/** Asks the server who a request without a token comes from. Rejects if it
+ * can't tell. */
+export async function probeCertificate(): Promise<CertificateProbe> {
+  const res = await fetch('/permissions/me', { cache: 'no-store' });
+  if (res.ok) {
+    const { username } = (await res.json()) as CurrentPermissions;
+    return { status: 'accepted', username };
+  }
+  const text = await errorText(res);
+  if (res.status !== 401) {
+    throw new ApiError(text || `request failed with status ${res.status}`, res.status);
+  }
+  // The server's words for a certificate that names no account
+  // (delivery/http/auth/certificate.go).
+  return { status: text.trim() === 'unknown client certificate user' ? 'unknown' : 'none' };
+}
+
 export class ApiClient {
   private options: ApiClientOptions;
 
@@ -176,25 +199,34 @@ export class ApiClient {
   /** After a 401 for a request sent with `sentToken`: whether it is worth
    * retrying, i.e. the token was already renewed meanwhile by another
    * request, or renewing it now succeeds. Rejects if renewing failed
-   * transiently (network, server error). */
+   * transiently (network, server error). Once the token is gone it isn't:
+   * without one, the retry could act as the client certificate's account. */
   private async tokenRenewedSince(sentToken: string | null): Promise<boolean> {
-    if (this.options.getToken() !== sentToken) return true;
+    const current = this.options.getToken();
+    if (current !== sentToken) return current !== null;
     return (await this.options.refreshSession?.()) ?? false;
+  }
+
+  /** Reports the session of a request refused with `sentToken` as expired,
+   * unless it has already ended and another one may have taken its place. */
+  private reportExpired(sentToken: string | null) {
+    if (this.options.getToken() === sentToken) this.options.onSessionExpired?.();
   }
 
   /** Attaches the bearer token; on a 401 renews the session and retries once,
    * and if that isn't possible reports the session as expired. Throws an
    * ApiError carrying the response text and status on any other non-OK. */
   private async request(path: string, options: RequestInit = {}): Promise<Response> {
-    const sentToken = this.options.getToken();
+    let sentToken = this.options.getToken();
     let res = await this.fetchAuthorized(path, options, sentToken);
 
     if (res.status === 401 && (await this.tokenRenewedSince(sentToken))) {
-      res = await this.fetchAuthorized(path, options, this.options.getToken());
+      sentToken = this.options.getToken();
+      res = await this.fetchAuthorized(path, options, sentToken);
     }
 
     if (res.status === 401) {
-      this.options.onSessionExpired?.();
+      this.reportExpired(sentToken);
       throw new ApiError('unauthorized', 401);
     }
 
@@ -348,7 +380,7 @@ export class ApiClient {
     onProgress: (progress: UploadProgress) => void,
     signal?: AbortSignal,
   ): Promise<UploadResult> {
-    const sentToken = this.options.getToken();
+    let sentToken = this.options.getToken();
     let result = await this.sendUpload(mapUuid, file, sentToken, onProgress, signal);
 
     if (result.unauthorized) {
@@ -359,11 +391,12 @@ export class ApiClient {
         return { ok: false, status: 0, unauthorized: false, errorText: 'could not renew session' };
       }
       if (renewed) {
-        result = await this.sendUpload(mapUuid, file, this.options.getToken(), onProgress, signal);
+        sentToken = this.options.getToken();
+        result = await this.sendUpload(mapUuid, file, sentToken, onProgress, signal);
       }
     }
 
-    if (result.unauthorized) this.options.onSessionExpired?.();
+    if (result.unauthorized) this.reportExpired(sentToken);
     return result;
   }
 

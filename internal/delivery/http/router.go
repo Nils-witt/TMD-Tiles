@@ -108,6 +108,7 @@ func newRouteTable(d Deps) *gin.Engine {
 	engine := newEngine()
 	r := &routes{Deps: d, engine: engine, public: routeGroup{engine}}
 	r.authed = routeGroup{engine.Group("", r.guardAuth())}
+	r.socket = routeGroup{engine.Group("", r.guardWebSocket())}
 	r.admin = routeGroup{r.authed.Group("", r.adminOnly())}
 
 	health.Register(engine, d.Ready, d.Status)
@@ -123,12 +124,13 @@ func newRouteTable(d Deps) *gin.Engine {
 
 // routes is split across register* methods only to keep each within funlen.
 // public, authed and admin register on the engine behind no guard, guardAuth,
-// and guardAuth plus adminOnly.
+// and guardAuth plus adminOnly; socket behind guardWebSocket.
 type routes struct {
 	Deps
 
 	engine                *gin.Engine
 	public, authed, admin routeGroup
+	socket                routeGroup
 }
 
 // tokenVerifier requires API-key JWTs to name this server as their audience.
@@ -143,12 +145,29 @@ func (r *routes) guardAuth() gin.HandlerFunc {
 	})
 }
 
+// guardWebSocket is guardAuth for /ws, whose handler checks the Origin: only
+// there does a certificate authenticate a WebSocket handshake.
+func (r *routes) guardWebSocket() gin.HandlerFunc {
+	return fromMiddleware(func(next http.Handler) http.Handler {
+		proxy := r.proxyAuth()
+		proxy.WebSocket = true
+
+		return proxy.Middleware(next, r.authenticateToken(next, true))
+	})
+}
+
 // authenticate resolves the request's bearer token, or without one the client
 // certificate a trusted proxy names.
 func (r *routes) authenticate(next http.Handler, required bool) http.Handler {
-	proxy := auth.ProxyAuth{Certificates: r.Certificates, MatchEmail: r.CertificateEmails, Accounts: r.Store}
+	return r.proxyAuth().Middleware(next, r.authenticateToken(next, required))
+}
 
-	return proxy.Middleware(next, auth.Middleware(r.tokenVerifier(), r.APITokens, r.AccessTokens, next, required))
+func (r *routes) proxyAuth() auth.ProxyAuth {
+	return auth.ProxyAuth{Certificates: r.Certificates, MatchEmail: r.CertificateEmails, Accounts: r.Store}
+}
+
+func (r *routes) authenticateToken(next http.Handler, required bool) http.Handler {
+	return auth.Middleware(r.tokenVerifier(), r.APITokens, r.AccessTokens, next, required)
 }
 
 // adminOnly gates admin-only routes at registration rather than inside each

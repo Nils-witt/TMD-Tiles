@@ -9,7 +9,7 @@ The REST API is described by [`openapi.yaml`](https://github.com/Nils-witt/TMD-T
 | OIDC access token of `OIDC_ISSUER` | The web UI and signed-in clients | Full access per the user's permissions |
 | Access token of an `OIDC_TRUSTED_ISSUERS` issuer | Other applications | Full access, for `OIDC_AUDIENCE` |
 | Access token of an `OIDC_READONLY_ISSUERS` issuer | Other applications, e.g. Universam's SPA | GET and HEAD only |
-| Client certificate, verified by an mTLS proxy | Universam's certificate users | Everything the account may do, except token management, `/ws` and `/mcp`; needs `PROXY_AUTH_HEADER` ([Client certificates](../external/reverse-proxy.md#client-certificates-mtls)) |
+| Client certificate, verified by an mTLS proxy | Universam's certificate users | Everything the account may do, except token management and `/mcp`; needs `PROXY_AUTH_HEADER` ([Client certificates](../external/reverse-proxy.md#client-certificates-mtls)) |
 | API key (RS256 JWT) | Sync and automation | Registered by an admin, can be limited to maps and versions ([Users, groups and permissions](../runtime/README.md#api-keys)) |
 | API token `tmd_tiles_api_…` | Scripts and map clients | `Authorization: Bearer` or `?token=` |
 | MCP token `tmd_tiles_mcp_…` | AI agents on `/mcp` | `Authorization` header only |
@@ -24,7 +24,7 @@ Long-lived tokens from tmd-kit, the same in every TMD service. Each belongs to a
 
 ## Realtime
 
-The `/ws` WebSocket pushes change notices, filtered by permission, so clients can refresh without polling. A browser can't send an `Authorization` header there, so it passes its token as `?token=`.
+The `/ws` WebSocket pushes change notices, filtered by permission, so clients can refresh without polling. A browser can't send an `Authorization` header there, so it passes its token as `?token=`, or none when it presents a client certificate.
 
 ## Health
 

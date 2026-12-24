@@ -10,7 +10,7 @@
 //     other tile servers.
 //
 // Without a token, a trusted proxy may name the client certificate it
-// verified (ProxyAuth), for reading only.
+// verified (ProxyAuth), with all the rights of the account it names.
 //
 // MCP tokens ("tmd_tiles_mcp_…") authenticate only the /mcp route
 // (MCPTokenMiddleware). Next to the username, every request authenticated by

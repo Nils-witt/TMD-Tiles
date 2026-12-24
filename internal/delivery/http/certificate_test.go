@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/coder/websocket"
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-kit/proxyauth"
@@ -98,5 +99,64 @@ func TestClientCertificate(t *testing.T) {
 
 	if w := do(http.MethodDelete, mapsPath+"/"+private, owner); w.Code >= http.StatusBadRequest {
 		t.Errorf("the owner deletes their map: %d (%s)", w.Code, w.Body.String())
+	}
+}
+
+// TestClientCertificateWebSocket checks that only /ws takes a certificate on a
+// WebSocket handshake, and only from the server's own site.
+func TestClientCertificateWebSocket(t *testing.T) {
+	t.Parallel()
+
+	const (
+		cnHeader = "X-SSL-Client-CN"
+		wsPath   = "/ws"
+	)
+
+	env := newTokenEnv(t)
+
+	certificates, err := proxyauth.New(proxyauth.Config{
+		Header: cnHeader, TrustedProxies: proxyauth.Prefixes{netip.MustParsePrefix("127.0.0.1/32")},
+	}, []string{"*"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	srv := httptest.NewServer(New(Deps{
+		Store: env.st, Hub: events.NewHub(), SPA: http.NotFoundHandler(), ServerUUID: uuid.New(), Tokens: env.services,
+		Certificates: certificates, CORSAllowedOrigins: []string{"*"},
+	}))
+	t.Cleanup(srv.Close)
+
+	for _, tt := range []struct {
+		name, path, cn, origin string
+		want                   int
+	}{
+		{"own site", wsPath, env.user.username, srv.URL, http.StatusSwitchingProtocols},
+		{"another site", wsPath, env.user.username, "https://evil.example", http.StatusForbidden},
+		{"unknown name", wsPath, "nobody-" + uuid.NewString(), srv.URL, http.StatusUnauthorized},
+		{"no certificate", wsPath, "", srv.URL, http.StatusUnauthorized},
+		{"a rejected token doesn't fall back", wsPath + "?token=garbage", env.user.username, srv.URL, http.StatusUnauthorized},
+		{"another route", mapsPath, env.user.username, srv.URL, http.StatusUnauthorized},
+	} {
+		c, resp, err := websocket.Dial(t.Context(), srv.URL+tt.path, &websocket.DialOptions{
+			HTTPHeader: http.Header{cnHeader: {tt.cn}, "Origin": {tt.origin}},
+		})
+		if err == nil {
+			_ = c.CloseNow()
+		}
+
+		if resp == nil {
+			t.Errorf("%s: no response: %v", tt.name, err)
+			continue
+		}
+
+		// A completed handshake leaves no body to close.
+		if resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+
+		if resp.StatusCode != tt.want {
+			t.Errorf("%s: handshake = %d, want %d", tt.name, resp.StatusCode, tt.want)
+		}
 	}
 }

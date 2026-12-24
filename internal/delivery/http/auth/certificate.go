@@ -32,17 +32,21 @@ type ProxyAuth struct {
 	// instead of their usernames.
 	MatchEmail bool
 	Accounts   CertificateAccounts
+	// WebSocket also accepts WebSocket handshakes. Only for a route whose
+	// handler refuses the handshakes of other sites when
+	// AuthenticatedByCertificate (see proxyauth.Authenticator.CommonNameForWebSocket).
+	WebSocket bool
 }
 
 // Middleware serves authenticated as the client a trusted proxy names, and
 // otherwise every request that isn't authenticated that way.
 //
 // A bearer token wins over the certificate, also one in ?token=, which tmd-kit
-// doesn't know of. A WebSocket handshake is never authenticated here (see
-// proxyauth.Authenticator.CommonName).
+// doesn't know of. A WebSocket handshake is refused unless WebSocket is set
+// (see proxyauth.Authenticator.CommonName).
 func (p ProxyAuth) Middleware(authenticated, otherwise http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cn, ok := p.Certificates.CommonName(r)
+		cn, ok := p.commonName(r)
 		if !ok || jwt.BearerTokenFromRequest(r) != "" {
 			otherwise.ServeHTTP(w, r)
 			return
@@ -67,6 +71,15 @@ func (p ProxyAuth) Middleware(authenticated, otherwise http.Handler) http.Handle
 	})
 }
 
+// commonName is the common name of the certificate that authenticates r.
+func (p ProxyAuth) commonName(r *http.Request) (string, bool) {
+	if p.WebSocket {
+		return p.Certificates.CommonNameForWebSocket(r)
+	}
+
+	return p.Certificates.CommonName(r)
+}
+
 // username is the account the common name cn belongs to, or
 // domain.ErrUserNotFound.
 func (p ProxyAuth) username(ctx context.Context, cn string) (string, error) {
@@ -75,6 +88,14 @@ func (p ProxyAuth) username(ctx context.Context, cn string) (string, error) {
 	}
 
 	return p.Accounts.FindUserByCommonName(ctx, cn)
+}
+
+// AuthenticatedByCertificate tells whether a client certificate, which a
+// browser sends by itself, authenticated the request of ctx.
+func AuthenticatedByCertificate(ctx context.Context) bool {
+	p, ok := kitauth.FromContext(ctx)
+
+	return ok && p.Method == kitauth.MethodCertificate
 }
 
 // contextWithCertificate returns a copy of ctx authenticated by a client

@@ -126,8 +126,9 @@ Without a token, `auth.ProxyAuth` accepts the client certificate whose common na
 (`postgres.Store.FindUserByCommonName`) or, with `PROXY_AUTH_MATCH=email`, by email address (`FindUserByEmail`, from the
 `email` claim `infrastructure/oidc` stores), and the request has all of that account's rights; without one it gets 401.
 Token management refuses it. A user disabled in the directory (`userbus`, `users.disabled_at`) is not found until a newer
-access token enables them. WebSocket handshakes are left out: a browser sends a certificate along by itself, and CORS doesn't
-keep other sites from opening a WebSocket.
+access token enables them. A browser sends a certificate along by itself, and CORS doesn't keep other sites from opening a
+WebSocket, so only `/ws` accepts one on a WebSocket handshake (`guardWebSocket`): its handler then requires the server's own
+origin or one listed by name in `CORS_ALLOWED_ORIGINS`, where `*` doesn't count.
 
 MCP tokens (`tmd_tiles_mcp_…`) are tmd-kit `mcptoken`s. Only `MCPTokenMiddleware` accepts them, and only from the
 `Authorization` header, so a leaked MCP token reaches only the MCP tools its scopes allow.
@@ -344,7 +345,9 @@ authorization code flow with PKCE, as the public client `OIDC_CLIENT_ID`, with t
 tokens live in `sessionStorage`, so a session ends with the tab. The access token is renewed with the refresh token
 (`offline_access`) shortly before it expires and after a 401, never in a hidden iframe. `ApiClient` sends it in the
 `Authorization` header, MapLibre's tile requests too, and `RealtimeConnection` as `?token=`, reconnecting whenever it
-changes. Which account the server resolved the token to comes from `GET /permissions/me`, and what it may do with each map
+changes. Without a session of the provider, the UI asks `GET /permissions/me` without a token: if the server answers, a client
+certificate signs the user in (`probeCertificate`, `auth/session.ts`), and requests and `/ws` go without a token. Managing
+tokens then asks for a sign-in with the provider. Which account the server resolved the token to comes from `GET /permissions/me`, and what it may do with each map
 from the `access` the map routes send (`access.Policy.MapAccess`): the UI disables every action that would be refused,
 on top of what a synced map refuses anyway (`features/maps/mapAccess.ts`). The page and folder conventions are in
 [`frontend/README.md`](https://github.com/Nils-witt/TMD-Tiles/blob/main/frontend/README.md).

@@ -22,10 +22,10 @@ const SyncUsername = "sync"
 const certificateGuestPrefix = "certificate:"
 
 // CertificateGuest returns the username of a client whose verified certificate
-// with the subject dn belongs to no account. A guest holds no permissions, so
-// it sees the maps visible to all users.
-func CertificateGuest(dn string) string {
-	return certificateGuestPrefix + dn
+// names commonName, which belongs to no account. A guest holds no permissions,
+// so it sees the maps visible to all users.
+func CertificateGuest(commonName string) string {
+	return certificateGuestPrefix + commonName
 }
 
 // IsCertificateGuest reports whether username is a certificate guest's.

@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/go-ldap/ldap/v3"
 	kitauth "nilswitt.dev/tmd-kit/auth"
 
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/auth/jwt"
@@ -30,8 +29,8 @@ type CertificateAccounts interface {
 // ProxyAuth authenticates the clients a reverse proxy that terminates mTLS
 // names in Header, read-only.
 type ProxyAuth struct {
-	// Header carries the client certificate's subject DN (RFC 4514), e.g.
-	// X-SSL-Client-DN. Empty turns proxy authentication off.
+	// Header carries the client certificate's common name alone, not its
+	// subject DN, e.g. X-SSL-Client-CN. Empty turns proxy authentication off.
 	Header string
 	// TrustedProxies are the peers Header is accepted from.
 	TrustedProxies []*net.IPNet
@@ -51,8 +50,8 @@ func (p ProxyAuth) Middleware(authenticated, otherwise http.Handler) http.Handle
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		dn := p.subjectDN(r)
-		if dn == "" || hasBearerToken(r) || r.Header.Get("Upgrade") != "" {
+		cn := p.commonName(r)
+		if cn == "" || hasBearerToken(r) || r.Header.Get("Upgrade") != "" {
 			otherwise.ServeHTTP(w, r)
 			return
 		}
@@ -62,7 +61,7 @@ func (p ProxyAuth) Middleware(authenticated, otherwise http.Handler) http.Handle
 			return
 		}
 
-		username, err := p.username(r.Context(), dn)
+		username, err := p.username(r.Context(), cn)
 		if err != nil {
 			slog.ErrorContext(r.Context(), "failed to look up the account of a client certificate", "error", err)
 			http.Error(w, "failed to check client certificate", http.StatusInternalServerError)
@@ -74,11 +73,11 @@ func (p ProxyAuth) Middleware(authenticated, otherwise http.Handler) http.Handle
 	})
 }
 
-// subjectDN returns the DN a trusted proxy names, or "". Only the direct peer
+// commonName returns the name a trusted proxy names, or "". Only the direct peer
 // counts: X-Forwarded-For says nothing about who set the header.
-func (p ProxyAuth) subjectDN(r *http.Request) string {
-	dn := strings.TrimSpace(r.Header.Get(p.Header))
-	if dn == "" {
+func (p ProxyAuth) commonName(r *http.Request) string {
+	cn := strings.TrimSpace(r.Header.Get(p.Header))
+	if cn == "" {
 		return ""
 	}
 
@@ -89,42 +88,18 @@ func (p ProxyAuth) subjectDN(r *http.Request) string {
 		return ""
 	}
 
-	return dn
+	return cn
 }
 
-// username is the account dn's common name belongs to, or a guest: the proxy
+// username is the account the common name cn belongs to, or a guest: the proxy
 // verified the client, so it may see what every user may.
-func (p ProxyAuth) username(ctx context.Context, dn string) (string, error) {
-	cn := commonName(dn)
-	if cn == "" {
-		return domain.CertificateGuest(dn), nil
-	}
-
+func (p ProxyAuth) username(ctx context.Context, cn string) (string, error) {
 	username, err := p.Accounts.FindUserByCommonName(ctx, cn)
 	if errors.Is(err, domain.ErrUserNotFound) {
-		return domain.CertificateGuest(dn), nil
+		return domain.CertificateGuest(cn), nil
 	}
 
 	return username, err
-}
-
-// commonName returns the first (most specific) CN of dn, as Universam's API
-// reads it, or "" without one.
-func commonName(dn string) string {
-	parsed, err := ldap.ParseDN(dn)
-	if err != nil {
-		return ""
-	}
-
-	for _, rdn := range parsed.RDNs {
-		for _, a := range rdn.Attributes {
-			if strings.EqualFold(a.Type, "CN") && a.Value != "" {
-				return a.Value
-			}
-		}
-	}
-
-	return ""
 }
 
 func hasBearerToken(r *http.Request) bool {

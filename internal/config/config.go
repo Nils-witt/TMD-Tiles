@@ -43,7 +43,7 @@ type Config struct {
 	// are believed; empty trusts none.
 	TrustedProxies Subnets `env:"TRUSTED_PROXIES"`
 	// ProxyAuthHeader is the header in which a trusted proxy that terminates
-	// mTLS names the client certificate's subject DN. Such requests are
+	// mTLS names the client certificate's common name. Such requests are
 	// read-only. Empty turns it off.
 	ProxyAuthHeader string `env:"PROXY_AUTH_HEADER"`
 	// CORSAllowedOrigins may contain "*"; empty disables CORS.

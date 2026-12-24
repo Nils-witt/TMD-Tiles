@@ -77,7 +77,7 @@ type Deps struct {
 	// TrustedProxies decide the client IP the request log shows, and whose
 	// ProxyAuthHeader is accepted.
 	TrustedProxies []*net.IPNet
-	// ProxyAuthHeader names the client certificate's subject DN (see
+	// ProxyAuthHeader names the client certificate's common name (see
 	// auth.ProxyAuth); empty turns certificates off.
 	ProxyAuthHeader string
 

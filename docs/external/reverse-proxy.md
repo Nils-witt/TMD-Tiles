@@ -58,7 +58,7 @@ sign-in, callback or refresh routes of its own. The UI's own routes are
   headers**: the server answers CORS itself (`CORS_ALLOWED_ORIGINS`).
 - **Never pass `PROXY_AUTH_HEADER` from a client.** With it set, every proxy
   in `TRUSTED_PROXIES` must set that header itself (the mTLS proxy) or clear
-  it (`proxy_set_header X-SSL-Client-DN "";`): otherwise anyone can name
+  it (`proxy_set_header X-SSL-Client-CN "";`): otherwise anyone can name
   themselves another user.
 - **Rate limit** (below).
 
@@ -168,6 +168,13 @@ through a proxy that verifies the certificate and names the client, the same
 way as at the API and address-serv:
 
 ```nginx
+# The CN alone. $ssl_client_s_dn starts with the most specific attribute; a
+# subject that doesn't start with a plain CN names nobody.
+map $ssl_client_s_dn $ssl_client_cn {
+    default "";
+    "~^CN=(?<cn>[^,+\x5c]+)(?:[,+]|$)" $cn;
+}
+
 server {
     listen 443 ssl;
     server_name mtls.tiles.example.com;
@@ -178,18 +185,23 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-SSL-Client-DN $ssl_client_s_dn;  # always overwritten
+        proxy_set_header X-SSL-Client-CN $ssl_client_cn;  # always overwritten
         proxy_pass http://tiles:8080;
     }
 }
 ```
 
-Set `PROXY_AUTH_HEADER=X-SSL-Client-DN` and this proxy's address in
+The header carries the bare common name (`alice`), not the subject DN
+(`CN=alice,O=Example`), which is not parsed. nginx has no variable for
+the CN, hence the `map` (in the `http` block). Don't match `CN=` anywhere in
+the subject: another attribute's value may contain it.
+
+Set `PROXY_AUTH_HEADER=X-SSL-Client-CN` and this proxy's address in
 `TRUSTED_PROXIES`. List the SPA's origin in `CORS_ALLOWED_ORIGINS` (not `*`),
 since the browser sends the certificate with credentialed requests. The SPA
 reaches this host as `mtlsTilesBaseUrl`.
 
-- The certificate's first `CN` names the account, ignoring case: the client
+- The common name names the account, ignoring case: the client
   sees the maps that account may see. A client without an account (one is
   created at the first sign-in with the provider), or whose name matches
   several accounts, sees the maps **visible to all users**. The `sync` account

@@ -12,9 +12,8 @@ import (
 )
 
 const (
-	dnHeader    = "X-SSL-Client-DN"
+	cnHeader    = "X-SSL-Client-CN"
 	proxyPeer   = "10.0.0.1:1234"
-	aliceDN     = "CN=alice,O=Example,C=DE"
 	failingName = "failing"
 )
 
@@ -53,36 +52,36 @@ func TestProxyAuth(t *testing.T) {
 		off        bool
 		method     string
 		peer       string
-		dn         string
+		cn         string
 		headers    map[string]string
 		query      string
 		wantStatus int
 		want       probe
 	}{
-		{name: "account of the common name", dn: aliceDN, wantStatus: http.StatusOK, want: certificate(testUsername)},
-		{name: "head", method: http.MethodHead, dn: aliceDN, wantStatus: http.StatusOK, want: certificate(testUsername)},
-		{name: "no account is a guest", dn: "CN=bob,O=Example", wantStatus: http.StatusOK, want: certificate("certificate:CN=bob,O=Example")},
-		{name: "a name inside another attribute doesn't count", dn: `O=x\,CN\=alice`, wantStatus: http.StatusOK, want: certificate(`certificate:O=x\,CN\=alice`)},
-		{name: "not a dn is a guest", dn: "alice", wantStatus: http.StatusOK, want: certificate("certificate:alice")},
-		{name: "may not write", method: http.MethodPost, dn: aliceDN, wantStatus: http.StatusForbidden},
-		{name: "account lookup fails", dn: "CN=" + failingName, wantStatus: http.StatusInternalServerError},
+		{name: "account of the common name", cn: testUsername, wantStatus: http.StatusOK, want: certificate(testUsername)},
+		{name: "head", method: http.MethodHead, cn: testUsername, wantStatus: http.StatusOK, want: certificate(testUsername)},
+		{name: "no account is a guest", cn: "carol", wantStatus: http.StatusOK, want: certificate("certificate:carol")},
+		{name: "a dn isn't parsed", cn: "CN=alice,O=Example", wantStatus: http.StatusOK, want: certificate("certificate:CN=alice,O=Example")},
+		{name: "blank name", cn: "  ", wantStatus: http.StatusUnauthorized},
+		{name: "may not write", method: http.MethodPost, cn: testUsername, wantStatus: http.StatusForbidden},
+		{name: "account lookup fails", cn: failingName, wantStatus: http.StatusInternalServerError},
 		{name: "no certificate", wantStatus: http.StatusUnauthorized},
-		{name: "untrusted peer", peer: "192.0.2.1:1234", dn: aliceDN, wantStatus: http.StatusUnauthorized},
+		{name: "untrusted peer", peer: "192.0.2.1:1234", cn: testUsername, wantStatus: http.StatusUnauthorized},
 		{
-			name: "untrusted peer naming the proxy as the client", peer: "192.0.2.1:1234", dn: aliceDN,
+			name: "untrusted peer naming the proxy as the client", peer: "192.0.2.1:1234", cn: testUsername,
 			headers: map[string]string{"X-Forwarded-For": "10.0.0.1"}, wantStatus: http.StatusUnauthorized,
 		},
-		{name: "turned off", off: true, dn: aliceDN, wantStatus: http.StatusUnauthorized},
+		{name: "turned off", off: true, cn: testUsername, wantStatus: http.StatusUnauthorized},
 		{
-			name: "websocket handshake", dn: aliceDN,
+			name: "websocket handshake", cn: testUsername,
 			headers: map[string]string{"Connection": "Upgrade", "Upgrade": "websocket"}, wantStatus: http.StatusUnauthorized,
 		},
 		{
-			name: "a bearer token wins", method: http.MethodPost, dn: aliceDN,
+			name: "a bearer token wins", method: http.MethodPost, cn: testUsername,
 			headers: map[string]string{"Authorization": "Bearer " + testAPIToken}, wantStatus: http.StatusOK,
 			want: probe{called: true, username: testAPITokenOwner, apiTokenID: testAPITokenID, delegated: true, method: "api_token"},
 		},
-		{name: "an invalid ?token= doesn't fall back", dn: aliceDN, query: "token=garbage", wantStatus: http.StatusUnauthorized},
+		{name: "an invalid ?token= doesn't fall back", cn: testUsername, query: "token=garbage", wantStatus: http.StatusUnauthorized},
 	}
 
 	for _, tt := range tests {
@@ -101,15 +100,15 @@ func TestProxyAuth(t *testing.T) {
 			r := httptest.NewRequestWithContext(t.Context(), method, "/maps?"+tt.query, nil)
 			r.RemoteAddr = peer
 
-			if tt.dn != "" {
-				r.Header.Set(dnHeader, tt.dn)
+			if tt.cn != "" {
+				r.Header.Set(cnHeader, tt.cn)
 			}
 
 			for k, v := range tt.headers {
 				r.Header.Set(k, v)
 			}
 
-			proxy := ProxyAuth{Header: dnHeader, TrustedProxies: []*net.IPNet{trusted}, Accounts: fakeCertificateAccounts{}}
+			proxy := ProxyAuth{Header: cnHeader, TrustedProxies: []*net.IPNet{trusted}, Accounts: fakeCertificateAccounts{}}
 			if tt.off {
 				proxy.Header = ""
 			}

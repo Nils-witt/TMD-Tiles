@@ -19,7 +19,7 @@ func TestClientCertificate(t *testing.T) {
 	t.Parallel()
 
 	const (
-		dnHeader = "X-SSL-Client-DN"
+		cnHeader = "X-SSL-Client-CN"
 		origin   = "https://spa.example.com"
 	)
 
@@ -32,7 +32,7 @@ func TestClientCertificate(t *testing.T) {
 
 	h := New(Deps{
 		Store: env.st, Hub: events.NewHub(), SPA: http.NotFoundHandler(), ServerUUID: uuid.New(), Tokens: env.services,
-		DataRoot: t.TempDir(), TrustedProxies: []*net.IPNet{trusted}, ProxyAuthHeader: dnHeader, CORSAllowedOrigins: []string{origin},
+		DataRoot: t.TempDir(), TrustedProxies: []*net.IPNet{trusted}, ProxyAuthHeader: cnHeader, CORSAllowedOrigins: []string{origin},
 	})
 
 	createMap := func(visibleToAll bool) string {
@@ -47,12 +47,12 @@ func TestClientCertificate(t *testing.T) {
 	}
 
 	public, private := createMap(true), createMap(false)
-	owner, admin, guest := "CN="+env.user.username+",O=Example", "CN="+env.admin.username, "CN=guest-"+uuid.NewString()
+	owner, admin, guest := env.user.username, env.admin.username, "guest-"+uuid.NewString()
 
-	do := func(method, path, dn string) *httptest.ResponseRecorder {
+	do := func(method, path, cn string) *httptest.ResponseRecorder {
 		r := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader("{}"))
 		r.RemoteAddr = "10.0.0.1:1234"
-		r.Header.Set(dnHeader, dn)
+		r.Header.Set(cnHeader, cn)
 		r.Header.Set("Origin", origin)
 
 		w := httptest.NewRecorder()
@@ -64,7 +64,7 @@ func TestClientCertificate(t *testing.T) {
 	tile := func(id string) string { return mapsPath + "/" + id + "/version/1/0/0/0.png" }
 
 	for _, tt := range []struct {
-		name, method, path, dn string
+		name, method, path, cn string
 		want                   int
 	}{
 		{"owner sees their private map", http.MethodGet, mapsPath + "/" + private, owner, http.StatusOK},
@@ -77,18 +77,18 @@ func TestClientCertificate(t *testing.T) {
 		{"tokens stay closed", http.MethodGet, apiTokensPath, owner, http.StatusForbidden},
 		{"no certificate", http.MethodGet, mapsPath, "", http.StatusUnauthorized},
 	} {
-		if w := do(tt.method, tt.path, tt.dn); w.Code != tt.want {
+		if w := do(tt.method, tt.path, tt.cn); w.Code != tt.want {
 			t.Errorf("%s: %s %s = %d (%s), want %d", tt.name, tt.method, tt.path, w.Code, w.Body.String(), tt.want)
 		}
 	}
 
 	for _, tt := range []struct {
-		dn          string
+		cn          string
 		wantPrivate bool
 	}{{owner, true}, {guest, false}} {
-		w := do(http.MethodGet, mapsPath, tt.dn)
+		w := do(http.MethodGet, mapsPath, tt.cn)
 		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), public) || strings.Contains(w.Body.String(), private) != tt.wantPrivate {
-			t.Errorf("GET /maps as %s = %d, want the public map, and the private one: %v", tt.dn, w.Code, tt.wantPrivate)
+			t.Errorf("GET /maps as %s = %d, want the public map, and the private one: %v", tt.cn, w.Code, tt.wantPrivate)
 		}
 
 		if got := w.Header().Get("Access-Control-Allow-Credentials"); got != "true" {

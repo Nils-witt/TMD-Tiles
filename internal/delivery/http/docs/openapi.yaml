@@ -3519,13 +3519,13 @@ components:
     clientCertificate:
       type: apiKey
       in: header
-      name: X-SSL-Client-DN
+      name: X-SSL-Client-CN
       description: >-
-        The subject DN of the client certificate, set by a trusted reverse
+        The common name (CN) of the client certificate, set by a trusted reverse
         proxy that verified it, never by the client. The header's name is
         `PROXY_AUTH_HEADER`; off by default. Such requests may only be GET
         and HEAD (403 otherwise) and never reach admin routes, token
-        management, `/ws` or `/mcp`. The first CN names the account; a
+        management, `/ws` or `/mcp`. The name is the account's; a
         client without one sees the maps visible to all users. A bearer
         token wins over the certificate.
     mcpToken:

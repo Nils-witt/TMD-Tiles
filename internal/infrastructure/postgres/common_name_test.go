@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"nilswitt.dev/tmd-tiles/internal/domain"
 )
@@ -99,4 +100,42 @@ func TestFindUserByEmail(t *testing.T) {
 
 	set(other, "x"+email)
 	check("no longer shared", email, user)
+}
+
+func TestDisableUser(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	ctx := t.Context()
+	at := time.Now().Truncate(time.Second)
+
+	user, subject := mustCreateOIDCUser(t, s)
+
+	check := func(step string, isFound bool) {
+		t.Helper()
+
+		if _, err := s.FindUserByCommonName(ctx, user); (err == nil) != isFound {
+			t.Errorf("%s: err = %v, want found %v", step, err, isFound)
+		}
+	}
+
+	check("before", true)
+
+	if err := s.DisableUser(ctx, subject, at); err != nil {
+		t.Fatal(err)
+	}
+
+	check("disabled", false)
+
+	if err := s.EnableUser(ctx, user, at.Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	check("a token from before", false)
+
+	if err := s.EnableUser(ctx, user, at.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	check("a newer token", true)
 }

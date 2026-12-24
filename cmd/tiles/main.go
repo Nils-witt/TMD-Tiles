@@ -24,6 +24,7 @@ import (
 	"nilswitt.dev/tmd-kit/logout"
 	"nilswitt.dev/tmd-kit/offlinepass"
 	"nilswitt.dev/tmd-kit/oidcauth"
+	"nilswitt.dev/tmd-kit/proxyauth"
 	"nilswitt.dev/tmd-kit/serverid"
 	"nilswitt.dev/tmd-kit/serverkey"
 
@@ -200,6 +201,11 @@ func run(cfg *config.Config) error {
 		return fmt.Errorf("build frontend handler: %w", err)
 	}
 
+	certificates, err := proxyauth.New(cfg.ProxyAuth, cfg.CORSAllowedOrigins)
+	if err != nil {
+		return fmt.Errorf("client certificates: %w", err)
+	}
+
 	ready := health.NewReadiness(serverUUID.String(), health.Check{Name: "database", Check: st.Ping})
 
 	routes := httpdelivery.New(httpdelivery.Deps{
@@ -231,8 +237,8 @@ func run(cfg *config.Config) error {
 			TrustedProxies: cfg.TrustedProxies,
 		},
 		TrustedProxies:     cfg.TrustedProxies,
-		ProxyAuthHeader:    cfg.ProxyAuthHeader,
-		ProxyAuthEmail:     cfg.ProxyAuthMatch == config.MatchEmail,
+		Certificates:       certificates,
+		CertificateEmails:  cfg.ProxyAuth.Match == proxyauth.MatchEmail,
 		CORSAllowedOrigins: cfg.CORSAllowedOrigins,
 	})
 

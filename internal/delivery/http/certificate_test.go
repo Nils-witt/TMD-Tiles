@@ -1,17 +1,21 @@
 package http
 
 import (
-	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
+	"nilswitt.dev/tmd-kit/proxyauth"
+
 	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/usecase/events"
 )
+
+const usersPath = "/users"
 
 // TestClientCertificate checks what the clients an mTLS proxy names reach on
 // the real route table.
@@ -25,14 +29,16 @@ func TestClientCertificate(t *testing.T) {
 
 	env := newTokenEnv(t)
 
-	_, trusted, err := net.ParseCIDR("10.0.0.1/32")
+	certificates, err := proxyauth.New(proxyauth.Config{
+		Header: cnHeader, TrustedProxies: proxyauth.Prefixes{netip.MustParsePrefix("10.0.0.1/32")},
+	}, []string{origin})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	h := New(Deps{
 		Store: env.st, Hub: events.NewHub(), SPA: http.NotFoundHandler(), ServerUUID: uuid.New(), Tokens: env.services,
-		DataRoot: t.TempDir(), TrustedProxies: []*net.IPNet{trusted}, ProxyAuthHeader: cnHeader, CORSAllowedOrigins: []string{origin},
+		DataRoot: t.TempDir(), Certificates: certificates, CORSAllowedOrigins: []string{origin},
 	})
 
 	createMap := func(visibleToAll bool) string {
@@ -47,7 +53,7 @@ func TestClientCertificate(t *testing.T) {
 	}
 
 	public, private := createMap(true), createMap(false)
-	owner, admin, guest := env.user.username, env.admin.username, "guest-"+uuid.NewString()
+	owner, admin, unknown := env.user.username, env.admin.username, "nobody-"+uuid.NewString()
 
 	do := func(method, path, cn string) *httptest.ResponseRecorder {
 		r := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader("{}"))
@@ -68,12 +74,11 @@ func TestClientCertificate(t *testing.T) {
 		want                   int
 	}{
 		{"owner sees their private map", http.MethodGet, mapsPath + "/" + private, owner, http.StatusOK},
-		{"guest sees a map visible to all", http.MethodGet, mapsPath + "/" + public, guest, http.StatusOK},
-		{"guest doesn't see a private map", http.MethodGet, mapsPath + "/" + private, guest, http.StatusForbidden},
-		{"guest reads the tiles of a map visible to all", http.MethodGet, tile(public), guest, http.StatusNotFound}, // no such file
-		{"guest doesn't read private tiles", http.MethodGet, tile(private), guest, http.StatusForbidden},
-		{"owner doesn't write", http.MethodDelete, mapsPath + "/" + private, owner, http.StatusForbidden},
-		{"admin routes stay closed", http.MethodGet, "/users", admin, http.StatusForbidden},
+		{"unknown name", http.MethodGet, mapsPath + "/" + public, unknown, http.StatusUnauthorized},
+		{"unknown name reads no tiles", http.MethodGet, tile(public), unknown, http.StatusUnauthorized},
+		{"owner reads private tiles", http.MethodGet, tile(private), owner, http.StatusNotFound}, // no such file
+		{"admin uses admin routes", http.MethodGet, usersPath, admin, http.StatusOK},
+		{"others don't", http.MethodGet, usersPath, owner, http.StatusForbidden},
 		{"tokens stay closed", http.MethodGet, apiTokensPath, owner, http.StatusForbidden},
 		{"no certificate", http.MethodGet, mapsPath, "", http.StatusUnauthorized},
 	} {
@@ -82,17 +87,16 @@ func TestClientCertificate(t *testing.T) {
 		}
 	}
 
-	for _, tt := range []struct {
-		cn          string
-		wantPrivate bool
-	}{{owner, true}, {guest, false}} {
-		w := do(http.MethodGet, mapsPath, tt.cn)
-		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), public) || strings.Contains(w.Body.String(), private) != tt.wantPrivate {
-			t.Errorf("GET /maps as %s = %d, want the public map, and the private one: %v", tt.cn, w.Code, tt.wantPrivate)
-		}
+	w := do(http.MethodGet, mapsPath, owner)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), public) || !strings.Contains(w.Body.String(), private) {
+		t.Errorf("GET /maps as the owner = %d, want both maps", w.Code)
+	}
 
-		if got := w.Header().Get("Access-Control-Allow-Credentials"); got != "true" {
-			t.Errorf("Access-Control-Allow-Credentials = %q, want true", got)
-		}
+	if got := w.Header().Get("Access-Control-Allow-Credentials"); got != "true" {
+		t.Errorf("Access-Control-Allow-Credentials = %q, want true", got)
+	}
+
+	if w := do(http.MethodDelete, mapsPath+"/"+private, owner); w.Code >= http.StatusBadRequest {
+		t.Errorf("the owner deletes their map: %d (%s)", w.Code, w.Body.String())
 	}
 }

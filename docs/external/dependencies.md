@@ -20,7 +20,7 @@ With `AMQP_URL` set, the server:
 - consumes the users the API disables (fanout exchange `tmd.users`, durable queue `tmd.users.tiles`) and revokes their API and MCP tokens;
 - with `SERVICE_DISCOVERY_SECRET`, announces itself on the topic exchange `tmd.services` and finds address-serv there.
 
-Without it, logouts stay on this server, and disabled users' tokens keep working until their account is deleted here.
+Without it, logouts stay on this server, and disabled users' tokens and client certificates keep working until their account is deleted here.
 
 ## Universam
 

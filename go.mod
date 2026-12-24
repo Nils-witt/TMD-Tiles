@@ -15,7 +15,7 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/pressly/goose/v3 v3.30.2
 	golang.org/x/sync v0.25.0
-	nilswitt.dev/tmd-kit v0.3.4-0.20261223220353-d1c994cf698d
+	nilswitt.dev/tmd-kit v0.3.4-0.20261224171923-dd660881a473
 )
 
 require (

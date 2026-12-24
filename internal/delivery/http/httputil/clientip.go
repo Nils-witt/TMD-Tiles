@@ -48,12 +48,6 @@ func ClientIP(r *http.Request, trustedProxies []*net.IPNet) net.IP {
 	return net.ParseIP(hops[0])
 }
 
-// PeerInSubnets reports whether r's direct peer is in subnets, whatever its
-// forwarding headers say. An empty list matches nothing.
-func PeerInSubnets(r *http.Request, subnets []*net.IPNet) bool {
-	return ipInAnySubnet(remoteIP(r), subnets)
-}
-
 func remoteIP(r *http.Request) net.IP {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {

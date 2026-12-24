@@ -193,9 +193,9 @@ func TestAPITokenReach(t *testing.T) {
 		},
 		{name: "lists maps with query token", method: http.MethodGet, path: mapsPath, inQuery: true, wantStatus: http.StatusOK},
 		{name: "creates a map", method: http.MethodPost, path: mapsPath, body: `{"name":"from-api-token"}`, wantStatus: http.StatusCreated},
-		{name: "admin route refused", method: http.MethodGet, path: "/users", wantStatus: http.StatusForbidden},
+		{name: "admin route refused", method: http.MethodGet, path: usersPath, wantStatus: http.StatusForbidden},
 		{
-			name: "admin route works for the owner's login", method: http.MethodGet, path: "/users",
+			name: "admin route works for the owner's login", method: http.MethodGet, path: usersPath,
 			bearer: func(e tokenEnv) string { return e.admin.login }, wantStatus: http.StatusOK,
 		},
 		{name: "can't create api tokens", method: http.MethodPost, path: apiTokensPath, body: `{"name":"x"}`, wantStatus: http.StatusForbidden},

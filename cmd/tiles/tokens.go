@@ -16,11 +16,12 @@ import (
 const userEventsQueue = "tmd.users.tiles"
 
 // startUserEvents revokes the static tokens of the users the API's directory
-// sync disables, until ctx is done. Without an AMQP URL it does nothing:
-// such a user's tokens keep working until their account is deleted here.
+// sync disables, and shuts out their client certificates, until ctx is done.
+// Without an AMQP URL it does nothing: such a user's tokens and certificates
+// keep working until their account is deleted here.
 func startUserEvents(ctx context.Context, amqpURL string, st *postgres.Store, instanceName string) {
 	if amqpURL == "" {
-		slog.Warn("no AMQP_URL is set, so the tokens of users disabled in the directory are not revoked")
+		slog.Warn("no AMQP_URL is set, so the tokens and client certificates of users disabled in the directory keep working")
 		return
 	}
 
@@ -28,5 +29,5 @@ func startUserEvents(ctx context.Context, amqpURL string, st *postgres.Store, in
 		URL: amqpURL, Queue: userEventsQueue, Origin: logoutOrigin, Name: "tmd-tiles users " + instanceName,
 	})
 
-	go bus.Run(ctx, userbus.RevokeTokens(tokens.NewStore(st.Pool()), slog.Default()))
+	go bus.Run(ctx, userbus.DisableUsers(st, userbus.RevokeTokens(tokens.NewStore(st.Pool()), slog.Default())))
 }

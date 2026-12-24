@@ -3,10 +3,13 @@ package auth
 import (
 	"context"
 	"errors"
-	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"testing"
+
+	kitauth "nilswitt.dev/tmd-kit/auth"
+	"nilswitt.dev/tmd-kit/proxyauth"
 
 	"nilswitt.dev/tmd-tiles/internal/domain"
 )
@@ -47,13 +50,15 @@ func TestProxyAuth(t *testing.T) {
 
 	f := newAPIKeyFixture(t)
 
-	_, trusted, err := net.ParseCIDR("10.0.0.1/32")
+	certificates, err := proxyauth.New(proxyauth.Config{
+		Header: cnHeader, TrustedProxies: proxyauth.Prefixes{netip.MustParsePrefix("10.0.0.1/32")},
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	certificate := func(username string) probe {
-		return probe{called: true, username: username, readOnly: true, delegated: true, method: MethodCertificate}
+		return probe{called: true, username: username, method: kitauth.MethodCertificate}
 	}
 
 	tests := []struct {
@@ -70,13 +75,17 @@ func TestProxyAuth(t *testing.T) {
 	}{
 		{name: "account of the common name", cn: testUsername, wantStatus: http.StatusOK, want: certificate(testUsername)},
 		{name: "account of the email", email: true, cn: aliceEmail, wantStatus: http.StatusOK, want: certificate(testUsername)},
-		{name: "a username is no email", email: true, cn: testUsername, wantStatus: http.StatusOK, want: certificate("certificate:" + testUsername)},
-		{name: "an email is no username", cn: aliceEmail, wantStatus: http.StatusOK, want: certificate("certificate:" + aliceEmail)},
+		{name: "a username is no email", email: true, cn: testUsername, wantStatus: http.StatusUnauthorized},
+		{name: "an email is no username", cn: aliceEmail, wantStatus: http.StatusUnauthorized},
 		{name: "head", method: http.MethodHead, cn: testUsername, wantStatus: http.StatusOK, want: certificate(testUsername)},
-		{name: "no account is a guest", cn: "carol", wantStatus: http.StatusOK, want: certificate("certificate:carol")},
-		{name: "a dn isn't parsed", cn: "CN=alice,O=Example", wantStatus: http.StatusOK, want: certificate("certificate:CN=alice,O=Example")},
+		{name: "no account", cn: "carol", wantStatus: http.StatusUnauthorized},
+		{name: "a dn isn't parsed", cn: "CN=alice,O=Example", wantStatus: http.StatusUnauthorized},
 		{name: "blank name", cn: "  ", wantStatus: http.StatusUnauthorized},
-		{name: "may not write", method: http.MethodPost, cn: testUsername, wantStatus: http.StatusForbidden},
+		{name: "writes", method: http.MethodPost, cn: testUsername, wantStatus: http.StatusOK, want: certificate(testUsername)},
+		{
+			name: "another site doesn't write", method: http.MethodPost, cn: testUsername,
+			headers: map[string]string{"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"}, wantStatus: http.StatusUnauthorized,
+		},
 		{name: "account lookup fails", cn: failingName, wantStatus: http.StatusInternalServerError},
 		{name: "no certificate", wantStatus: http.StatusUnauthorized},
 		{name: "untrusted peer", peer: "192.0.2.1:1234", cn: testUsername, wantStatus: http.StatusUnauthorized},
@@ -121,9 +130,9 @@ func TestProxyAuth(t *testing.T) {
 				r.Header.Set(k, v)
 			}
 
-			proxy := ProxyAuth{Header: cnHeader, MatchEmail: tt.email, TrustedProxies: []*net.IPNet{trusted}, Accounts: fakeCertificateAccounts{}}
+			proxy := ProxyAuth{Certificates: certificates, MatchEmail: tt.email, Accounts: fakeCertificateAccounts{}}
 			if tt.off {
-				proxy.Header = ""
+				proxy.Certificates = proxyauth.Authenticator{}
 			}
 
 			var p probe

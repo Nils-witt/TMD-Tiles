@@ -59,7 +59,8 @@ sign-in, callback or refresh routes of its own. The UI's own routes are
 - **Never pass `PROXY_AUTH_HEADER` from a client.** With it set, every proxy
   in `TRUSTED_PROXIES` must set that header itself (the mTLS proxy) or clear
   it (`proxy_set_header X-SSL-Client-CN "";`): otherwise anyone can name
-  themselves another user.
+  themselves another user. Overwrite it, don't append: a request with the
+  header twice names nobody.
 - **Rate limit** (below).
 
 ## Should
@@ -201,16 +202,19 @@ Set `PROXY_AUTH_HEADER=X-SSL-Client-CN` and this proxy's address in
 since the browser sends the certificate with credentialed requests. The SPA
 reaches this host as `mtlsTilesBaseUrl`.
 
-- The common name names the account, ignoring case: the client
-  sees the maps that account may see. A client without an account (one is
-  created at the first sign-in with the provider), or whose name matches
-  several accounts, sees the maps **visible to all users**. The `sync` account
-  and service accounts are never matched.
+- The common name names the account, ignoring case, and the client may do
+  everything that account may, admin routes included. A client without an
+  account (one is created at the first sign-in with the provider), or whose
+  name matches several accounts, gets 401. The `sync` account and service
+  accounts are never matched, nor is a user disabled in the directory (with
+  `AMQP_URL`) until they sign in at `/ui/` again.
 - With `PROXY_AUTH_MATCH=email` the common name is compared with the accounts'
   email addresses instead. The server takes them from the `email` claim of the
   access tokens (not those of `OIDC_READONLY_ISSUERS`), so an account is only
   found after a sign-in with the provider since the upgrade. Every address
   must be unique, and users should not be able to change their own.
-- Such requests are read-only, and never reach admin routes or token
-  management. `/ws` and `/mcp` don't accept certificates.
-- A bearer token in the request wins over the certificate.
+- Token management, `/ws` and `/mcp` don't accept certificates.
+- A browser sends the certificate by itself, so a write it sends for another
+  site gets 401, unless the site is in `CORS_ALLOWED_ORIGINS`.
+- A bearer token in the request wins over the certificate, and a rejected one
+  doesn't fall back to it.

@@ -19,6 +19,7 @@ import (
 	"nilswitt.dev/tmd-kit/instance"
 	"nilswitt.dev/tmd-kit/logging"
 	"nilswitt.dev/tmd-kit/oidcauth"
+	"nilswitt.dev/tmd-kit/proxyauth"
 	"nilswitt.dev/tmd-kit/servicebus"
 
 	"nilswitt.dev/tmd-tiles/internal/domain"
@@ -42,13 +43,9 @@ type Config struct {
 	// TrustedProxies are the proxies whose X-Forwarded-For/X-Real-IP headers
 	// are believed; empty trusts none.
 	TrustedProxies Subnets `env:"TRUSTED_PROXIES"`
-	// ProxyAuthHeader is the header in which a trusted proxy that terminates
-	// mTLS names the client certificate's common name. Such requests are
-	// read-only. Empty turns it off.
-	ProxyAuthHeader string `env:"PROXY_AUTH_HEADER"`
-	// ProxyAuthMatch is the field of an account the common name is compared
-	// with: MatchUsername or MatchEmail.
-	ProxyAuthMatch string `env:"PROXY_AUTH_MATCH" envDefault:"username"`
+	// ProxyAuth accepts the client certificates an mTLS proxy verified,
+	// read-only. It reads the same TRUSTED_PROXIES.
+	ProxyAuth proxyauth.Config
 	// CORSAllowedOrigins may contain "*"; empty disables CORS.
 	CORSAllowedOrigins []string `env:"CORS_ALLOWED_ORIGINS" envSeparator:","`
 	// SyncAllowHTTP lets sync remotes use a plain http:// base URL.
@@ -198,22 +195,9 @@ func load(environ map[string]string) (Config, error) {
 	return c, nil
 }
 
-// The account field PROXY_AUTH_MATCH compares the common name with.
-const (
-	MatchUsername = "username"
-	MatchEmail    = "email"
-)
-
 func (c *Config) normalize() {
 	c.HTTPAddr = strings.TrimSpace(c.HTTPAddr)
 	c.CORSAllowedOrigins = trimList(c.CORSAllowedOrigins)
-	c.ProxyAuthHeader = strings.TrimSpace(c.ProxyAuthHeader)
-
-	c.ProxyAuthMatch = strings.ToLower(strings.TrimSpace(c.ProxyAuthMatch))
-	if c.ProxyAuthMatch == "" {
-		c.ProxyAuthMatch = MatchUsername
-	}
-
 	c.OIDC.Audience = strings.TrimSpace(c.OIDC.Audience)
 	c.OIDC.AdminGroup = strings.TrimSpace(c.OIDC.AdminGroup)
 	c.OIDC.Scopes = trimList(c.OIDC.Scopes)
@@ -241,14 +225,6 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("HTTP_ADDR %q must be host:port, e.g. :8080: %w", c.HTTPAddr, err)
 	}
 
-	if c.ProxyAuthHeader != "" && len(c.TrustedProxies) == 0 {
-		return errors.New("PROXY_AUTH_HEADER requires TRUSTED_PROXIES: the header is only accepted from trusted proxies")
-	}
-
-	if c.ProxyAuthMatch != MatchUsername && c.ProxyAuthMatch != MatchEmail {
-		return fmt.Errorf("PROXY_AUTH_MATCH %q must be %s or %s", c.ProxyAuthMatch, MatchUsername, MatchEmail)
-	}
-
 	if c.AuditLogRetention < 0 {
 		return fmt.Errorf("AUDIT_LOG_RETENTION %s is negative", c.AuditLogRetention)
 	}
@@ -257,7 +233,7 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("REPLICA_FILES_MIN_RATE %d is negative", c.ReplicaFilesMinRate)
 	}
 
-	for _, validate := range []func() error{c.OIDC.validate, c.Logout.validate, c.Discovery.validate, c.Address.validate, c.Instance.Validate} {
+	for _, validate := range []func() error{c.ProxyAuth.Validate, c.OIDC.validate, c.Logout.validate, c.Discovery.validate, c.Address.validate, c.Instance.Validate} {
 		if err := validate(); err != nil {
 			return err
 		}

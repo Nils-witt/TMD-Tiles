@@ -19,9 +19,9 @@ const (
 // bypass it, keeping same-origin endpoints such as login and the UI out of
 // cross-origin reach.
 //
-// Access-Control-Allow-Credentials is never set: the API uses bearer tokens,
-// and the only cookies (the OIDC flow) are used in top-level navigations CORS
-// doesn't govern. Preflights are answered with 204 directly, since the
+// A listed origin gets Access-Control-Allow-Credentials, since a browser sends
+// its client certificate cross-origin only with credentials (auth.ProxyAuth);
+// "*" never does. The server sets no cookies. Preflights are answered with 204 directly, since the
 // method-scoped routes would reject OPTIONS with 405.
 func CORS(allowedOrigins, excludedPaths []string, next http.Handler) http.Handler {
 	if len(allowedOrigins) == 0 {
@@ -51,6 +51,7 @@ func CORS(allowedOrigins, excludedPaths []string, next http.Handler) http.Handle
 			w.Header().Set("Access-Control-Allow-Origin", corsWildcardOrigin)
 		} else {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
 		}
 
 		if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {

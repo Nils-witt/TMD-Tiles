@@ -121,6 +121,12 @@ need. It accepts three kinds of token:
    owner's permissions are evaluated on each request, like for an access token. Any other `tmd_` token, an MCP token
    or another service's, and the opaque tokens of before tmd-kit are refused with 401.
 
+Without a token, `auth.ProxyAuth` accepts the client certificate that a proxy in `TRUSTED_PROXIES` names in
+`PROXY_AUTH_HEADER`. Its first CN picks the account (`postgres.Store.FindUserByCommonName`); without one the client is a
+guest (`domain.CertificateGuest`), which holds no permissions and so sees the maps visible to all. It counts as a
+read-only credential. WebSocket handshakes are left out: a browser sends a certificate along by itself, and CORS doesn't
+keep other sites from opening a WebSocket.
+
 MCP tokens (`tmd_tiles_mcp_…`) are tmd-kit `mcptoken`s. Only `MCPTokenMiddleware` accepts them, and only from the
 `Authorization` header, so a leaked MCP token reaches only the MCP tools its scopes allow.
 

@@ -42,6 +42,10 @@ type Config struct {
 	// TrustedProxies are the proxies whose X-Forwarded-For/X-Real-IP headers
 	// are believed; empty trusts none.
 	TrustedProxies Subnets `env:"TRUSTED_PROXIES"`
+	// ProxyAuthHeader is the header in which a trusted proxy that terminates
+	// mTLS names the client certificate's subject DN. Such requests are
+	// read-only. Empty turns it off.
+	ProxyAuthHeader string `env:"PROXY_AUTH_HEADER"`
 	// CORSAllowedOrigins may contain "*"; empty disables CORS.
 	CORSAllowedOrigins []string `env:"CORS_ALLOWED_ORIGINS" envSeparator:","`
 	// SyncAllowHTTP lets sync remotes use a plain http:// base URL.
@@ -194,6 +198,7 @@ func load(environ map[string]string) (Config, error) {
 func (c *Config) normalize() {
 	c.HTTPAddr = strings.TrimSpace(c.HTTPAddr)
 	c.CORSAllowedOrigins = trimList(c.CORSAllowedOrigins)
+	c.ProxyAuthHeader = strings.TrimSpace(c.ProxyAuthHeader)
 	c.OIDC.Audience = strings.TrimSpace(c.OIDC.Audience)
 	c.OIDC.AdminGroup = strings.TrimSpace(c.OIDC.AdminGroup)
 	c.OIDC.Scopes = trimList(c.OIDC.Scopes)
@@ -219,6 +224,10 @@ func (c *Config) Validate() error {
 	// A bare port is what the old PORT took.
 	if _, _, err := net.SplitHostPort(c.HTTPAddr); err != nil {
 		return fmt.Errorf("HTTP_ADDR %q must be host:port, e.g. :8080: %w", c.HTTPAddr, err)
+	}
+
+	if c.ProxyAuthHeader != "" && len(c.TrustedProxies) == 0 {
+		return errors.New("PROXY_AUTH_HEADER requires TRUSTED_PROXIES: the header is only accepted from trusted proxies")
 	}
 
 	if c.AuditLogRetention < 0 {

@@ -56,6 +56,10 @@ sign-in, callback or refresh routes of its own. The UI's own routes are
   [caches](../operations/caches.md) sign their requests.
 - **Preserve `Host`, pass `OPTIONS` through, and add no `Access-Control-*`
   headers**: the server answers CORS itself (`CORS_ALLOWED_ORIGINS`).
+- **Never pass `PROXY_AUTH_HEADER` from a client.** With it set, every proxy
+  in `TRUSTED_PROXIES` must set that header itself (the mTLS proxy) or clear
+  it (`proxy_set_header X-SSL-Client-DN "";`): otherwise anyone can name
+  themselves another user.
 - **Rate limit** (below).
 
 ## Should
@@ -159,9 +163,37 @@ uploads).
 
 ## Client certificates (mTLS)
 
-The tile server has no client certificate header of its own. To let Universam
-users who sign in with a client certificate load map overlays, the mTLS proxy
-must authenticate them to the tile server itself, e.g. by setting
-`Authorization: Bearer tmd_tiles_api_…` with an API token of a service account
-(`service:<name>`, issued by an admin on the users page) that can read the
-overlay maps. The SPA reaches that proxy as `mtlsTilesBaseUrl`.
+Universam users who sign in with a client certificate load map overlays
+through a proxy that verifies the certificate and names the client, the same
+way as at the API and address-serv:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name mtls.tiles.example.com;
+    ssl_verify_client on;
+    ssl_client_certificate /etc/nginx/client-ca.pem;
+
+    location / {
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-SSL-Client-DN $ssl_client_s_dn;  # always overwritten
+        proxy_pass http://tiles:8080;
+    }
+}
+```
+
+Set `PROXY_AUTH_HEADER=X-SSL-Client-DN` and this proxy's address in
+`TRUSTED_PROXIES`. List the SPA's origin in `CORS_ALLOWED_ORIGINS` (not `*`),
+since the browser sends the certificate with credentialed requests. The SPA
+reaches this host as `mtlsTilesBaseUrl`.
+
+- The certificate's first `CN` names the account, ignoring case: the client
+  sees the maps that account may see. A client without an account (one is
+  created at the first sign-in with the provider), or whose name matches
+  several accounts, sees the maps **visible to all users**. The `sync` account
+  and service accounts are never matched.
+- Such requests are read-only, and never reach admin routes or token
+  management. `/ws` and `/mcp` don't accept certificates.
+- A bearer token in the request wins over the certificate.

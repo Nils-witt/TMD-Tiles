@@ -78,6 +78,7 @@ func (s *Store) ClearCaches() {
 	s.mapCache.clear()
 	s.currentVersionCache.clear()
 	s.permsCache.clear()
+	s.commonNameCache.clear()
 	s.mapPermCache.clear()
 	s.mapAliasCache.clear()
 	s.apiKeyCache.clear()

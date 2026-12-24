@@ -17,7 +17,7 @@ Report it privately. Don't open a public issue, pull request or discussion.
 1. Open the repository's [Security tab](https://github.com/Nils-witt/TMD-Tiles/security) and choose **Report a vulnerability**. This is [GitHub's private vulnerability reporting](https://github.com/Nils-witt/TMD-Tiles/security/advisories/new).
 2. Describe:
    - the affected version or commit
-   - how it is deployed (behind which reverse proxy, with which authentication: OIDC, read-only issuers, API keys or API tokens, anonymous tiles)
+   - how it is deployed (behind which reverse proxy, with which authentication: OIDC, read-only issuers, client certificates via `PROXY_AUTH_HEADER`, API keys or API tokens, anonymous tiles)
    - the steps to reproduce it
    - what an attacker gains
 3. A proof of concept helps. Test only against your own deployment, never against someone else's instance or data.
@@ -35,7 +35,7 @@ Please keep the report confidential until the advisory is published.
 
 In scope is this repository: the tile server (`cmd/tiles`) with its embedded web UI, the Docker image `ghcr.io/nils-witt/tmd-tiles` and the release binaries. That includes, for example:
 
-- authentication and authorization: OIDC tokens, read-only issuers, RS256 API keys and their map and version limits, API tokens (also as `?token=`), service accounts
+- authentication and authorization: OIDC tokens, read-only issuers and mTLS clients writing, RS256 API keys and their map and version limits, API tokens (also as `?token=`), service accounts
 - access to private maps, hidden versions, geo objects or layers without the permission, and anonymous tile access beyond its subnets
 - uploads: path traversal ("zip slip"), archive bombs, files outside the tile pyramid
 - sync between instances: a remote server that can write beyond the mirrored maps
@@ -43,7 +43,7 @@ In scope is this repository: the tile server (`cmd/tiles`) with its embedded web
 
 Out of scope:
 
-- Issues that need a misconfigured deployment, such as anonymous tiles allowed from every network, or forwarded headers trusted from any peer. See [the reverse proxy docs](docs/external/reverse-proxy.md) for the required setup.
+- Issues that need a misconfigured deployment, such as anonymous tiles allowed from every network, forwarded headers trusted from any peer, or a reverse proxy that passes the client's own `PROXY_AUTH_HEADER` through. See [the reverse proxy docs](docs/external/reverse-proxy.md) for the required setup.
 - Vulnerabilities in dependencies without a way to reach them through the server. Dependabot and `govulncheck` cover those.
 - Denial of service by volume. Rate limiting is the reverse proxy's job.
 - The rest of the TMD stack: the other TMD services, which have their own repositories: the API (TMD-API), the SPA (TMD-SPA), tmd-kit (TMD-Kit), address-serv (TMD-Address), address-collectors and the units server (TMD-Units). Report to the repository concerned. If you are unsure which one, report here.

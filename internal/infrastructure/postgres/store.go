@@ -40,6 +40,7 @@ type Store struct {
 	mapCache            *ttlCache[uuid.UUID, domain.MapRecord]
 	currentVersionCache *ttlCache[uuid.UUID, string]
 	permsCache          *ttlCache[string, domain.Permissions]
+	commonNameCache     *ttlCache[string, string]
 	mapPermCache        *ttlCache[mapPermKey, domain.MapPermission]
 	mapAliasCache       *ttlCache[mapAliasKey, string]
 	apiKeyCache         *ttlCache[uuid.UUID, apiKeySigningKey]
@@ -81,6 +82,7 @@ func NewStore(ctx context.Context, dsn string) (*Store, error) {
 		mapCache:            newTTLCache[uuid.UUID, domain.MapRecord](cacheTTL),
 		currentVersionCache: newTTLCache[uuid.UUID, string](mapVersionTTL),
 		permsCache:          newTTLCache[string, domain.Permissions](cacheTTL),
+		commonNameCache:     newTTLCache[string, string](cacheTTL),
 		mapPermCache:        newTTLCache[mapPermKey, domain.MapPermission](cacheTTL),
 		mapAliasCache:       newTTLCache[mapAliasKey, string](cacheTTL),
 		apiKeyCache:         newTTLCache[uuid.UUID, apiKeySigningKey](cacheTTL),
@@ -198,8 +200,13 @@ func (c *conds) where() string {
 // GetPermissions ORs username's global permissions with those of their groups,
 // with every flag set for an admin (see domain.Permissions.Effective).
 // Results are cached, since every authenticated request needs them. For an
-// unknown username bool_or over zero rows is NULL, which fails the Scan.
+// unknown username bool_or over zero rows is NULL, which fails the Scan; only a
+// certificate guest has no account and no permissions.
 func (s *Store) GetPermissions(ctx context.Context, username string) (domain.Permissions, error) {
+	if domain.IsCertificateGuest(username) {
+		return domain.Permissions{}, nil
+	}
+
 	if p, ok := s.permsCache.get(username); ok {
 		return p, nil
 	}

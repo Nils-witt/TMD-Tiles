@@ -81,6 +81,16 @@ func TestCORS(t *testing.T) {
 				t.Errorf("Access-Control-Allow-Origin = %q, want %q", got, tt.wantAllow)
 			}
 
+			// Never for "*", which would let any site use a client certificate.
+			wantCredentials := ""
+			if tt.wantAllow == allowed {
+				wantCredentials = "true"
+			}
+
+			if got := w.Header().Get("Access-Control-Allow-Credentials"); got != wantCredentials {
+				t.Errorf("Access-Control-Allow-Credentials = %q, want %q", got, wantCredentials)
+			}
+
 			if got := w.Header().Get("Access-Control-Allow-Methods") != ""; got != tt.wantMethods {
 				t.Errorf("Access-Control-Allow-Methods set = %v, want %v", got, tt.wantMethods)
 			}

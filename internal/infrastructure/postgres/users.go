@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 	"nilswitt.dev/tmd-kit/tokens"
@@ -92,6 +93,38 @@ func (s *Store) OwnsAnyMap(ctx context.Context, username string) (bool, error) {
 	return owns, nil
 }
 
+// FindUserByCommonName returns the account a client certificate's common name
+// belongs to, or ErrUserNotFound. Case doesn't matter, as in Universam's API;
+// a name matching several accounts only in another case belongs to none. The
+// sync account and service accounts are never found: no person holds them.
+// Results are cached, since every tile request with a certificate needs one.
+func (s *Store) FindUserByCommonName(ctx context.Context, commonName string) (string, error) {
+	username, ok := s.commonNameCache.get(commonName)
+	if !ok {
+		matches, err := queryColumn[string](ctx, s.db, `
+			SELECT username FROM users
+			WHERE lower(username) = lower($1) AND oidc_subject <> '' AND oidc_subject NOT LIKE 'service:%'
+		`, commonName)
+		if err != nil {
+			return "", fmt.Errorf("find user by common name: %w", err)
+		}
+
+		if slices.Contains(matches, commonName) {
+			username = commonName
+		} else if len(matches) == 1 {
+			username = matches[0]
+		}
+
+		s.commonNameCache.set(commonName, username)
+	}
+
+	if username == "" {
+		return "", domain.ErrUserNotFound
+	}
+
+	return username, nil
+}
+
 // UpdateUser returns ErrUserNotFound.
 func (s *Store) UpdateUser(ctx context.Context, username string, perms domain.Permissions) (domain.UserRecord, error) {
 	u, err := queryOne[domain.UserRecord](ctx, s.db, `
@@ -151,6 +184,7 @@ func (s *Store) DeleteUser(ctx context.Context, username string) error {
 	// The deletion cascades to username's grants and API keys. A sign-in can
 	// provision the username again at once, which must not revive them.
 	s.permsCache.invalidate(username)
+	s.commonNameCache.clear()
 	s.mapPermCache.invalidateWhere(func(k mapPermKey) bool { return k.username == username })
 	s.apiKeyCache.clear()
 	s.apiKeyScopeCache.clear()

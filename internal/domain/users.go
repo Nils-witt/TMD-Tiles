@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -16,6 +17,21 @@ var (
 // SyncUsername owns everything the sync workers mirror: one account for all
 // remotes, so ownership stays stable if a remote is renamed or removed.
 const SyncUsername = "sync"
+
+// certificateGuestPrefix marks the username of a certificate guest.
+const certificateGuestPrefix = "certificate:"
+
+// CertificateGuest returns the username of a client whose verified certificate
+// names commonName, which belongs to no account. A guest holds no permissions,
+// so it sees the maps visible to all users.
+func CertificateGuest(commonName string) string {
+	return certificateGuestPrefix + commonName
+}
+
+// IsCertificateGuest reports whether username is a certificate guest's.
+func IsCertificateGuest(username string) bool {
+	return strings.HasPrefix(username, certificateGuestPrefix)
+}
 
 // UserRecord is a user account.
 type UserRecord struct {

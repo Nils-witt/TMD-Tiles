@@ -128,7 +128,7 @@ func TestParseBearerToken(t *testing.T) {
 	f := newAPIKeyFixture(t)
 	now := time.Now()
 
-	hs256, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"sub": "alice", "exp": now.Add(time.Hour).Unix()}).SignedString([]byte("secret"))
+	hs256, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"sub": testUsername, "exp": now.Add(time.Hour).Unix()}).SignedString([]byte("secret"))
 	if err != nil {
 		t.Fatalf("sign hs256: %v", err)
 	}

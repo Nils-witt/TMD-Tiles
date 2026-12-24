@@ -20,7 +20,9 @@ and the server refuses to start when a value is missing or invalid, naming the v
 | `ANONYMOUS_DISABLED` | off | Turn off anonymous tile access server-wide |
 | `ANONYMOUS_ALLOWED_SUBNETS` | – | Comma-separated CIDRs allowed to fetch tiles anonymously; empty allows any |
 | `TRUSTED_PROXIES` | – | Comma-separated CIDRs or IPs of reverse proxies whose `X-Forwarded-For` and `X-Real-IP` headers are believed for the client IP (request log, anonymous subnets); empty trusts none |
-| `CORS_ALLOWED_ORIGINS` | – | Comma-separated origins allowed to call the API cross-site, `*` for any; empty turns CORS off. `/ui` is always same-origin only |
+| `PROXY_AUTH_HEADER` | – | Header in which an mTLS proxy passes the client certificate's common name (the CN alone, not the subject DN), e.g. `X-SSL-Client-CN`; such requests are read-only ([Client certificates](../external/reverse-proxy.md#client-certificates-mtls)). Only accepted from `TRUSTED_PROXIES`, which is then required; empty turns it off |
+| `PROXY_AUTH_MATCH` | `username` | What that common name is compared with, ignoring case: the account's `username` or its `email` address, which the server learns from the `email` claim of the account's access tokens |
+| `CORS_ALLOWED_ORIGINS` | – | Comma-separated origins allowed to call the API cross-site, `*` for any (but not with client certificates); empty turns CORS off. `/ui` is always same-origin only |
 | `SYNC_ALLOW_HTTP` | off | Allow sync remotes with a plain `http://` base URL (by default only `https://`) |
 | `AUDIT_LOG_RETENTION` | `8760h` | How long audit log entries are kept (365 days); `0` keeps them forever |
 | `OIDC_ISSUER` | required | The OpenID Connect provider (issuer URL) the web UI signs in at |

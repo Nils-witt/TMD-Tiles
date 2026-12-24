@@ -82,6 +82,10 @@ func TestLoadDefaults(t *testing.T) {
 		t.Errorf("logout exchange, queue, announce interval = %q, %q, %s", c.Logout.Exchange, c.Logout.Queue, c.Discovery.AnnounceInterval)
 	}
 
+	if c.ProxyAuthMatch != MatchUsername {
+		t.Errorf("proxy auth match = %q", c.ProxyAuthMatch)
+	}
+
 	if c.Address.Discover {
 		t.Error("address discovery must be off by default")
 	}
@@ -114,6 +118,8 @@ func TestLoadRejects(t *testing.T) {
 		{name: "zero logout retention", environ: with(map[string]string{"OIDC_LOGOUT_RETENTION": "0s"}), wantIn: "OIDC_LOGOUT_RETENTION"},
 		{name: "bad archive mode", environ: with(map[string]string{"ARCHIVE_FILE_MODE": "4755"}), wantIn: `"4755"`},
 		{name: "bad subnet", environ: with(map[string]string{"TRUSTED_PROXIES": "not-a-cidr"}), wantIn: `"not-a-cidr"`},
+		{name: "proxy header without proxies", environ: with(map[string]string{"PROXY_AUTH_HEADER": "X-SSL-Client-CN"}), wantIn: "TRUSTED_PROXIES"},
+		{name: "unknown certificate match", environ: with(map[string]string{"PROXY_AUTH_MATCH": "mail"}), wantIn: "PROXY_AUTH_MATCH"},
 		{name: "not a bool", environ: with(map[string]string{"ANONYMOUS_DISABLED": "yes"}), wantIn: `"yes"`},
 		{name: "amqp url scheme", environ: with(map[string]string{keyAMQPURL: "http://rabbit"}), wantIn: keyAMQPURL},
 		{name: "short discovery secret", environ: with(map[string]string{keyDiscoverySecret: "short", keyServiceURL: tilesURL}), wantIn: keyDiscoverySecret},
@@ -152,6 +158,21 @@ func TestLoadAccepts(t *testing.T) {
 
 				if len(c.CORSAllowedOrigins) != 2 || c.CORSAllowedOrigins[1] != "https://b.example.com" {
 					t.Errorf("origins = %q", c.CORSAllowedOrigins)
+				}
+			},
+		},
+		{
+			name:    "proxy header with proxies",
+			environ: with(map[string]string{"PROXY_AUTH_HEADER": " X-SSL-Client-CN ", "PROXY_AUTH_MATCH": " Email ", "TRUSTED_PROXIES": "10.0.0.1"}),
+			check: func(t *testing.T, c Config) {
+				t.Helper()
+
+				if c.ProxyAuthHeader != "X-SSL-Client-CN" {
+					t.Errorf("proxy auth header = %q", c.ProxyAuthHeader)
+				}
+
+				if c.ProxyAuthMatch != MatchEmail {
+					t.Errorf("proxy auth match = %q", c.ProxyAuthMatch)
 				}
 			},
 		},

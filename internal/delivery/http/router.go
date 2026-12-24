@@ -74,8 +74,14 @@ type Deps struct {
 
 	AnonymousTileAccess handler.AnonymousTileAccess
 
-	// TrustedProxies decide the client IP the request log shows.
+	// TrustedProxies decide the client IP the request log shows, and whose
+	// ProxyAuthHeader is accepted.
 	TrustedProxies []*net.IPNet
+	// ProxyAuthHeader names the client certificate's common name (see
+	// auth.ProxyAuth); empty turns certificates off.
+	ProxyAuthHeader string
+	// ProxyAuthEmail takes that name for an email address, not a username.
+	ProxyAuthEmail bool
 
 	// CORSAllowedOrigins may contain "*"; empty disables CORS.
 	CORSAllowedOrigins []string
@@ -129,11 +135,19 @@ func (r *routes) tokenVerifier() jwt.Verifier {
 	return jwt.Verifier{Audience: r.ServerUUID.String(), Keys: r.Store}
 }
 
-// guardAuth requires a valid token.
+// guardAuth requires a valid token or client certificate.
 func (r *routes) guardAuth() gin.HandlerFunc {
 	return fromMiddleware(func(next http.Handler) http.Handler {
-		return auth.Middleware(r.tokenVerifier(), r.APITokens, r.AccessTokens, next, true)
+		return r.authenticate(next, true)
 	})
+}
+
+// authenticate resolves the request's bearer token, or without one the client
+// certificate a trusted proxy names.
+func (r *routes) authenticate(next http.Handler, required bool) http.Handler {
+	proxy := auth.ProxyAuth{Header: r.ProxyAuthHeader, MatchEmail: r.ProxyAuthEmail, TrustedProxies: r.TrustedProxies, Accounts: r.Store}
+
+	return proxy.Middleware(next, auth.Middleware(r.tokenVerifier(), r.APITokens, r.AccessTokens, next, required))
 }
 
 // adminOnly gates admin-only routes at registration rather than inside each
@@ -146,5 +160,5 @@ func (r *routes) adminOnly() gin.HandlerFunc {
 
 // checkAuth leaves the decision on anonymous access to the handler.
 func (r *routes) checkAuth(h http.Handler) http.Handler {
-	return auth.Middleware(r.tokenVerifier(), r.APITokens, r.AccessTokens, h, false)
+	return r.authenticate(h, false)
 }

@@ -28,6 +28,7 @@ type Accounts interface {
 	FindUserByOIDCSubject(ctx context.Context, subject string) (string, error)
 	CreateOIDCUser(ctx context.Context, preferredUsername, issuer, subject string) (domain.UserRecord, error)
 	SyncGroupMembershipByOIDCClaims(ctx context.Context, username string, claimValues []string) error
+	SetUserEmail(ctx context.Context, username, email string) error
 }
 
 // ReadOnlyAccounts are the accounts of a read-only cache: the cloud's, which it
@@ -46,6 +47,9 @@ func (ReadOnlyAccounts) CreateOIDCUser(context.Context, string, string, string) 
 func (ReadOnlyAccounts) SyncGroupMembershipByOIDCClaims(context.Context, string, []string) error {
 	return nil
 }
+
+// SetUserEmail leaves the address as the cloud has it.
+func (ReadOnlyAccounts) SetUserEmail(context.Context, string, string) error { return nil }
 
 // resolveOIDCUsername matches the subject regardless of issuer (see
 // postgres.FindUserByOIDCSubject) and provisions an account for a new one.
@@ -84,6 +88,20 @@ func resolveOIDCUsername(ctx context.Context, st Accounts, issuer, subject strin
 func syncOIDCGroups(ctx context.Context, st Accounts, username string, claims oidcClaims) {
 	if err := st.SyncGroupMembershipByOIDCClaims(ctx, username, claims.Groups); err != nil {
 		slog.ErrorContext(ctx, "failed to sync oidc group membership", "user", username, "error", err)
+	}
+}
+
+// storeEmail keeps the token's email address for the certificates that name it.
+// An issuer whose tokens may only read doesn't get to say whose certificate is
+// whose, and a token without the claim changes nothing. It only logs a failure,
+// which doesn't concern the request.
+func storeEmail(ctx context.Context, st Accounts, username, email string, readOnly bool) {
+	if email == "" || readOnly {
+		return
+	}
+
+	if err := st.SetUserEmail(ctx, username, email); err != nil {
+		slog.ErrorContext(ctx, "failed to store the email address of an account", "user", username, "error", err)
 	}
 }
 

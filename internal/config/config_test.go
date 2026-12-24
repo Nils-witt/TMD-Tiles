@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"nilswitt.dev/tmd-kit/proxyauth"
 )
 
 // testSecret is just long enough for service discovery.
@@ -82,8 +84,8 @@ func TestLoadDefaults(t *testing.T) {
 		t.Errorf("logout exchange, queue, announce interval = %q, %q, %s", c.Logout.Exchange, c.Logout.Queue, c.Discovery.AnnounceInterval)
 	}
 
-	if c.ProxyAuthMatch != MatchUsername {
-		t.Errorf("proxy auth match = %q", c.ProxyAuthMatch)
+	if c.ProxyAuth.Match != proxyauth.MatchUsername {
+		t.Errorf("proxy auth match = %q", c.ProxyAuth.Match)
 	}
 
 	if c.Address.Discover {
@@ -167,12 +169,12 @@ func TestLoadAccepts(t *testing.T) {
 			check: func(t *testing.T, c Config) {
 				t.Helper()
 
-				if c.ProxyAuthHeader != "X-SSL-Client-CN" {
-					t.Errorf("proxy auth header = %q", c.ProxyAuthHeader)
+				if c.ProxyAuth.Header != "X-SSL-Client-CN" {
+					t.Errorf("proxy auth header = %q", c.ProxyAuth.Header)
 				}
 
-				if c.ProxyAuthMatch != MatchEmail {
-					t.Errorf("proxy auth match = %q", c.ProxyAuthMatch)
+				if c.ProxyAuth.Match != proxyauth.MatchEmail {
+					t.Errorf("proxy auth match = %q", c.ProxyAuth.Match)
 				}
 			},
 		},

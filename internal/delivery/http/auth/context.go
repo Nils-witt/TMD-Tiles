@@ -115,7 +115,7 @@ func APITokenIDFromContext(ctx context.Context) (string, bool) {
 }
 
 // IsReadOnly reports whether ctx was authenticated by a read-only issuer's
-// access token or a client certificate.
+// access token.
 func IsReadOnly(ctx context.Context) bool {
 	p, ok := kitauth.FromContext(ctx)
 	return ok && p.ReadOnly
@@ -123,8 +123,8 @@ func IsReadOnly(ctx context.Context) bool {
 
 // IsDelegatedCredential reports whether ctx was authenticated by a credential
 // that acts for a user without being their interactive session: an API key,
-// an API token, a read-only issuer's access token or a client certificate. Such a credential may
-// not use admin routes, so a leaked one can't take over the server; tmd-kit's
+// an API token or a read-only issuer's access token. Such a credential may not
+// use admin routes, so a leaked one can't take over the server; tmd-kit's
 // token routes refuse it too (auth.Principal.IsOIDC), so it can't mint more.
 func IsDelegatedCredential(ctx context.Context) bool {
 	_, isAPIKey := APIKeyIDFromContext(ctx)

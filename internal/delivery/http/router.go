@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"nilswitt.dev/tmd-kit/health"
 	"nilswitt.dev/tmd-kit/instance"
+	"nilswitt.dev/tmd-kit/proxyauth"
 
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/auth/jwt"
@@ -74,14 +75,14 @@ type Deps struct {
 
 	AnonymousTileAccess handler.AnonymousTileAccess
 
-	// TrustedProxies decide the client IP the request log shows, and whose
-	// ProxyAuthHeader is accepted.
+	// TrustedProxies decide the client IP the request log shows.
 	TrustedProxies []*net.IPNet
-	// ProxyAuthHeader names the client certificate's common name (see
-	// auth.ProxyAuth); empty turns certificates off.
-	ProxyAuthHeader string
-	// ProxyAuthEmail takes that name for an email address, not a username.
-	ProxyAuthEmail bool
+	// Certificates tells which requests a client certificate authenticates
+	// (see auth.ProxyAuth); its zero value accepts none.
+	Certificates proxyauth.Authenticator
+	// CertificateEmails takes a certificate's common name for an email
+	// address, not a username.
+	CertificateEmails bool
 
 	// CORSAllowedOrigins may contain "*"; empty disables CORS.
 	CORSAllowedOrigins []string
@@ -145,7 +146,7 @@ func (r *routes) guardAuth() gin.HandlerFunc {
 // authenticate resolves the request's bearer token, or without one the client
 // certificate a trusted proxy names.
 func (r *routes) authenticate(next http.Handler, required bool) http.Handler {
-	proxy := auth.ProxyAuth{Header: r.ProxyAuthHeader, MatchEmail: r.ProxyAuthEmail, TrustedProxies: r.TrustedProxies, Accounts: r.Store}
+	proxy := auth.ProxyAuth{Certificates: r.Certificates, MatchEmail: r.CertificateEmails, Accounts: r.Store}
 
 	return proxy.Middleware(next, auth.Middleware(r.tokenVerifier(), r.APITokens, r.AccessTokens, next, required))
 }

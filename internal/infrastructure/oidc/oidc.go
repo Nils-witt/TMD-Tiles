@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"time"
 
 	"nilswitt.dev/tmd-tiles/internal/domain"
 )
@@ -29,6 +30,7 @@ type Accounts interface {
 	CreateOIDCUser(ctx context.Context, preferredUsername, issuer, subject string) (domain.UserRecord, error)
 	SyncGroupMembershipByOIDCClaims(ctx context.Context, username string, claimValues []string) error
 	SetUserEmail(ctx context.Context, username, email string) error
+	EnableUser(ctx context.Context, username string, issuedAt time.Time) error
 }
 
 // ReadOnlyAccounts are the accounts of a read-only cache: the cloud's, which it
@@ -50,6 +52,9 @@ func (ReadOnlyAccounts) SyncGroupMembershipByOIDCClaims(context.Context, string,
 
 // SetUserEmail leaves the address as the cloud has it.
 func (ReadOnlyAccounts) SetUserEmail(context.Context, string, string) error { return nil }
+
+// EnableUser leaves the account as the cloud has it.
+func (ReadOnlyAccounts) EnableUser(context.Context, string, time.Time) error { return nil }
 
 // resolveOIDCUsername matches the subject regardless of issuer (see
 // postgres.FindUserByOIDCSubject) and provisions an account for a new one.
@@ -102,6 +107,19 @@ func storeEmail(ctx context.Context, st Accounts, username, email string, readOn
 
 	if err := st.SetUserEmail(ctx, username, email); err != nil {
 		slog.ErrorContext(ctx, "failed to store the email address of an account", "user", username, "error", err)
+	}
+}
+
+// enableUser lets the certificates of a user disabled earlier find their
+// account again. As for the email address, a read-only issuer has no say in it,
+// and a failure is only logged.
+func enableUser(ctx context.Context, st Accounts, username string, issuedAt time.Time, readOnly bool) {
+	if readOnly {
+		return
+	}
+
+	if err := st.EnableUser(ctx, username, issuedAt); err != nil {
+		slog.ErrorContext(ctx, "failed to enable an account", "user", username, "error", err)
 	}
 }
 

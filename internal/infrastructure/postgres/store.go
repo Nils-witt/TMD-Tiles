@@ -200,13 +200,8 @@ func (c *conds) where() string {
 // GetPermissions ORs username's global permissions with those of their groups,
 // with every flag set for an admin (see domain.Permissions.Effective).
 // Results are cached, since every authenticated request needs them. For an
-// unknown username bool_or over zero rows is NULL, which fails the Scan; only a
-// certificate guest has no account and no permissions.
+// unknown username bool_or over zero rows is NULL, which fails the Scan.
 func (s *Store) GetPermissions(ctx context.Context, username string) (domain.Permissions, error) {
-	if domain.IsCertificateGuest(username) {
-		return domain.Permissions{}, nil
-	}
-
 	if p, ok := s.permsCache.get(username); ok {
 		return p, nil
 	}

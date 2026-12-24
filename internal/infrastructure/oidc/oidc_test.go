@@ -3,6 +3,7 @@ package oidc
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 func TestFirstNonEmpty(t *testing.T) {
@@ -67,5 +68,31 @@ func TestStoreEmail(t *testing.T) {
 				t.Errorf("stored %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// fakeEnabler records who was enabled.
+type fakeEnabler struct {
+	Accounts
+
+	enabled map[string]time.Time
+}
+
+func (f fakeEnabler) EnableUser(_ context.Context, username string, issuedAt time.Time) error {
+	f.enabled[username] = issuedAt
+	return nil
+}
+
+func TestEnableUser(t *testing.T) {
+	t.Parallel()
+
+	issuedAt := time.Unix(1_800_000_000, 0)
+	f := fakeEnabler{enabled: map[string]time.Time{}}
+
+	enableUser(t.Context(), f, "reader", issuedAt, true)
+	enableUser(t.Context(), f, "alice", issuedAt, false)
+
+	if len(f.enabled) != 1 || !f.enabled["alice"].Equal(issuedAt) {
+		t.Errorf("enabled %v, want only alice: a read-only token has no say", f.enabled)
 	}
 }

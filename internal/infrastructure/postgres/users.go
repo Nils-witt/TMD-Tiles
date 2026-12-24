@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"nilswitt.dev/tmd-kit/tokens"
@@ -104,7 +105,7 @@ type certificateName struct {
 // certificate's common name is, or ErrUserNotFound. Case doesn't matter, as in
 // Universam's API; a name matching several accounts only in another case
 // belongs to none. The sync account and service accounts are never found: no
-// person holds them. Results are cached, since every tile request with a
+// person holds them, nor is a disabled account. Results are cached, since every tile request with a
 // certificate needs one.
 func (s *Store) FindUserByCommonName(ctx context.Context, commonName string) (string, error) {
 	return s.findCertificateUser(ctx, certificateName{name: commonName}, `lower(username) = lower($1)`)
@@ -121,7 +122,7 @@ func (s *Store) findCertificateUser(ctx context.Context, key certificateName, co
 	username, ok := s.commonNameCache.get(key)
 	if !ok {
 		matches, err := queryColumn[string](ctx, s.db,
-			`SELECT username FROM users WHERE `+condition+` AND oidc_subject <> '' AND oidc_subject NOT LIKE 'service:%'`, key.name)
+			`SELECT username FROM users WHERE `+condition+` AND oidc_subject <> '' AND oidc_subject NOT LIKE 'service:%' AND disabled_at IS NULL`, key.name)
 		if err != nil {
 			return "", fmt.Errorf("find the user of a certificate: %w", err)
 		}
@@ -147,6 +148,34 @@ func (s *Store) SetUserEmail(ctx context.Context, username, email string) error 
 	tag, err := s.db.Exec(ctx, `UPDATE users SET email = $2 WHERE username = $1 AND email <> $2`, username, email)
 	if err != nil {
 		return fmt.Errorf("set user email: %w", err)
+	}
+
+	if tag.RowsAffected() > 0 {
+		s.commonNameCache.clear()
+	}
+
+	return nil
+}
+
+// DisableUser keeps certificates from finding the account of the OIDC subject,
+// disabled in the directory at at. A subject without an account needs nothing:
+// its token would have to be issued before at to create one, and expires soon.
+func (s *Store) DisableUser(ctx context.Context, subject string, at time.Time) error {
+	if _, err := s.db.Exec(ctx, `UPDATE users SET disabled_at = $2 WHERE oidc_subject = $1 AND oidc_subject <> ''`, subject, at); err != nil {
+		return fmt.Errorf("disable user: %w", err)
+	}
+
+	s.commonNameCache.clear()
+
+	return nil
+}
+
+// EnableUser undoes DisableUser for a user who got an access token at
+// issuedAt, after they were disabled: the provider lets them in again.
+func (s *Store) EnableUser(ctx context.Context, username string, issuedAt time.Time) error {
+	tag, err := s.db.Exec(ctx, `UPDATE users SET disabled_at = NULL WHERE username = $1 AND disabled_at < $2`, username, issuedAt)
+	if err != nil {
+		return fmt.Errorf("enable user: %w", err)
 	}
 
 	if tag.RowsAffected() > 0 {

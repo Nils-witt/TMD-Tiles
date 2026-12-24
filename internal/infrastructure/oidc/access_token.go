@@ -130,6 +130,7 @@ func (a *AccessTokenAuthenticator) AuthenticateAccessToken(ctx context.Context, 
 	}
 
 	storeEmail(ctx, a.st, username, p.Email, p.ReadOnly)
+	enableUser(ctx, a.st, username, p.IssuedAt, p.ReadOnly)
 
 	a.store(key, cachedAccessToken{username: username, principal: p}, p.ExpiresAt)
 

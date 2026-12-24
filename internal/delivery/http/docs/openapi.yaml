@@ -3523,11 +3523,11 @@ components:
       description: >-
         The common name (CN) of the client certificate, set by a trusted reverse
         proxy that verified it, never by the client. The header's name is
-        `PROXY_AUTH_HEADER`; off by default. Such requests may only be GET
-        and HEAD (403 otherwise) and never reach admin routes, token
-        management, `/ws` or `/mcp`. The name is the account's username, or
-        its email address with `PROXY_AUTH_MATCH=email`; a
-        client without one sees the maps visible to all users. A bearer
+        `PROXY_AUTH_HEADER`; off by default. The name is the account's
+        username, or its email address with `PROXY_AUTH_MATCH=email`, and
+        the request may do what that account may, except token management,
+        `/ws` and `/mcp`. A name without an account gets 401, and so does a
+        browser's write from a site not in `CORS_ALLOWED_ORIGINS`. A bearer
         token wins over the certificate.
     mcpToken:
       type: http

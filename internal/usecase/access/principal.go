@@ -21,10 +21,18 @@ type Principal struct {
 	// MCPGrants is set when an MCP token authenticated the request: its
 	// scopes, including the maps it reaches (see domain.MCPGrants.MapAllowed).
 	MCPGrants *domain.MCPGrants
+
+	// ScreenGrant is set when a screen's token authenticated the request: the
+	// maps Username sent the screen.
+	ScreenGrant *domain.ScreenGrant
 }
 
 // tokenAllowsMap needs no lookup, so callers check it before anything that
 // does.
 func (p Principal) tokenAllowsMap(mapID uuid.UUID) bool {
+	if p.ScreenGrant != nil && !p.ScreenGrant.MapAllowed(mapID) {
+		return false
+	}
+
 	return p.MCPGrants == nil || p.MCPGrants.MapAllowed(mapID)
 }

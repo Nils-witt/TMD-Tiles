@@ -31,6 +31,21 @@ func (s *Store) FindUserByOIDCSubject(ctx context.Context, subject string) (stri
 	return username, nil
 }
 
+// FindEnabledUserByOIDCSubject is FindUserByOIDCSubject without the accounts
+// disabled in the directory.
+func (s *Store) FindEnabledUserByOIDCSubject(ctx context.Context, subject string) (string, error) {
+	username, err := queryColumn[string](ctx, s.db, `SELECT username FROM users WHERE oidc_subject = $1 AND disabled_at IS NULL`, subject)
+	if err != nil {
+		return "", fmt.Errorf("find enabled user by oidc identity: %w", err)
+	}
+
+	if len(username) == 0 {
+		return "", domain.ErrUserNotFound
+	}
+
+	return username[0], nil
+}
+
 // CreateOIDCUser provisions an account for a first login as subject, with no
 // permissions. If preferredUsername is taken, a random suffix is appended
 // once. If a concurrent first login linked the subject first, that account is

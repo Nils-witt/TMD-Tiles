@@ -25,3 +25,5 @@ Without it, logouts stay on this server, and disabled users' tokens and client c
 ## Universam
 
 In the TMD stack, Universam's SPA ([TMD-SPA](https://github.com/Nils-witt/TMD-SPA)) loads its map overlays from this server with its own OIDC access tokens. List the SPA's issuer in `OIDC_READONLY_ISSUERS` and its origin in `CORS_ALLOWED_ORIGINS`; the map permissions decide who sees which overlay.
+
+Its [screens](../user/api.md#screens) have no user signed in. They come with tokens of Universam's API, which this server accepts with `SCREEN_KEYS_URL`. It asks the API for its key when the first such token arrives, not at startup.

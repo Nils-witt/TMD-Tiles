@@ -48,6 +48,9 @@ type Config struct {
 	ProxyAuth proxyauth.Config
 	// CORSAllowedOrigins may contain "*"; empty disables CORS.
 	CORSAllowedOrigins []string `env:"CORS_ALLOWED_ORIGINS" envSeparator:","`
+	// ScreenKeysURL is the URL of Universam's API, whose screens may load the
+	// maps an operator sent them. Empty accepts no screens.
+	ScreenKeysURL string `env:"SCREEN_KEYS_URL"`
 	// SyncAllowHTTP lets sync remotes use a plain http:// base URL.
 	SyncAllowHTTP bool `env:"SYNC_ALLOW_HTTP"`
 	// AuditLogRetention is how long audit log entries are kept; 0 keeps them
@@ -198,6 +201,7 @@ func load(environ map[string]string) (Config, error) {
 func (c *Config) normalize() {
 	c.HTTPAddr = strings.TrimSpace(c.HTTPAddr)
 	c.CORSAllowedOrigins = trimList(c.CORSAllowedOrigins)
+	c.ScreenKeysURL = strings.TrimSpace(c.ScreenKeysURL)
 	c.OIDC.Audience = strings.TrimSpace(c.OIDC.Audience)
 	c.OIDC.AdminGroup = strings.TrimSpace(c.OIDC.AdminGroup)
 	c.OIDC.Scopes = trimList(c.OIDC.Scopes)
@@ -231,6 +235,13 @@ func (c *Config) Validate() error {
 
 	if c.ReplicaFilesMinRate < 0 {
 		return fmt.Errorf("REPLICA_FILES_MIN_RATE %d is negative", c.ReplicaFilesMinRate)
+	}
+
+	if c.ScreenKeysURL != "" {
+		// http:// is allowed: in a stack the API is reached on its own network.
+		if err := domain.ValidateBaseURL(c.ScreenKeysURL, true); err != nil {
+			return fmt.Errorf("SCREEN_KEYS_URL: %w", err)
+		}
 	}
 
 	for _, validate := range []func() error{c.ProxyAuth.Validate, c.OIDC.validate, c.Logout.validate, c.Discovery.validate, c.Address.validate, c.Instance.Validate} {

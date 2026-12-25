@@ -23,5 +23,9 @@ func PrincipalFromContext(ctx context.Context) access.Principal {
 		p.MCPGrants = &g
 	}
 
+	if g, ok := ScreenGrantFromContext(ctx); ok {
+		p.ScreenGrant = &g
+	}
+
 	return p
 }

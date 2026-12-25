@@ -82,8 +82,8 @@ func New(st Store) Policy {
 }
 
 // ScopeAllowsMap reports whether p's credential may reach mapID at all: an
-// API key must have mapID in its scope, an MCP token in its map list. A
-// user's own access token always passes, since scoping only ever restricts a
+// API key must have mapID in its scope, an MCP token or a screen's
+// token in its map list. A user's own access token always passes, since scoping only ever restricts a
 // delegated credential's own access, never the user's.
 func (pol Policy) ScopeAllowsMap(ctx context.Context, p Principal, mapID uuid.UUID) (bool, error) {
 	if !p.tokenAllowsMap(mapID) {
@@ -116,9 +116,7 @@ func (pol Policy) ScopeAllowsVersion(ctx context.Context, p Principal, mapID uui
 // ScopeAllowsMap), reusing maps' backing array. A user's own access token
 // keeps them all.
 func (pol Policy) FilterMapsByScope(ctx context.Context, p Principal, maps []domain.MapRecord) ([]domain.MapRecord, error) {
-	if p.MCPGrants != nil {
-		maps = slices.DeleteFunc(maps, func(m domain.MapRecord) bool { return !p.MCPGrants.MapAllowed(m.UUID) })
-	}
+	maps = slices.DeleteFunc(maps, func(m domain.MapRecord) bool { return !p.tokenAllowsMap(m.UUID) })
 
 	if !p.APIKeyID.Valid {
 		return maps, nil

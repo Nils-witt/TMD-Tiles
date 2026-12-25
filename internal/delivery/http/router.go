@@ -48,6 +48,8 @@ type Deps struct {
 	APITokens auth.APITokenAuthenticator
 	MCPTokens auth.MCPTokenAuthenticator
 	Tokens    kittokens.Services
+	// Screens authenticates the screens of Universam; nil accepts none.
+	Screens auth.ScreenAuthenticator
 	// AdminGroup is the groups claim value whose members manage service
 	// accounts' tokens.
 	AdminGroup string
@@ -156,10 +158,10 @@ func (r *routes) guardWebSocket() gin.HandlerFunc {
 	})
 }
 
-// authenticate resolves the request's bearer token, or without one the client
-// certificate a trusted proxy names.
+// authenticate resolves the request's bearer token, a screen's included, or
+// without one the client certificate a trusted proxy names.
 func (r *routes) authenticate(next http.Handler, required bool) http.Handler {
-	return r.proxyAuth().Middleware(next, r.authenticateToken(next, required))
+	return r.proxyAuth().Middleware(next, auth.ScreenMiddleware(r.Screens, next, r.authenticateToken(next, required)))
 }
 
 func (r *routes) proxyAuth() auth.ProxyAuth {

@@ -3510,7 +3510,12 @@ components:
         is an admin: those answer 403. Or an API token (`tmd_tiles_api_...`,
         see the `apiToken` scheme). Any other `tmd_` token, such as an MCP
         token or another service's, and the tokens of before tmd-kit
-        (`tsapi_...`, `tsmcp_...`) are refused with 401.
+        (`tsapi_...`, `tsmcp_...`) are refused with 401. With
+        `SCREEN_KEYS_URL`, a token Universam's API signed for one of its
+        screens is accepted too, in the Authorization header only: it reads
+        `GET /maps`, reduced to the maps it names, and the tiles, bounds,
+        layers and geo objects of their versions, as far as the user it
+        names may see them. Everything else answers 403.
     tokenQuery:
       type: apiKey
       in: query

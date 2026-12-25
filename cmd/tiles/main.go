@@ -39,6 +39,7 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/kittokens"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/oidc"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/postgres"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/screens"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/sync"
 	"nilswitt.dev/tmd-tiles/internal/usecase/access"
 	"nilswitt.dev/tmd-tiles/internal/usecase/events"
@@ -216,6 +217,11 @@ func run(cfg *config.Config) error {
 		return fmt.Errorf("client certificates: %w", err)
 	}
 
+	screenTokens, err := newScreens(cfg, st)
+	if err != nil {
+		return err
+	}
+
 	ready := health.NewReadiness(serverUUID.String(), health.Check{Name: "database", Check: st.Ping})
 
 	routes := httpdelivery.New(httpdelivery.Deps{
@@ -228,6 +234,7 @@ func run(cfg *config.Config) error {
 		APITokens:     kittokens.NewAPITokens(tokenServices.API, st),
 		MCPTokens:     kittokens.NewMCPTokens(tokenServices.MCP, st),
 		Tokens:        tokenServices,
+		Screens:       screenTokens,
 		AdminGroup:    cfg.OIDC.AdminGroup,
 		Replica:       repl.node.Handler(),
 		ReadOnly:      repl.node.ReadOnly(),
@@ -403,6 +410,16 @@ func newAccessTokens(cfg *config.Config, verifier *oidcauth.Verifier, st *postgr
 	}
 
 	return oidc.NewAccessTokenAuthenticator(passes, append(issuers, offlinepass.TokenIssuer), groupsClaim, oidc.ReadOnlyAccounts{Accounts: st}), nil
+}
+
+// newScreens returns nil, not a nil *screens.Authenticator, without
+// SCREEN_KEYS_URL.
+func newScreens(cfg *config.Config, st *postgres.Store) (auth.ScreenAuthenticator, error) {
+	if cfg.ScreenKeysURL == "" {
+		return nil, nil //nolint:nilnil // no screens is not an error
+	}
+
+	return screens.New(cfg.ScreenKeysURL, st) //nolint:wrapcheck // says what it is about
 }
 
 // uiConfig is the public client the web UI signs in with.

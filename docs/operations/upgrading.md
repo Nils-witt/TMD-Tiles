@@ -157,3 +157,8 @@ permissions, group memberships, API keys and API and MCP tokens. If you need any
 account before upgrading. If no OpenID Connect admin exists yet, local accounts that own maps are kept and logged at
 startup; sign in as an admin and restart v7.0.0 to finish. A leftover `<keys-dir>/initial-admin-password` file can be
 deleted.
+
+## Screens (after v8.3.1)
+
+New and optional: set `SCREEN_KEYS_URL` to the URL of Universam's API to let its [screens](../user/api.md#screens) load
+the maps an operator sends them. Nothing changes without it.

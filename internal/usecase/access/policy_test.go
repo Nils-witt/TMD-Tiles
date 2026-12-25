@@ -84,6 +84,10 @@ func withToken(username string, grants domain.MCPGrants) access.Principal {
 	return access.Principal{Username: username, MCPGrants: &grants}
 }
 
+func screenOf(username string, maps ...uuid.UUID) access.Principal {
+	return access.Principal{Username: username, ScreenGrant: &domain.ScreenGrant{Maps: maps}}
+}
+
 func check(t *testing.T, got bool, err error, want, wantErr bool) {
 	t.Helper()
 
@@ -110,6 +114,9 @@ func TestPolicy_ScopeAllows(t *testing.T) {
 		{"mcp token without the map listed", withToken(userAlice, domain.MCPGrants{MapIDs: []uuid.UUID{mapPublic}}), false, mapPrivate, "1", false, false, false},
 		{"mcp token for all maps", withToken(userAlice, domain.MCPGrants{AllMaps: true}), false, mapPrivate, "1", true, true, false},
 		{"mcp token refuses before any lookup", withToken(userAlice, domain.MCPGrants{}), true, mapPrivate, "1", false, false, false},
+		{"screen with the map", screenOf(userAlice, mapPrivate), false, mapPrivate, "1", true, true, false},
+		{"screen without the map", screenOf(userAlice, mapPublic), true, mapPrivate, "1", false, false, false},
+		{"screen without any map", screenOf(userAlice), true, mapPrivate, "1", false, false, false},
 		{"api key, map in scope with every version", withKey(userAlice, keyScoped), false, mapPublic, "7", true, true, false},
 		{"api key, listed version", withKey(userAlice, keyScoped), false, mapPrivate, "1", true, true, false},
 		{"api key, unlisted version", withKey(userAlice, keyScoped), false, mapPrivate, "2", true, false, false},
@@ -149,6 +156,7 @@ func TestPolicy_FilterMapsByScope(t *testing.T) {
 		{"mcp token keeps its listed maps", withToken(userAlice, domain.MCPGrants{MapIDs: []uuid.UUID{mapMissing}}), false, []domain.MapRecord{missing}, false},
 		{"mcp token without maps keeps none", withToken(userAlice, domain.MCPGrants{}), false, []domain.MapRecord{}, false},
 		{"mcp token for all maps keeps all", withToken(userAlice, domain.MCPGrants{AllMaps: true}), false, []domain.MapRecord{public, missing}, false},
+		{"screen keeps the maps it was sent", screenOf(userAlice, mapMissing), false, []domain.MapRecord{missing}, false},
 		{"scoped api key keeps the maps in its scope", withKey(userAlice, keyScoped), false, []domain.MapRecord{public}, false},
 		{"api key scoped to no map keeps none", withKey(userAlice, keyNoMaps), false, []domain.MapRecord{}, false},
 		{"unscoped api key keeps all", withKey(userAlice, uuid.New()), false, []domain.MapRecord{public, missing}, false},

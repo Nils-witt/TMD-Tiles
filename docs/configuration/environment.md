@@ -25,6 +25,7 @@ At startup the server logs every variable it reads, one `config` record each at 
 | `PROXY_AUTH_HEADER` | – | Header in which an mTLS proxy passes the client certificate's common name (the CN alone, not the subject DN), e.g. `X-SSL-Client-CN`; such requests act as the account it names ([Client certificates](../external/reverse-proxy.md#client-certificates-mtls)). Only accepted from `TRUSTED_PROXIES`, which is then required; empty turns it off |
 | `PROXY_AUTH_MATCH` | `username` | What that common name is compared with, ignoring case: the account's `username` or its `email` address, which the server learns from the `email` claim of the account's access tokens |
 | `CORS_ALLOWED_ORIGINS` | – | Comma-separated origins allowed to call the API cross-site, `*` for any (but not with client certificates); empty turns CORS off. `/ui` is always same-origin only |
+| `SCREEN_KEYS_URL` | – | Base URL of Universam's API, e.g. `http://api:8080`. Accepts the tokens it signs for its [screens](../user/api.md#screens), checked with the key it serves at `/auth/screen-key`. Use `http://` only on a trusted network: whoever can change the answer can forge tokens. Empty: screens load no protected maps |
 | `SYNC_ALLOW_HTTP` | off | Allow sync remotes with a plain `http://` base URL (by default only `https://`) |
 | `AUDIT_LOG_RETENTION` | `8760h` | How long audit log entries are kept (365 days); `0` keeps them forever |
 | `OIDC_ISSUER` | required | The OpenID Connect provider (issuer URL) the web UI signs in at |

@@ -12,11 +12,18 @@ The REST API is described by [`openapi.yaml`](https://github.com/Nils-witt/TMD-T
 | Client certificate, verified by an mTLS proxy | Universam's certificate users | Everything the account may do, except token management and `/mcp`; needs `PROXY_AUTH_HEADER` ([Client certificates](../external/reverse-proxy.md#client-certificates-mtls)) |
 | API key (RS256 JWT) | Sync and automation | Registered by an admin, can be limited to maps and versions ([Users, groups and permissions](../runtime/README.md#api-keys)) |
 | API token `tmd_tiles_api_…` | Scripts and map clients | `Authorization: Bearer` or `?token=` |
+| Screen token (JWT signed by Universam's API) | [Screens](#screens) | GET and HEAD on the maps it names, `Authorization` header only; needs `SCREEN_KEYS_URL` |
 | MCP token `tmd_tiles_mcp_…` | AI agents on `/mcp` | `Authorization` header only |
 
 ## API tokens
 
 Long-lived tokens from tmd-kit, the same in every TMD service. Each belongs to a user and acts with that user's permissions, except on admin-only routes and token management. Create your own on the **API tokens** page (`/api/tokens`). Members of `ADMIN_GROUP` also issue them for service accounts (`service:<name>`, `/api/service-accounts/{name}/tokens`), accounts of their own that admins grant permissions like any other. A token can expire or stay valid until revoked. The tokens of a user disabled in the directory are revoked (with `AMQP_URL`), and so are those of a deleted account.
+
+## Screens
+
+A screen is a browser that shows Universam's dashboard without a user signed in. An operator sends it a map view, and the API signs it a token, valid 10 minutes, that names the operator and the maps of that view. With it, a screen reads `GET /maps` (which lists only those maps), and the tiles, bounds, layers and geo objects of their versions. Every other route answers 403, archives and permissions included.
+
+The token grants nothing itself: the operator must see the map now, with an account that is not disabled here. The API's docs describe [screens](https://github.com/Nils-witt/TMD-API/blob/main/docs/user/screens.md).
 
 ## MCP
 

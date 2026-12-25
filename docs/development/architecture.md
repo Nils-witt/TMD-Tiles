@@ -130,6 +130,11 @@ access token enables them. A browser sends a certificate along by itself, and CO
 WebSocket, so only `/ws` accepts one on a WebSocket handshake (`guardWebSocket`): its handler then requires the server's own
 origin or one listed by name in `CORS_ALLOWED_ORIGINS`, where `*` doesn't count.
 
+Screens, Universam's browsers without a user, send a token its API signed (tmd-kit `screentoken`), picked by its `iss`
+claim. `auth.ScreenMiddleware` takes it from the `Authorization` header only, and `infrastructure/screens` verifies it and
+resolves the user it names to their enabled account. The request acts as that account, limited to the maps of the token
+(`access.Principal.ScreenGrant`) and to the routes a map is drawn from (`screenRoute`). `/ws` and `/mcp` don't take one.
+
 MCP tokens (`tmd_tiles_mcp_…`) are tmd-kit `mcptoken`s. Only `MCPTokenMiddleware` accepts them, and only from the
 `Authorization` header, so a leaked MCP token reaches only the MCP tools its scopes allow.
 

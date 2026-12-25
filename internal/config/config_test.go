@@ -123,6 +123,7 @@ func TestLoadRejects(t *testing.T) {
 		{name: "proxy header without proxies", environ: with(map[string]string{"PROXY_AUTH_HEADER": "X-SSL-Client-CN"}), wantIn: "TRUSTED_PROXIES"},
 		{name: "unknown certificate match", environ: with(map[string]string{"PROXY_AUTH_MATCH": "mail"}), wantIn: "PROXY_AUTH_MATCH"},
 		{name: "not a bool", environ: with(map[string]string{"ANONYMOUS_DISABLED": "yes"}), wantIn: `"yes"`},
+		{name: "screen keys without a scheme", environ: with(map[string]string{"SCREEN_KEYS_URL": "api:8080"}), wantIn: "SCREEN_KEYS_URL"},
 		{name: "amqp url scheme", environ: with(map[string]string{keyAMQPURL: "http://rabbit"}), wantIn: keyAMQPURL},
 		{name: "short discovery secret", environ: with(map[string]string{keyDiscoverySecret: "short", keyServiceURL: tilesURL}), wantIn: keyDiscoverySecret},
 		{name: "discovery without url", environ: with(map[string]string{keyDiscoverySecret: testSecret}), wantIn: keyServiceURL},

@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -28,7 +29,7 @@ const (
 	// deleted.
 	UploadSessionTTL = 24 * time.Hour
 	// maxUploadChunkSize caps one PATCH body, so that a chunk is quick to
-	// resend and fits proxies with a smaller body limit than maxUploadSize.
+	// resend and fits proxies with a smaller body limit than MAX_UPLOAD_BYTES.
 	maxUploadChunkSize = 32 << 20 // 32 MiB
 	// maxOpenUploadSessions caps a user's unexpired sessions, and with them
 	// the disk space one user can hold in part files.
@@ -36,7 +37,8 @@ const (
 	// uploadChunkLease outlasts the server's ReadTimeout, so a chunk is never
 	// still being read when its lease runs out.
 	uploadChunkLease = 10 * time.Minute
-	// uploadCompleteLease outlasts hashing, extracting and archiving 1 GiB.
+	// uploadCompleteLease outlasts hashing, extracting and archiving the
+	// largest archive MAX_UPLOAD_BYTES allows.
 	uploadCompleteLease = time.Hour
 )
 
@@ -56,8 +58,9 @@ type uploadSessionRequest struct {
 }
 
 // UploadSessionCreateHandler serves POST /maps/{id}/uploads, which starts a
-// resumable upload of a new version of the map.
-func UploadSessionCreateHandler(st *postgres.Store, dataRoot string) http.HandlerFunc {
+// resumable upload of a new version of the map. maxSize caps the archive in
+// bytes.
+func UploadSessionCreateHandler(st *postgres.Store, dataRoot string, maxSize int64) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		mapID, ok := httputil.PathUUID(w, r, "id", "map id")
 		if !ok || !requireMapPermission(w, r, st, mapID, access.ActionUploadVersion) || !requireNotSynced(w, r, st, mapID) {
@@ -72,8 +75,8 @@ func UploadSessionCreateHandler(st *postgres.Store, dataRoot string) http.Handle
 		digest := strings.ToLower(body.SHA256)
 
 		switch {
-		case body.Size <= 0 || body.Size > maxUploadSize:
-			http.Error(w, "size must be between 1 byte and 1 GiB", http.StatusBadRequest)
+		case body.Size <= 0 || body.Size > maxSize:
+			http.Error(w, fmt.Sprintf("size must be between 1 and %d bytes", maxSize), http.StatusBadRequest)
 			return
 		case !sha256HexRE.MatchString(digest):
 			http.Error(w, "sha256 must be the archive's SHA-256 as 64 hex digits", http.StatusBadRequest)

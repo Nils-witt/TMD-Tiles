@@ -37,7 +37,10 @@ type Config struct {
 	InstanceName string `env:"INSTANCE_NAME"`
 
 	// Log is LOG_LEVEL and LOG_FORMAT.
-	Log       logging.Config
+	Log logging.Config
+	// MaxUploadBytes caps an uploaded tile archive, sent whole or in chunks.
+	MaxUploadBytes int64 `env:"MAX_UPLOAD_BYTES" envDefault:"5368709120"`
+
 	Archives  Archives
 	Anonymous Anonymous
 	// TrustedProxies are the proxies whose X-Forwarded-For/X-Real-IP headers
@@ -231,6 +234,12 @@ func (c *Config) Validate() error {
 
 	if c.AuditLogRetention < 0 {
 		return fmt.Errorf("AUDIT_LOG_RETENTION %s is negative", c.AuditLogRetention)
+	}
+
+	// An archive over the extraction limit would only fail once all of it was
+	// uploaded.
+	if c.MaxUploadBytes <= 0 || c.MaxUploadBytes > tilearchive.MaxExtractedSize {
+		return fmt.Errorf("MAX_UPLOAD_BYTES %d must be between 1 and %d", c.MaxUploadBytes, tilearchive.MaxExtractedSize)
 	}
 
 	if c.ReplicaFilesMinRate < 0 {

@@ -24,6 +24,9 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/usecase/events"
 )
 
+// testMaxUpload is far above testTileArchive's size.
+const testMaxUpload = 1 << 20
+
 // uploadEnv is a router with a data root, for the resumable upload.
 type uploadEnv struct {
 	tokenEnv
@@ -44,7 +47,7 @@ func newUploadEnv(t *testing.T) uploadEnv {
 
 	env.handler = New(Deps{
 		Store: env.st, AccessTokens: accessTokens, Hub: events.NewHub(), SPA: http.NotFoundHandler(), ServerUUID: uuid.New(),
-		DataRoot: env.dataRoot, ArchivePerms: tilearchive.DefaultArchivePerms, AdminGroup: testAdminGroup,
+		DataRoot: env.dataRoot, ArchivePerms: tilearchive.DefaultArchivePerms, MaxUploadBytes: testMaxUpload, AdminGroup: testAdminGroup,
 	})
 
 	m, err := env.st.CreateMap(t.Context(), domain.NewMap{Name: "upload-" + uuid.NewString()[:8], CreatedBy: env.admin.username})
@@ -207,7 +210,17 @@ func TestResumableUploadRejects(t *testing.T) {
 		{name: "too large", want: http.StatusBadRequest, run: func(t *testing.T) *httptest.ResponseRecorder {
 			t.Helper()
 
-			return env.send(t, http.MethodPost, maps, fmt.Appendf(nil, `{"size": %d, "sha256": %q}`, int64(2<<30), digest), jsonType)
+			return env.send(t, http.MethodPost, maps, fmt.Appendf(nil, `{"size": %d, "sha256": %q}`, testMaxUpload+1, digest), jsonType)
+		}},
+		{name: "largest allowed", want: http.StatusCreated, run: func(t *testing.T) *httptest.ResponseRecorder {
+			t.Helper()
+
+			return env.send(t, http.MethodPost, maps, fmt.Appendf(nil, `{"size": %d, "sha256": %q}`, testMaxUpload, digest), jsonType)
+		}},
+		{name: "single request too large", want: http.StatusRequestEntityTooLarge, run: func(t *testing.T) *httptest.ResponseRecorder {
+			t.Helper()
+
+			return env.send(t, http.MethodPost, "/maps/"+env.mapID.String()+"/upload", make([]byte, testMaxUpload+1), nil)
 		}},
 		{name: "missing offset", want: http.StatusBadRequest, run: func(t *testing.T) *httptest.ResponseRecorder {
 			t.Helper()

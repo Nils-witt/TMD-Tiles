@@ -17,6 +17,7 @@ At startup the server logs every variable it reads, one `config` record each at 
 | `INSTANCE_NAME` | – | Display name shown in the UI |
 | `LOG_LEVEL` | `info` | Minimum log level: `debug`, `info`, `warn` or `error` |
 | `LOG_FORMAT` | `json` | Log output format: `json` or `text` |
+| `MAX_UPLOAD_BYTES` | `5368709120` | Largest tile archive a map version may be uploaded as, in bytes (5 GiB), in one request or resumable. At most 17179869184 (16 GiB), the most an archive may unpack to. The data volume needs room for the archive, its unpacked tiles and the rebuilt archive at once |
 | `ARCHIVE_FILE_MODE` | `0600` | Permissions of the pre-built version archives, applied at startup |
 | `ARCHIVE_DIR_MODE` | `0750` | Permissions of the archive directory, applied at startup |
 | `ANONYMOUS_DISABLED` | off | Turn off anonymous tile access server-wide |

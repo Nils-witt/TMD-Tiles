@@ -162,3 +162,9 @@ deleted.
 
 New and optional: set `SCREEN_KEYS_URL` to the URL of Universam's API to let its [screens](../user/api.md#screens) load
 the maps an operator sends them. Nothing changes without it.
+
+## Upload limit (after v8.3.1)
+
+A tile archive may now be 5 GiB instead of 1 GiB. `MAX_UPLOAD_BYTES` changes the limit; set it to `1073741824` to keep
+the old one. Raise the body limit of the reverse proxy too if archives are uploaded in one request
+([Reverse proxy](../external/reverse-proxy.md)); the resumable upload still sends at most 32 MiB per request.

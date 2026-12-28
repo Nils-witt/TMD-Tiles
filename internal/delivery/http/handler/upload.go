@@ -20,12 +20,11 @@ import (
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/tilearchive"
 )
 
-const maxUploadSize = 1 << 30 // 1 GiB
-
 // UploadMapVersionHandler serves POST /maps/{id}/upload, which takes the
 // whole archive in one request. Large archives over unreliable links go
 // through the resumable upload sessions instead (upload_sessions.go).
-func UploadMapVersionHandler(st *postgres.Store, dataRoot string, perms tilearchive.ArchivePerms) http.HandlerFunc {
+// maxSize caps the archive in bytes.
+func UploadMapVersionHandler(st *postgres.Store, dataRoot string, perms tilearchive.ArchivePerms, maxSize int64) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := httputil.PathUUID(w, r, "id", "map id")
 		if !ok {
@@ -40,7 +39,7 @@ func UploadMapVersionHandler(st *postgres.Store, dataRoot string, perms tilearch
 			return
 		}
 
-		tmpPath, ok := receiveUpload(w, r)
+		tmpPath, ok := receiveUpload(w, r, maxSize)
 		if !ok {
 			return
 		}
@@ -124,8 +123,8 @@ func publishVersion(
 	return m, nil
 }
 
-func receiveUpload(w http.ResponseWriter, r *http.Request) (string, bool) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxUploadSize)
+func receiveUpload(w http.ResponseWriter, r *http.Request, maxSize int64) (string, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxSize)
 
 	tmpFile, err := os.CreateTemp("", "tileserve-upload-*")
 	if err != nil {

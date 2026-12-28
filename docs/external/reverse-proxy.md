@@ -27,7 +27,8 @@ sign-in, callback or refresh routes of its own. The UI's own routes are
   the proxy's address to `TRUSTED_PROXIES`. Without it the
   headers are ignored, and the request log and `ANONYMOUS_ALLOWED_SUBNETS`
   see only the proxy.
-- **Allow uploads up to 1 GiB** (`client_max_body_size 1g` in nginx). Tile
+- **Allow uploads up to `MAX_UPLOAD_BYTES`**, by default 5 GiB
+  (`client_max_body_size 5g` in nginx). Tile
   zips are uploaded in one request to `POST /maps/{id}/upload`; raise the read
   timeout of the proxy so a slow upload is not cut off. The resumable upload
   (`/maps/{id}/uploads/…`, which the tile generator uses) sends at most 32 MiB
@@ -109,7 +110,7 @@ map $http_upgrade $connection_upgrade {
 server {
     # listen, server_name and TLS settings go here.
 
-    client_max_body_size 1g; # the upload limit
+    client_max_body_size 5g; # MAX_UPLOAD_BYTES
 
     proxy_http_version 1.1;
     proxy_set_header Host $host;
@@ -118,7 +119,7 @@ server {
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection $connection_upgrade;
     proxy_read_timeout 300s;
-    proxy_request_buffering off; # stream uploads instead of spooling 1 GiB
+    proxy_request_buffering off; # stream uploads instead of spooling 5 GiB
 
     location ~ ^/(ui-config|login/oidc/backchannel-logout)$ {
         limit_req zone=tiles_auth burst=10 nodelay;

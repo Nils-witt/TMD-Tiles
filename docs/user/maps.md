@@ -18,7 +18,7 @@ Tiles are served at `/maps/{id}/version/{version}/{z}/{x}/{y}.png`. Map clients 
 
 ## Uploading
 
-- `POST /maps/{id}/upload` takes the whole zip in one request, up to 1 GiB.
+- `POST /maps/{id}/upload` takes the whole zip in one request. An archive may be up to `MAX_UPLOAD_BYTES` (default 5 GiB), however it is sent.
 - The resumable upload (`POST /maps/{id}/uploads`, then `PATCH` chunks of at most 32 MiB, then `…/complete`) suits large archives and unreliable connections; the tile generator uses it. The version goes live only once the whole archive has arrived, and an upload not completed within 24 hours is deleted.
 
 ## Geo objects and layers

@@ -211,7 +211,7 @@ hand-written SQL.
 
 An upload (`POST /maps/{id}/upload`, [`upload.go`](https://github.com/Nils-witt/TMD-Tiles/blob/main/internal/delivery/http/handler/upload.go)) follows these steps:
 
-1. Buffers the upload (up to 1 GiB) to a temp file.
+1. Buffers the upload (up to `MAX_UPLOAD_BYTES`) to a temp file.
 2. Extracts it into a staging directory, with zip-slip protection.
 3. Writes `index.json`, computes the bounds and builds the zip archive.
 4. Records the version with `IncrementMapVersion`.

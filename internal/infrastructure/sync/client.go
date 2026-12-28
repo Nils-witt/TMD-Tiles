@@ -22,10 +22,12 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-tiles/internal/domain"
+	"nilswitt.dev/tmd-tiles/internal/infrastructure/tilearchive"
 )
 
-// maxArchiveSize mirrors maxUploadSize on the upload side.
-const maxArchiveSize = 1 << 30 // 1 GiB
+// maxArchiveSize is the extraction limit rather than this server's
+// MAX_UPLOAD_BYTES: the remote may accept larger uploads.
+const maxArchiveSize = tilearchive.MaxExtractedSize
 
 // httpTimeout is generous since archive downloads can be large and slow.
 const httpTimeout = 5 * time.Minute

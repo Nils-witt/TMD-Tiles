@@ -21,6 +21,7 @@ const (
 	keyAddressURL      = "ADDRESS_URL"
 	keyAddressToken    = "ADDRESS_TOKEN"
 	keyAMQPURL         = "AMQP_URL"
+	keyMaxUpload       = "MAX_UPLOAD_BYTES"
 	tilesURL           = "http://tiles:8080"
 	keyIssuers         = "OIDC_TRUSTED_ISSUERS"
 	keyReadOnly        = "OIDC_READONLY_ISSUERS"
@@ -76,6 +77,10 @@ func TestLoadDefaults(t *testing.T) {
 		t.Errorf("archive modes = %#o, %#o, want 0600, 0750", c.Archives.FileMode, c.Archives.DirMode)
 	}
 
+	if c.MaxUploadBytes != 5<<30 {
+		t.Errorf("max upload bytes = %d, want 5 GiB", c.MaxUploadBytes)
+	}
+
 	if c.AuditLogRetention != 365*24*time.Hour || c.Logout.Retention != 24*time.Hour || c.Address.SyncInterval != 15*time.Minute {
 		t.Errorf("retentions and intervals = %s, %s, %s", c.AuditLogRetention, c.Logout.Retention, c.Address.SyncInterval)
 	}
@@ -117,6 +122,9 @@ func TestLoadRejects(t *testing.T) {
 		{name: "no scopes", environ: with(map[string]string{"OIDC_SCOPES": " "}), wantIn: "OIDC_SCOPES"},
 		{name: "days are not a go duration", environ: with(map[string]string{"OIDC_LOGOUT_RETENTION": "7d"}), wantIn: `"7d"`},
 		{name: "negative audit log retention", environ: with(map[string]string{"AUDIT_LOG_RETENTION": "-1h"}), wantIn: "AUDIT_LOG_RETENTION"},
+		{name: "zero upload limit", environ: with(map[string]string{keyMaxUpload: "0"}), wantIn: keyMaxUpload},
+		{name: "upload limit over the extraction limit", environ: with(map[string]string{keyMaxUpload: "17179869185"}), wantIn: keyMaxUpload},
+		{name: "upload limit with a unit", environ: with(map[string]string{keyMaxUpload: "5GB"}), wantIn: `"5GB"`},
 		{name: "zero logout retention", environ: with(map[string]string{"OIDC_LOGOUT_RETENTION": "0s"}), wantIn: "OIDC_LOGOUT_RETENTION"},
 		{name: "bad archive mode", environ: with(map[string]string{"ARCHIVE_FILE_MODE": "4755"}), wantIn: `"4755"`},
 		{name: "bad subnet", environ: with(map[string]string{"TRUSTED_PROXIES": "not-a-cidr"}), wantIn: `"not-a-cidr"`},

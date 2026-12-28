@@ -27,10 +27,10 @@ var ErrInvalidArchive = errors.New("invalid archive file")
 var ErrArchiveTooLarge = fmt.Errorf("%w: extracted contents too large", ErrInvalidArchive)
 
 const (
-	// maxExtractedTotalSize leaves generous headroom over the 1 GiB upload cap:
-	// PNG tiles barely compress, so an archive unpacks to roughly its own size
-	// plus block overhead.
-	maxExtractedTotalSize int64 = 16 << 30
+	// MaxExtractedSize is the most one archive may unpack to. PNG tiles barely
+	// compress, so that is roughly the archive's own size plus block overhead,
+	// and no larger archive is worth accepting.
+	MaxExtractedSize int64 = 16 << 30
 
 	maxExtractedFileSize int64 = 64 << 20
 
@@ -47,14 +47,14 @@ type extractBudget struct {
 }
 
 func newExtractBudget() *extractBudget {
-	return &extractBudget{remaining: maxExtractedTotalSize, maxFileSize: maxExtractedFileSize}
+	return &extractBudget{remaining: MaxExtractedSize, maxFileSize: maxExtractedFileSize}
 }
 
 // charge rounds n up to whole blocks, at least one.
 func (b *extractBudget) charge(n int64) error {
 	blocks := max(1, (n+extractBlockSize-1)/extractBlockSize)
 	if blocks > b.remaining/extractBlockSize {
-		return fmt.Errorf("%w: over the %d byte total limit", ErrArchiveTooLarge, maxExtractedTotalSize)
+		return fmt.Errorf("%w: over the %d byte total limit", ErrArchiveTooLarge, MaxExtractedSize)
 	}
 
 	b.remaining -= blocks * extractBlockSize

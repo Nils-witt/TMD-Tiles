@@ -990,7 +990,8 @@ paths:
       description: >
         Requires the acting user's global `can_create` permission, a per-map
         `can_edit` grant, or being the map's owner. The
-        request body is a zip file (max 1 GiB), extracted to
+        request body is a zip file (at most `MAX_UPLOAD_BYTES`, by default
+        5 GiB), extracted to
         `<data-root>/<uuid>/<version>/`. `<version>` is one more than the
         highest version recorded in this map's history (0 if none yet); it is
         never derived from the map's `currentVersion` field. On success both
@@ -1038,7 +1039,7 @@ paths:
                 $ref: "#/components/schemas/ErrorMessage"
         "413":
           description: >-
-            Upload exceeds the 1 GiB limit, or the archive would unpack to more
+            Upload exceeds the server's `MAX_UPLOAD_BYTES` (default 5 GiB), or the archive would unpack to more
             than 16 GiB or contains a file larger than 64 MiB
           content:
             text/plain:
@@ -1073,8 +1074,7 @@ paths:
                   type: integer
                   format: int64
                   minimum: 1
-                  maximum: 1073741824
-                  description: The archive's size in bytes, at most 1 GiB.
+                  description: The archive's size in bytes, at most the server's `MAX_UPLOAD_BYTES` (default 5 GiB).
                 sha256:
                   type: string
                   pattern: "^[0-9a-fA-F]{64}$"

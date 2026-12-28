@@ -264,7 +264,7 @@ func TestExtractEnforcesBudget(t *testing.T) {
 		{
 			name:    "file over the per-file limit",
 			entries: map[string]string{budgetTile1: bigTile},
-			budget:  extractBudget{remaining: maxExtractedTotalSize, maxFileSize: 99},
+			budget:  extractBudget{remaining: MaxExtractedSize, maxFileSize: 99},
 			wantErr: true,
 		},
 		{

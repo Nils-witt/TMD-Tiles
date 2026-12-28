@@ -37,7 +37,7 @@ func (r *routes) mcpTokenScopes() handler.MCPTokenScopes {
 func (r *routes) registerUploadSessionRoutes() {
 	st := r.Store
 
-	r.authed.post("/maps/:id/uploads", handler.UploadSessionCreateHandler(st, r.DataRoot))
+	r.authed.post("/maps/:id/uploads", handler.UploadSessionCreateHandler(st, r.DataRoot, r.MaxUploadBytes))
 	r.authed.get("/maps/:id/uploads/:uploadId", handler.UploadSessionGetHandler(st))
 	r.authed.patch("/maps/:id/uploads/:uploadId", handler.UploadSessionPatchHandler(st, r.DataRoot))
 	r.authed.delete("/maps/:id/uploads/:uploadId", handler.UploadSessionDeleteHandler(st, r.DataRoot))
@@ -54,7 +54,7 @@ func (r *routes) registerMapRoutes() {
 	r.authed.put("/maps/:id", handler.UpdateMapHandler(st, r.AddressServer != nil))
 	r.authed.delete("/maps/:id", handler.DeleteMapHandler(st, r.DataRoot))
 
-	r.authed.post("/maps/:id/upload", handler.UploadMapVersionHandler(st, r.DataRoot, r.ArchivePerms))
+	r.authed.post("/maps/:id/upload", handler.UploadMapVersionHandler(st, r.DataRoot, r.ArchivePerms, r.MaxUploadBytes))
 	r.registerUploadSessionRoutes()
 	r.authed.post("/maps/:id/copy", handler.MapCopyHandler(st, r.DataRoot, r.ArchivePerms, r.mcpTokenScopes()))
 	r.authed.get("/maps/:id/versions", handler.MapVersionsHandler(st))

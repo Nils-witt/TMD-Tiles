@@ -74,6 +74,8 @@ type Deps struct {
 	DataRoot     string
 	KeysDir      string
 	ArchivePerms tilearchive.ArchivePerms
+	// MaxUploadBytes caps an uploaded tile archive; 0 refuses every upload.
+	MaxUploadBytes int64
 
 	AnonymousTileAccess handler.AnonymousTileAccess
 

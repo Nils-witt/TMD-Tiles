@@ -3,24 +3,31 @@ import { Button, MenuItem, Stack, TextField } from '@mui/material';
 import type { ApiTokenInput } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
+import SsoRequiredNotice from '../../components/SsoRequiredNotice';
 import {
   DEFAULT_TOKEN_LIFETIME,
   TOKEN_LIFETIMES,
   type TokenLifetime,
+  allowedLifetimes,
+  lifetimeLabel,
   tokenExpiresAt,
 } from '../../lib/tokenLifetime';
 import './CreateApiTokenDialog.scss';
 
 /** Mounted by the modal only while it is open, so it starts fresh each time. */
 function CreateApiTokenForm({
+  maxLifetimeSeconds,
   onClose,
   onSubmit,
 }: {
+  maxLifetimeSeconds: number | null;
   onClose: () => void;
   onSubmit: (values: ApiTokenInput) => Promise<void>;
 }) {
   const [name, setName] = useState('');
   const [lifetime, setLifetime] = useState<TokenLifetime>(DEFAULT_TOKEN_LIFETIME);
+  const lifetimes = allowedLifetimes(TOKEN_LIFETIMES, maxLifetimeSeconds);
+  const selected = lifetimes.includes(lifetime) ? lifetime : 0;
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -29,7 +36,7 @@ function CreateApiTokenForm({
     setError(null);
     setSubmitting(true);
     try {
-      await onSubmit({ name: name.trim(), expiresAt: tokenExpiresAt(lifetime) });
+      await onSubmit({ name: name.trim(), expiresAt: tokenExpiresAt(selected) });
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -59,12 +66,12 @@ function CreateApiTokenForm({
         select
         label="Expires"
         size="small"
-        value={lifetime}
+        value={selected}
         onChange={(e) => setLifetime(Number(e.target.value) as TokenLifetime)}
       >
-        {TOKEN_LIFETIMES.map((days) => (
+        {lifetimes.map((days) => (
           <MenuItem key={days} value={days}>
-            {days === 0 ? 'Never' : `In ${days} days`}
+            {lifetimeLabel(days, maxLifetimeSeconds)}
           </MenuItem>
         ))}
       </TextField>
@@ -82,16 +89,29 @@ function CreateApiTokenForm({
 
 export default function CreateApiTokenDialog({
   open,
+  maxLifetimeSeconds,
+  loginRequired,
   onClose,
   onSubmit,
 }: {
   open: boolean;
+  maxLifetimeSeconds: number | null;
+  /** The server wants a more recent sign-in before it creates a token. */
+  loginRequired: boolean;
   onClose: () => void;
   onSubmit: (values: ApiTokenInput) => Promise<void>;
 }) {
   return (
     <Modal open={open} title="New API token" onClose={onClose}>
-      <CreateApiTokenForm onClose={onClose} onSubmit={onSubmit} />
+      {loginRequired ? (
+        <SsoRequiredNotice reason="recent" />
+      ) : (
+        <CreateApiTokenForm
+          maxLifetimeSeconds={maxLifetimeSeconds}
+          onClose={onClose}
+          onSubmit={onSubmit}
+        />
+      )}
     </Modal>
   );
 }

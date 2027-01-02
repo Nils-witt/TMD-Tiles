@@ -51,6 +51,7 @@ import type {
   UIConfig,
   User,
   VersionInfo,
+  TokenList,
 } from './types';
 import { grantsToScopes, scopesToGrants } from '../lib/mcpTokenGrants';
 
@@ -110,6 +111,12 @@ interface KitTokenWire {
   last_used_at: string | null;
 }
 
+interface KitTokenListWire<W> {
+  tokens: W[];
+  max_lifetime_seconds: number | null;
+  login_required: boolean;
+}
+
 interface KitMcpTokenWire extends KitTokenWire {
   scopes: string[];
 }
@@ -124,6 +131,14 @@ function fromTokenWire(w: KitTokenWire): KitToken {
     createdAt: w.created_at,
     expiresAt: w.expires_at ?? undefined,
     lastUsedAt: w.last_used_at ?? undefined,
+  };
+}
+
+function fromTokenListWire<W, T>(list: KitTokenListWire<W>, from: (w: W) => T): TokenList<T> {
+  return {
+    tokens: list.tokens.map(from),
+    maxLifetimeSeconds: list.max_lifetime_seconds,
+    loginRequired: list.login_required,
   };
 }
 
@@ -692,12 +707,12 @@ export class ApiClient {
   // ---- tokens (tmd-kit's token routes) ------------------------------------
 
   /** The caller's own active MCP tokens. */
-  async listMcpTokens(): Promise<McpToken[]> {
-    const res = await this.getJson<{ tokens: KitMcpTokenWire[] }>(MCP_TOKENS_PATH);
-    return res.tokens.map(fromMcpTokenWire);
+  async listMcpTokens(): Promise<TokenList<McpToken>> {
+    const res = await this.getJson<KitTokenListWire<KitMcpTokenWire>>(MCP_TOKENS_PATH);
+    return fromTokenListWire(res, fromMcpTokenWire);
   }
 
-  /** `expiresAt` null: valid until revoked. */
+  /** `expiresAt` null: as long as the server allows. */
   async createMcpToken(input: {
     name: string;
     expiresAt: string | null;
@@ -722,7 +737,7 @@ export class ApiClient {
   }
 
   /** The caller's own active API tokens. */
-  listApiTokens(): Promise<ApiToken[]> {
+  listApiTokens(): Promise<TokenList<ApiToken>> {
     return this.listKitTokens(API_TOKENS_PATH);
   }
 
@@ -736,7 +751,7 @@ export class ApiClient {
 
   /** The API tokens of the service account `name` (admin group only). Its
    * account is created on first use. */
-  listServiceAccountTokens(name: string): Promise<ApiToken[]> {
+  listServiceAccountTokens(name: string): Promise<TokenList<ApiToken>> {
     return this.listKitTokens(serviceAccountTokensPath(name));
   }
 
@@ -748,9 +763,9 @@ export class ApiClient {
     return this.del(`${serviceAccountTokensPath(name)}/${enc(id)}`);
   }
 
-  private async listKitTokens(path: string): Promise<ApiToken[]> {
-    const res = await this.getJson<{ tokens: KitTokenWire[] }>(path);
-    return res.tokens.map(fromTokenWire);
+  private async listKitTokens(path: string): Promise<TokenList<ApiToken>> {
+    const res = await this.getJson<KitTokenListWire<KitTokenWire>>(path);
+    return fromTokenListWire(res, fromTokenWire);
   }
 
   private async createKitToken(path: string, input: ApiTokenInput): Promise<CreatedApiToken> {

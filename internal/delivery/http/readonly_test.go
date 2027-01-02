@@ -29,7 +29,7 @@ func TestReadOnlyCache(t *testing.T) {
 		{http.MethodGet, mapsPath, http.StatusUnauthorized},
 		{http.MethodPost, mapsPath, http.StatusForbidden},
 		{http.MethodDelete, mapsPath + "/" + uuid.NewString(), http.StatusForbidden},
-		{http.MethodPost, "/mcp", http.StatusForbidden},
+		{http.MethodPost, mcpPath, http.StatusForbidden},
 		{http.MethodPost, "/login/oidc/backchannel-logout", http.StatusForbidden},
 		{http.MethodGet, instance.Path + "/batches", http.StatusTeapot},
 	} {

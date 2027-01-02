@@ -228,9 +228,12 @@ function SessionProvider({ manager, children }: { manager: UserManager; children
   }, [user, renew, expireSession]);
 
   const login = useCallback(
-    async (from?: string | null) => {
+    async (from?: string | null, fresh = false) => {
       setSessionMessage(null);
-      await manager.signinRedirect({ state: { from: from ?? null } satisfies LoginState });
+      await manager.signinRedirect({
+        state: { from: from ?? null } satisfies LoginState,
+        ...(fresh ? { prompt: 'login' } : {}),
+      });
     },
     [manager],
   );

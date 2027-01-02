@@ -121,7 +121,7 @@ func TestAccessTokenAuthenticatorRejects(t *testing.T) {
 		{name: "wrong signing key", token: oidctest.TokenWith(t, jose.RS256, otherKey, foreignKey), wantHandled: true},
 		{name: "other trusted issuer's key", token: f.loginToken(t, map[string]any{"iss": f.extra.Issuer()}), wantHandled: true},
 		{name: "keycloak id token", token: f.loginToken(t, map[string]any{"typ": "ID"}), wantHandled: true},
-		{name: "id token with nonce", token: f.loginToken(t, map[string]any{"nonce": "n"}), wantHandled: true},
+		{name: "id token", token: f.loginToken(t, map[string]any{"scope": nil, "azp": nil}), wantHandled: true},
 	}
 
 	for _, tc := range tests {

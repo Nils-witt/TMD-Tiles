@@ -22,6 +22,7 @@ const (
 	keyAddressToken    = "ADDRESS_TOKEN"
 	keyAMQPURL         = "AMQP_URL"
 	keyMaxUpload       = "MAX_UPLOAD_BYTES"
+	keyLogoutRetention = "OIDC_LOGOUT_RETENTION"
 	tilesURL           = "http://tiles:8080"
 	keyIssuers         = "OIDC_TRUSTED_ISSUERS"
 	keyReadOnly        = "OIDC_READONLY_ISSUERS"
@@ -81,7 +82,7 @@ func TestLoadDefaults(t *testing.T) {
 		t.Errorf("max upload bytes = %d, want 5 GiB", c.MaxUploadBytes)
 	}
 
-	if c.AuditLogRetention != 365*24*time.Hour || c.Logout.Retention != 24*time.Hour || c.Address.SyncInterval != 15*time.Minute {
+	if c.AuditLogRetention != 365*24*time.Hour || c.Logout.Retention != 48*time.Hour || c.Address.SyncInterval != 15*time.Minute {
 		t.Errorf("retentions and intervals = %s, %s, %s", c.AuditLogRetention, c.Logout.Retention, c.Address.SyncInterval)
 	}
 
@@ -120,12 +121,13 @@ func TestLoadRejects(t *testing.T) {
 		{name: "issuer both trusted and read-only", environ: with(map[string]string{keyIssuers: spaIssuer, keyReadOnly: spaIssuer}), wantIn: "OIDC_READONLY_ISSUERS"},
 		{name: "login issuer read-only", environ: with(map[string]string{keyReadOnly: tilesIssuer}), wantIn: "OIDC_READONLY_ISSUERS"},
 		{name: "no scopes", environ: with(map[string]string{"OIDC_SCOPES": " "}), wantIn: "OIDC_SCOPES"},
-		{name: "days are not a go duration", environ: with(map[string]string{"OIDC_LOGOUT_RETENTION": "7d"}), wantIn: `"7d"`},
+		{name: "logouts forgotten before the tokens expire", environ: with(map[string]string{keyLogoutRetention: "24h"}), wantIn: "at least 24h5m"},
+		{name: "days are not a go duration", environ: with(map[string]string{keyLogoutRetention: "7d"}), wantIn: `"7d"`},
 		{name: "negative audit log retention", environ: with(map[string]string{"AUDIT_LOG_RETENTION": "-1h"}), wantIn: "AUDIT_LOG_RETENTION"},
 		{name: "zero upload limit", environ: with(map[string]string{keyMaxUpload: "0"}), wantIn: keyMaxUpload},
 		{name: "upload limit over the extraction limit", environ: with(map[string]string{keyMaxUpload: "17179869185"}), wantIn: keyMaxUpload},
 		{name: "upload limit with a unit", environ: with(map[string]string{keyMaxUpload: "5GB"}), wantIn: `"5GB"`},
-		{name: "zero logout retention", environ: with(map[string]string{"OIDC_LOGOUT_RETENTION": "0s"}), wantIn: "OIDC_LOGOUT_RETENTION"},
+		{name: "zero logout retention", environ: with(map[string]string{keyLogoutRetention: "0s"}), wantIn: "OIDC_LOGOUT_RETENTION"},
 		{name: "bad archive mode", environ: with(map[string]string{"ARCHIVE_FILE_MODE": "4755"}), wantIn: `"4755"`},
 		{name: "bad subnet", environ: with(map[string]string{"TRUSTED_PROXIES": "not-a-cidr"}), wantIn: `"not-a-cidr"`},
 		{name: "proxy header without proxies", environ: with(map[string]string{"PROXY_AUTH_HEADER": "X-SSL-Client-CN"}), wantIn: "TRUSTED_PROXIES"},

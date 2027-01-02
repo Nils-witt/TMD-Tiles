@@ -9,6 +9,8 @@ Register `OIDC_CLIENT_ID` as a **public** client (no secret) for the authorizati
 - redirect URI `<origin>/ui/callback` and post-logout redirect URI `<origin>/ui/login`, e.g. `http://localhost:8085/ui/callback` and `http://localhost:8085/ui/login`;
 - the scopes in `OIDC_SCOPES` (default `openid profile email offline_access`); `offline_access` gets the refresh token the UI renews its access token with, without it the UI signs out when the access token expires;
 - access tokens that are JWTs with the client ID in `aud` (or set `OIDC_AUDIENCE` to what they carry), ideally with the groups claim (`OIDC_GROUPS_CLAIM`);
+- the claims `scope` and `azp` (or `client_id`) in them, which tell them apart from ID tokens: Authentik sends `scope` since 2025.10;
+- a lifetime of at most `OIDC_MAX_TOKEN_LIFETIME` (24 hours), and `auth_time` in them, which issuing API and MCP tokens asks for (`TOKEN_LOGIN_MAX_AGE`);
 - the UI's origin allowed to call the token endpoint (CORS; Authentik allows the redirect URIs' origins, Keycloak needs it under "Web origins");
 - optionally `<origin>/login/oidc/backchannel-logout` as the back-channel logout URI.
 

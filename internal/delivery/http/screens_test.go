@@ -132,7 +132,7 @@ func TestScreenToken(t *testing.T) {
 		{"forged", http.MethodGet, at(sent, tile), screen[:len(screen)-6] + "AAAAAA", http.StatusUnauthorized},
 		{"in the url", http.MethodGet, at(sent, tile) + "?token=" + screen, "", http.StatusUnauthorized},
 		{"events", http.MethodGet, "/ws", screen, http.StatusUnauthorized},
-		{"mcp", http.MethodPost, "/mcp", screen, http.StatusUnauthorized},
+		{"mcp", http.MethodPost, mcpPath, screen, http.StatusUnauthorized},
 	} {
 		if w := do(tt.method, tt.path, tt.token); w.Code != tt.want {
 			t.Errorf("%s: %s %s = %d (%s), want %d", tt.name, tt.method, tt.path, w.Code, w.Body, tt.want)

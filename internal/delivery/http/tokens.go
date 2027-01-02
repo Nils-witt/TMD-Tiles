@@ -25,6 +25,7 @@ func (r *routes) registerTokenRoutes() {
 	}
 
 	tokenhttp.Register(r.authed.Group("", r.recordTokenChanges), tokenhttp.Options{
+		Config:         r.TokenLimits,
 		APITokens:      r.Tokens.API,
 		MCPTokens:      r.Tokens.MCP,
 		AdminGroup:     r.AdminGroup,

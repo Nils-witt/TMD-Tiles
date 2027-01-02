@@ -9,11 +9,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"nilswitt.dev/tmd-kit/oidcauth"
 	"nilswitt.dev/tmd-kit/tokens/apitoken"
 	"nilswitt.dev/tmd-kit/tokens/mcptoken"
+	"nilswitt.dev/tmd-kit/tokens/tokenhttp"
 
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/handler"
@@ -28,6 +30,7 @@ import (
 const (
 	// mapsPath is the plainest route a token reaches.
 	mapsPath = "/maps"
+	mcpPath  = "/mcp"
 
 	testAdminGroup = "tiles-admins"
 
@@ -61,6 +64,8 @@ type tokenEnv struct {
 	admin, user tokenUser
 	// readOnlyLogin is a read-only issuer's access token of the admin.
 	readOnlyLogin string
+	// oldLogin is the admin's access token of a sign-in an hour ago.
+	oldLogin string
 }
 
 // newTokenEnv skips unless TEST_DATABASE_URL points at a throwaway Postgres,
@@ -93,10 +98,14 @@ func newTokenEnv(t *testing.T) tokenEnv {
 	env.admin = env.mustCreateTokenUser(t, domain.Permissions{IsAdmin: true, CanCreate: true})
 	env.user = env.mustCreateTokenUser(t, domain.Permissions{})
 	env.readOnlyLogin = "read-only-access-token-of-" + env.admin.username
+	env.oldLogin = "old-access-token-of-" + env.admin.username
+
+	now := time.Now()
 
 	accessTokens := fakeAccessTokens{
-		env.admin.login: {Username: env.admin.username, Principal: oidcauth.Principal{Subject: env.admin.subject, Groups: []string{testAdminGroup}}},
-		env.user.login:  {Username: env.user.username, Principal: oidcauth.Principal{Subject: env.user.subject}},
+		env.admin.login: {Username: env.admin.username, Principal: oidcauth.Principal{Subject: env.admin.subject, Groups: []string{testAdminGroup}, AuthTime: now}},
+		env.oldLogin:    {Username: env.admin.username, Principal: oidcauth.Principal{Subject: env.admin.subject, AuthTime: now.Add(-time.Hour)}},
+		env.user.login:  {Username: env.user.username, Principal: oidcauth.Principal{Subject: env.user.subject, AuthTime: now}},
 		env.readOnlyLogin: {
 			Username: env.admin.username, ReadOnly: true,
 			Principal: oidcauth.Principal{Subject: env.admin.subject, Groups: []string{testAdminGroup}, ReadOnly: true},
@@ -106,7 +115,7 @@ func newTokenEnv(t *testing.T) tokenEnv {
 	env.handler = New(Deps{
 		Store: st, AccessTokens: accessTokens, Hub: events.NewHub(), SPA: http.NotFoundHandler(), ServerUUID: uuid.New(),
 		APITokens: kittokens.NewAPITokens(services.API, st), MCPTokens: kittokens.NewMCPTokens(services.MCP, st),
-		Tokens: services, AdminGroup: testAdminGroup,
+		Tokens: services, AdminGroup: testAdminGroup, TokenLimits: tokenhttp.Config{MaxLifetime: 24 * time.Hour, LoginMaxAge: 15 * time.Minute},
 	})
 
 	return env
@@ -202,10 +211,18 @@ func TestAPITokenReach(t *testing.T) {
 		{name: "can't list api tokens", method: http.MethodGet, path: apiTokensPath, wantStatus: http.StatusForbidden},
 		{name: "can't list mcp tokens", method: http.MethodGet, path: mcpTokensPath, wantStatus: http.StatusForbidden},
 		{name: "can't issue service account tokens", method: http.MethodPost, path: "/api/service-accounts/ci/tokens", body: `{"name":"x"}`, wantStatus: http.StatusForbidden},
-		{name: "not accepted on mcp", method: http.MethodPost, path: "/mcp", body: `{}`, wantStatus: http.StatusUnauthorized},
+		{name: "not accepted on mcp", method: http.MethodPost, path: mcpPath, body: `{}`, wantStatus: http.StatusUnauthorized},
 		{
 			name: "read-only login can't list tokens", method: http.MethodGet, path: apiTokensPath,
 			bearer: func(e tokenEnv) string { return e.readOnlyLogin }, wantStatus: http.StatusForbidden,
+		},
+		{
+			name: "old login can list tokens", method: http.MethodGet, path: apiTokensPath,
+			bearer: func(e tokenEnv) string { return e.oldLogin }, wantStatus: http.StatusOK,
+		},
+		{
+			name: "old login can't create tokens", method: http.MethodPost, path: apiTokensPath, body: `{"name":"x"}`,
+			bearer: func(e tokenEnv) string { return e.oldLogin }, wantStatus: http.StatusForbidden,
 		},
 		{name: "pre-kit token refused", method: http.MethodGet, path: mapsPath, bearer: func(tokenEnv) string { return "tsapi_old" }, wantStatus: http.StatusUnauthorized},
 	}
@@ -413,11 +430,11 @@ func TestMCPTokenLifecycle(t *testing.T) {
 		t.Errorf("mcp token on GET /maps = %d, want 401", w.Code)
 	}
 
-	if w := env.do(t, http.MethodPost, "/mcp", created.Token, true, `{}`); w.Code != http.StatusUnauthorized {
+	if w := env.do(t, http.MethodPost, mcpPath, created.Token, true, `{}`); w.Code != http.StatusUnauthorized {
 		t.Errorf("mcp token as ?token= on /mcp = %d, want 401", w.Code)
 	}
 
-	if w := env.do(t, http.MethodPost, "/mcp", created.Token, false, `{}`); w.Code == http.StatusUnauthorized {
+	if w := env.do(t, http.MethodPost, mcpPath, created.Token, false, `{}`); w.Code == http.StatusUnauthorized {
 		t.Errorf("mcp token on /mcp = 401, want it accepted")
 	}
 

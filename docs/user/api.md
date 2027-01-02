@@ -17,7 +17,7 @@ The REST API is described by [`openapi.yaml`](https://github.com/Nils-witt/TMD-T
 
 ## API tokens
 
-Long-lived tokens from tmd-kit, the same in every TMD service. Each belongs to a user and acts with that user's permissions, except on admin-only routes and token management. Create your own on the **API tokens** page (`/api/tokens`). Members of `ADMIN_GROUP` also issue them for service accounts (`service:<name>`, `/api/service-accounts/{name}/tokens`), accounts of their own that admins grant permissions like any other. A token can expire or stay valid until revoked. The tokens of a user disabled in the directory are revoked (with `AMQP_URL`), and so are those of a deleted account.
+Long-lived tokens from tmd-kit, the same in every TMD service. Each belongs to a user and acts with that user's permissions, except on admin-only routes and token management. Create your own on the **API tokens** page (`/api/tokens`). Members of `ADMIN_GROUP` also issue them for service accounts (`service:<name>`, `/api/service-accounts/{name}/tokens`), accounts of their own that admins grant permissions like any other. Issuing one needs a sign-in at the provider within `TOKEN_LOGIN_MAX_AGE` (15 minutes), so a stolen access token is not enough: otherwise the answer is 403 with the type `urn:universam:problem:login-required`, and the client signs in again with `prompt=login`. A token is valid for `TOKEN_MAX_LIFETIME` (a year) at most, which is also what one without an `expires_at` gets; a later one is a 400. The lists say what applies in `max_lifetime_seconds` (null: no limit) and `login_required`. The tokens of a user disabled in the directory are revoked (with `AMQP_URL`), and so are those of a deleted account.
 
 ## Screens
 

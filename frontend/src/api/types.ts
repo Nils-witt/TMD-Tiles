@@ -254,7 +254,17 @@ export interface CreatedApiToken extends ApiToken {
   token: string;
 }
 
-/** What creating an API token takes; `expiresAt` null: valid until revoked. */
+/** The caller's tokens, and what applies to a new one. */
+export interface TokenList<T> {
+  tokens: T[];
+  /** How long a new token may be valid; null without a limit. */
+  maxLifetimeSeconds: number | null;
+  /** The sign-in at the provider is too long ago to create a token. */
+  loginRequired: boolean;
+}
+
+/** What creating an API token takes; `expiresAt` null: as long as the server
+ * allows. */
 export interface ApiTokenInput {
   name: string;
   expiresAt: string | null;

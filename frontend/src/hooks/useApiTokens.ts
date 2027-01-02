@@ -2,29 +2,32 @@ import { useMemo } from 'react';
 import { useApi } from './useApi';
 import { queryKeys } from '../api/queryKeys';
 import { useApiQuery } from './useApiQuery';
-import type { ApiToken } from '../api/types';
+import type { ApiToken, TokenList } from '../api/types';
 
-export interface ApiTokensData {
-  tokens: ApiToken[];
+export interface ApiTokensData extends TokenList<ApiToken> {
   error: string | null;
   loading: boolean;
   reloadTokens: () => Promise<void>;
 }
 
-const NO_TOKENS: ApiToken[] = [];
+const NO_TOKENS: TokenList<ApiToken> = {
+  tokens: [],
+  maxLifetimeSeconds: null,
+  loginRequired: false,
+};
 
 /** The signed-in user's own active API tokens. */
 export function useApiTokens(): ApiTokensData {
   const api = useApi();
   const {
-    data: tokens,
+    data,
     error,
     loading,
     reload: reloadTokens,
   } = useApiQuery({ queryKey: queryKeys.apiTokens, queryFn: () => api.listApiTokens() }, NO_TOKENS);
   return useMemo(
-    () => ({ tokens, error, loading, reloadTokens }),
-    [tokens, error, loading, reloadTokens],
+    () => ({ ...data, error, loading, reloadTokens }),
+    [data, error, loading, reloadTokens],
   );
 }
 
@@ -33,7 +36,7 @@ export function useApiTokens(): ApiTokensData {
 export function useServiceAccountTokens(name: string | null): ApiTokensData {
   const api = useApi();
   const {
-    data: tokens,
+    data,
     error,
     loading,
     reload: reloadTokens,
@@ -47,7 +50,7 @@ export function useServiceAccountTokens(name: string | null): ApiTokensData {
     NO_TOKENS,
   );
   return useMemo(
-    () => ({ tokens, error, loading, reloadTokens }),
-    [tokens, error, loading, reloadTokens],
+    () => ({ ...data, error, loading, reloadTokens }),
+    [data, error, loading, reloadTokens],
   );
 }

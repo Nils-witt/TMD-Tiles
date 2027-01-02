@@ -33,6 +33,8 @@ export default function ServiceAccountTokensModal({
   const needsSso = useAuth().method === 'certificate';
   const {
     tokens,
+    maxLifetimeSeconds,
+    loginRequired,
     error: loadError,
     loading,
     reloadTokens,
@@ -44,9 +46,13 @@ export default function ServiceAccountTokensModal({
 
   const onCreate = async (values: ApiTokenInput) => {
     if (!name) return;
-    const created = await api.createServiceAccountToken(name, values);
-    setCreatedToken(created.token);
-    await reloadTokens();
+    try {
+      const created = await api.createServiceAccountToken(name, values);
+      setCreatedToken(created.token);
+    } finally {
+      // Also after a refusal: the sign-in may have become too old meanwhile.
+      await reloadTokens();
+    }
   };
 
   const onRevoke = async (token: ApiToken) => {
@@ -108,6 +114,8 @@ export default function ServiceAccountTokensModal({
       </Modal>
       <CreateApiTokenDialog
         open={createOpen}
+        maxLifetimeSeconds={maxLifetimeSeconds}
+        loginRequired={loginRequired}
         onClose={() => setCreateOpen(false)}
         onSubmit={onCreate}
       />

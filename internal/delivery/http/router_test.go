@@ -3,9 +3,11 @@ package http
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"testing"
 
 	"github.com/google/uuid"
+	kitauth "nilswitt.dev/tmd-kit/auth"
 	"nilswitt.dev/tmd-kit/buildinfo"
 	"nilswitt.dev/tmd-kit/health"
 
@@ -71,6 +73,42 @@ func TestNewServesProbes(t *testing.T) {
 
 			if rec.Code != http.StatusOK {
 				t.Fatalf("GET %s = %d, want 200", path, rec.Code)
+			}
+		})
+	}
+}
+
+// TestAuthFailuresLimited tries made-up tokens wherever one is taken. On the
+// tile files, which also serve without a token, they must be refused too, or
+// they would count as accepted.
+func TestAuthFailuresLimited(t *testing.T) {
+	t.Parallel()
+
+	tile := mapsPath + "/" + uuid.NewString() + "/version/1"
+
+	for _, path := range []string{mapsPath, "/ws", mcpPath, tile, tile + "/1/2/3.png"} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+
+			handler := New(Deps{
+				Ready: health.NewReadiness("test"), Status: health.NewStatus(buildinfo.Get(), "test"),
+				Hub: events.NewHub(), SPA: http.NotFoundHandler(), ServerUUID: uuid.New(),
+				AccessTokens: fakeAccessTokens{},
+				AuthFailures: kitauth.NewFailureLimiter(kitauth.FailureConfig{PerMinute: 2}, func(*http.Request) (netip.Addr, bool) {
+					return netip.MustParseAddr("203.0.113.7"), true
+				}),
+			})
+
+			for i, want := range []int{http.StatusUnauthorized, http.StatusUnauthorized, http.StatusTooManyRequests} {
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
+				req.Header.Set("Authorization", "Bearer guess-"+string(rune('1'+i)))
+
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, req)
+
+				if rec.Code != want {
+					t.Errorf("guess %d = %d (%s), want %d", i+1, rec.Code, rec.Body, want)
+				}
 			}
 		})
 	}

@@ -19,16 +19,27 @@ import SymbolIcon from '@/components/symbols/SymbolIcon';
 export default function McpTokensPage() {
   const api = useApi();
   const confirm = useConfirm();
-  const { tokens, error: loadError, loading, reloadTokens } = useMcpTokens();
+  const {
+    tokens,
+    maxLifetimeSeconds,
+    loginRequired,
+    error: loadError,
+    loading,
+    reloadTokens,
+  } = useMcpTokens();
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [createdToken, setCreatedToken] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const onCreate = async (values: McpTokenFormValues) => {
-    const created = await api.createMcpToken(values);
-    setCreatedToken(created.token);
-    await reloadTokens();
+    try {
+      const created = await api.createMcpToken(values);
+      setCreatedToken(created.token);
+    } finally {
+      // Also after a refusal: the sign-in may have become too old meanwhile.
+      await reloadTokens();
+    }
   };
 
   const onRevoke = async (token: McpToken) => {
@@ -72,6 +83,8 @@ export default function McpTokensPage() {
       <McpTokensTable tokens={tokens} loading={loading} onRevoke={(tok) => void onRevoke(tok)} />
       <CreateMcpTokenDialog
         open={dialogOpen}
+        maxLifetimeSeconds={maxLifetimeSeconds}
+        loginRequired={loginRequired}
         onClose={() => setDialogOpen(false)}
         onSubmit={onCreate}
       />

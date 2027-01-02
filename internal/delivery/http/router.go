@@ -11,9 +11,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	kitauth "nilswitt.dev/tmd-kit/auth"
 	"nilswitt.dev/tmd-kit/health"
 	"nilswitt.dev/tmd-kit/instance"
 	"nilswitt.dev/tmd-kit/proxyauth"
+	"nilswitt.dev/tmd-kit/tokens/tokenhttp"
 
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/auth"
 	"nilswitt.dev/tmd-tiles/internal/delivery/http/auth/jwt"
@@ -48,6 +50,11 @@ type Deps struct {
 	APITokens auth.APITokenAuthenticator
 	MCPTokens auth.MCPTokenAuthenticator
 	Tokens    kittokens.Services
+	// TokenLimits limits the static tokens users issue.
+	TokenLimits tokenhttp.Config
+	// AuthFailures limits the credentials each client address can try; nil
+	// does not.
+	AuthFailures *kitauth.FailureLimiter
 	// Screens authenticates the screens of Universam; nil accepts none.
 	Screens auth.ScreenAuthenticator
 	// AdminGroup is the groups claim value whose members manage service
@@ -144,20 +151,20 @@ func (r *routes) tokenVerifier() jwt.Verifier {
 
 // guardAuth requires a valid token or client certificate.
 func (r *routes) guardAuth() gin.HandlerFunc {
-	return fromMiddleware(func(next http.Handler) http.Handler {
+	return r.AuthFailures.Wrap(fromMiddleware(func(next http.Handler) http.Handler {
 		return r.authenticate(next, true)
-	})
+	}))
 }
 
 // guardWebSocket is guardAuth for /ws, whose handler checks the Origin: only
 // there does a certificate authenticate a WebSocket handshake.
 func (r *routes) guardWebSocket() gin.HandlerFunc {
-	return fromMiddleware(func(next http.Handler) http.Handler {
+	return r.AuthFailures.Wrap(fromMiddleware(func(next http.Handler) http.Handler {
 		proxy := r.proxyAuth()
 		proxy.WebSocket = true
 
 		return proxy.Middleware(next, r.authenticateToken(next, true))
-	})
+	}))
 }
 
 // authenticate resolves the request's bearer token, a screen's included, or
@@ -180,6 +187,19 @@ func (r *routes) adminOnly() gin.HandlerFunc {
 	return fromMiddleware(func(next http.Handler) http.Handler {
 		return handler.AdminOnly(r.Store, next)
 	})
+}
+
+// limitTiles limits the tokens tried on the tile files of the NoRoute
+// fallback. The SPA's paths stay out of it: they take no token, so any would
+// count as accepted.
+func (r *routes) limitTiles() gin.HandlerFunc {
+	limit := r.AuthFailures.Middleware()
+
+	return func(c *gin.Context) {
+		if _, ok := tilePathValues(c.Request.URL.EscapedPath()); ok {
+			limit(c)
+		}
+	}
 }
 
 // checkAuth leaves the decision on anonymous access to the handler.

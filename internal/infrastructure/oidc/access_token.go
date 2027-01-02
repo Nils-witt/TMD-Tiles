@@ -159,14 +159,9 @@ func (a *AccessTokenAuthenticator) verify(ctx context.Context, raw string) (oidc
 		return oidcauth.Principal{}, errors.New("invalid oidc access token")
 	}
 
-	// An ID token isn't a bearer credential for an API, even if its
-	// audience happens to match (e.g. when the accepted audience is the
-	// client id); rule out the ones that say what they are.
+	// The verifier refuses ID tokens by the claims they lack. Keycloak's also
+	// say what they are. A nonce does not: Authentik's access tokens carry one.
 	if typ, _ := p.Claims["typ"].(string); typ == "ID" {
-		return oidcauth.Principal{}, errIDToken
-	}
-
-	if nonce, _ := p.Claims["nonce"].(string); nonce != "" {
 		return oidcauth.Principal{}, errIDToken
 	}
 

@@ -122,8 +122,8 @@ func (r *routes) registerGeoObjectGroupRoutes() {
 // answers only GET and HEAD.
 func (r *routes) registerTileFileRoutes() {
 	serveTile := r.checkAuth(handler.ServeMapVersionFileHandler(r.Store, r.DataRoot, r.AnonymousTileAccess))
-	r.public.get("/maps/:id/version/:version", serveTile)
-	r.engine.NoRoute(tileOrSPA(serveTile, r.SPA))
+	routeGroup{r.engine.Group("", r.AuthFailures.Middleware())}.get("/maps/:id/version/:version", serveTile)
+	r.engine.NoRoute(r.limitTiles(), tileOrSPA(serveTile, r.SPA))
 }
 
 func (r *routes) registerAdminRoutes() {
@@ -179,7 +179,7 @@ func (r *routes) registerServiceRoutes() {
 // run unwrapped (see mcpHandlers). Its method is unpinned so a GET gets the MCP
 // handler's 405 rather than the SPA.
 func (r *routes) registerMCPRoutes() {
-	r.public.any("/mcp", auth.MCPTokenMiddleware(r.MCPTokens, mcpserver.NewHandler(r.mcpHandlers())))
+	routeGroup{r.engine.Group("", r.AuthFailures.Middleware())}.any("/mcp", auth.MCPTokenMiddleware(r.MCPTokens, mcpserver.NewHandler(r.mcpHandlers())))
 }
 
 // mcpHandlers keeps the admin-only gate on deleting a version, which the REST

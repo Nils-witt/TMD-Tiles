@@ -37,12 +37,16 @@ At startup the server logs every variable it reads, one `config` record each at 
 | `OIDC_TRUSTED_ISSUERS` | – | Comma-separated issuers of other applications whose access tokens (for `OIDC_AUDIENCE`) get full access |
 | `OIDC_READONLY_ISSUERS` | – | Comma-separated issuers whose access tokens, for any audience, may only make GET and HEAD requests, never on admin routes or token management. In the TMD stack, Universam's (the SPA's) |
 | `OIDC_DISCOVERY_TIMEOUT` | `15s` | How long the discovery of every issuer at startup may take |
+| `OIDC_MAX_TOKEN_LIFETIME` | `24h` | Access tokens valid for longer are refused, as a logout that revokes them would be forgotten too early |
 | `OIDC_CACHE_DIR` | – | Keeps the discovery documents and signing keys, so the server starts while the provider can't be reached. On a cache it defaults to `KEYS_DIR/oidc`. Whoever can write there can forge tokens |
 | `ADMIN_GROUP` | – | Groups claim value whose members are admins and may issue service account tokens |
+| `TOKEN_MAX_LIFETIME` | `8760h` | How long an API or MCP token may be valid (a year), and is without an expiry. `0` allows tokens that never expire |
+| `TOKEN_LOGIN_MAX_AGE` | `15m` | How recently a user must have signed in at the provider (`auth_time`) to issue an API or MCP token. `0` does not ask, for a provider that does not say |
+| `RATE_LIMIT_AUTH_FAILURES_PER_MINUTE` | `60` | Different credentials of one client address (an IPv6 /64) that may be rejected in a minute, per instance, before it gets 429. Credentials accepted within the last hour still work. Behind a reverse proxy it needs `TRUSTED_PROXIES`. `0` disables |
 | `AMQP_URL` | – | RabbitMQ `amqp://user:pass@host:5672/vhost` (or `amqps://`). Shares OIDC back-channel logouts with the other services (the API, address-serv): the logouts this server receives are published, and the ones they receive applied here. Also consumes the users the API disables (fanout exchange `tmd.users`, durable queue `tmd.users.tiles`) and revokes their API and MCP tokens and refuses their client certificates. Empty: logouts stay on this server, and disabled users' tokens and certificates keep working until their account is deleted here |
 | `AMQP_LOGOUT_EXCHANGE` | `oidc.logout` | Fanout exchange every service publishes its logouts to; the same everywhere |
 | `AMQP_LOGOUT_QUEUE` | `oidc.logout.tiles` | This server's durable queue on that exchange, shared by its replicas |
-| `OIDC_LOGOUT_RETENTION` | `24h` | How long a back-channel logout is remembered; longer than the provider's access tokens live |
+| `OIDC_LOGOUT_RETENTION` | `48h` | How long a logout is remembered; at least 5 minutes longer than `OIDC_MAX_TOKEN_LIFETIME` and the API's `OFFLINE_PASS_TTL` (the server checks the first only) |
 | `SERVICE_DISCOVERY_SECRET` | – | Secret shared by the TMD services (at least 32 bytes). With `AMQP_URL`, this server announces itself on the topic exchange `tmd.services` and, unless `ADDRESS_URL` is set, finds address-serv there and gets an API token from it (renewed at half its lifetime and after a 401). Messages not signed with the secret are ignored. Empty: off |
 | `SERVICE_URL` | – | Base URL the other services reach this server at, e.g. `http://tiles:8080`; announced, required with `SERVICE_DISCOVERY_SECRET` |
 | `SERVICE_ANNOUNCE_INTERVAL` | `1m` | How often this server announces itself |

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	kitauth "nilswitt.dev/tmd-kit/auth"
 	"nilswitt.dev/tmd-kit/buildinfo"
 	"nilswitt.dev/tmd-kit/configlog"
 	"nilswitt.dev/tmd-kit/health"
@@ -234,6 +235,8 @@ func run(cfg *config.Config) error {
 		APITokens:      kittokens.NewAPITokens(tokenServices.API, st),
 		MCPTokens:      kittokens.NewMCPTokens(tokenServices.MCP, st),
 		Tokens:         tokenServices,
+		TokenLimits:    cfg.Tokens,
+		AuthFailures:   kitauth.NewFailureLimiter(cfg.AuthFailures, cfg.ProxyAuth.TrustedProxies.ClientAddr),
 		Screens:        screenTokens,
 		AdminGroup:     cfg.OIDC.AdminGroup,
 		Replica:        repl.node.Handler(),

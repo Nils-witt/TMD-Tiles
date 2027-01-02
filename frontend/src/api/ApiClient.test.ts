@@ -161,22 +161,28 @@ describe('ApiClient', () => {
             last_used_at: '2026-12-02T00:00:00Z',
           },
         ],
+        max_lifetime_seconds: 31536000,
+        login_required: true,
       }),
     );
     const api = new ApiClient({ getToken: () => 'abc' });
 
-    await expect(api.listApiTokens()).resolves.toEqual([
-      {
-        id: 't1',
-        name: 'ci',
-        owner: 'sub-1',
-        ownerKind: 'user',
-        hint: 'tmd_tiles_api_ab…',
-        createdAt: '2026-12-01T00:00:00Z',
-        expiresAt: undefined,
-        lastUsedAt: '2026-12-02T00:00:00Z',
-      },
-    ]);
+    await expect(api.listApiTokens()).resolves.toEqual({
+      maxLifetimeSeconds: 31536000,
+      loginRequired: true,
+      tokens: [
+        {
+          id: 't1',
+          name: 'ci',
+          owner: 'sub-1',
+          ownerKind: 'user',
+          hint: 'tmd_tiles_api_ab…',
+          createdAt: '2026-12-01T00:00:00Z',
+          expiresAt: undefined,
+          lastUsedAt: '2026-12-02T00:00:00Z',
+        },
+      ],
+    });
     expect(fetchMock).toHaveBeenCalledWith('/api/tokens', expect.anything());
   });
 

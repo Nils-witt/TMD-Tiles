@@ -16,11 +16,14 @@ import (
 
 	"github.com/caarlos0/env/v11"
 	"github.com/joho/godotenv"
+	"nilswitt.dev/tmd-kit/auth"
 	"nilswitt.dev/tmd-kit/instance"
 	"nilswitt.dev/tmd-kit/logging"
+	"nilswitt.dev/tmd-kit/logout"
 	"nilswitt.dev/tmd-kit/oidcauth"
 	"nilswitt.dev/tmd-kit/proxyauth"
 	"nilswitt.dev/tmd-kit/servicebus"
+	"nilswitt.dev/tmd-kit/tokens/tokenhttp"
 
 	"nilswitt.dev/tmd-tiles/internal/domain"
 	"nilswitt.dev/tmd-tiles/internal/infrastructure/tilearchive"
@@ -59,6 +62,12 @@ type Config struct {
 	// AuditLogRetention is how long audit log entries are kept; 0 keeps them
 	// forever.
 	AuditLogRetention time.Duration `env:"AUDIT_LOG_RETENTION" envDefault:"8760h"`
+
+	// AuthFailures is RATE_LIMIT_AUTH_FAILURES_PER_MINUTE: how many
+	// credentials a client address can try.
+	AuthFailures auth.FailureConfig
+	// Tokens limits the static tokens users issue (TOKEN_*).
+	Tokens tokenhttp.Config
 
 	OIDC      OIDC
 	Logout    Logout
@@ -138,8 +147,8 @@ type Logout struct {
 	Exchange string `env:"AMQP_LOGOUT_EXCHANGE" envDefault:"oidc.logout"`
 	Queue    string `env:"AMQP_LOGOUT_QUEUE"    envDefault:"oidc.logout.tiles"`
 	// Retention is how long a logout is remembered: longer than the
-	// provider's access tokens live.
-	Retention time.Duration `env:"OIDC_LOGOUT_RETENTION" envDefault:"24h"`
+	// access tokens and offline passes it revokes live.
+	Retention time.Duration `env:"OIDC_LOGOUT_RETENTION" envDefault:"48h"`
 }
 
 // Discovery lets this server announce itself over the message broker
@@ -253,7 +262,10 @@ func (c *Config) Validate() error {
 		}
 	}
 
-	for _, validate := range []func() error{c.ProxyAuth.Validate, c.OIDC.validate, c.Logout.validate, c.Discovery.validate, c.Address.validate, c.Instance.Validate} {
+	for _, validate := range []func() error{
+		c.ProxyAuth.Validate, c.OIDC.Validate, c.OIDC.validate, c.Logout.validate, c.validateRetention, c.AuthFailures.Validate, c.Tokens.Validate,
+		c.Discovery.validate, c.Address.validate, c.Instance.Validate,
+	} {
 		if err := validate(); err != nil {
 			return err
 		}
@@ -266,6 +278,11 @@ func (c *Config) Validate() error {
 	}
 
 	return nil
+}
+
+// validateRetention checks that logouts outlast the access tokens.
+func (c *Config) validateRetention() error {
+	return logout.CheckRetention(c.Logout.Retention, c.OIDC.MaxTokenLifetime)
 }
 
 func (o OIDC) validate() error {

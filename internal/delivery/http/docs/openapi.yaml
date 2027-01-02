@@ -539,7 +539,10 @@ paths:
         permissions they hold at the time of each request. It is refused on
         admin-only routes (403) even if the caller is an admin, can't manage
         tokens, and doesn't work on `/mcp`. The token is in this response
-        only; the server keeps just its hash.
+        only; the server keeps just its hash. Needs a sign-in at the provider
+        within `TOKEN_LOGIN_MAX_AGE`; otherwise the answer is 403 with the
+        type `urn:universam:problem:login-required`. The same holds for the
+        other routes that issue tokens.
       security:
         - bearerAuth: []
       requestBody:
@@ -682,7 +685,16 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [tokens, max_lifetime_seconds, login_required]
                 properties:
+                  max_lifetime_seconds:
+                    type: integer
+                    nullable: true
+                    description: How long a new token may be valid (`TOKEN_MAX_LIFETIME`); null without a limit.
+                    example: 31536000
+                  login_required:
+                    type: boolean
+                    description: The caller must sign in at the provider again to issue a token (`TOKEN_LOGIN_MAX_AGE`).
                   tokens:
                     type: array
                     items:
@@ -4595,7 +4607,16 @@ components:
 
     APITokenList:
       type: object
+      required: [tokens, max_lifetime_seconds, login_required]
       properties:
+        max_lifetime_seconds:
+          type: integer
+          nullable: true
+          description: How long a new token may be valid (`TOKEN_MAX_LIFETIME`); null without a limit.
+          example: 31536000
+        login_required:
+          type: boolean
+          description: The caller must sign in at the provider again to issue a token (`TOKEN_LOGIN_MAX_AGE`).
         tokens:
           type: array
           items:
@@ -4612,7 +4633,9 @@ components:
           type: string
           format: date-time
           nullable: true
-          description: Must be in the future. Omitted or null, the token is valid until revoked.
+          description: >-
+            Must be in the future, and at most `max_lifetime_seconds` (see the list) from now. Omitted or
+            null is the latest possible; without a maximum, the token is valid until revoked.
 
     CreatedAPIToken:
       allOf:
